@@ -63,6 +63,7 @@ function App() {
           <Editor
             key={sel}
             script={sel === NEW ? null : script}
+            existingIds={status.scripts.map((s) => s.id)}
             connected={status.connected}
             onDirty={onDirty}
             onSaved={(id) => {

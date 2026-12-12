@@ -17,21 +17,38 @@ document.documentElement.append(style);
 signal.addEventListener('abort', () => style.remove());
 `;
 
-type Props = { script: ScriptInfo | null; connected: boolean; onDirty: (d: boolean) => void; onSaved: (id: string) => void; onDeleted: () => void };
+type Props = { script: ScriptInfo | null; existingIds: string[]; connected: boolean; onDirty: (d: boolean) => void; onSaved: (id: string) => void; onDeleted: () => void };
 
 // Remounted (key) per selected script, so draft state never leaks between scripts.
-export function Editor({ script, connected, onDirty, onSaved, onDeleted }: Props) {
+export function Editor({ script, existingIds, connected, onDirty, onSaved, onDeleted }: Props) {
   const isNew = !script;
   const [id, setId] = useState('');
   const [code, setCode] = useState(script?.code ?? TEMPLATE);
+  const [base, setBase] = useState(script?.code ?? TEMPLATE); // disk text the draft started from
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const dirty = isNew || code !== script.code;
   useEffect(() => onDirty(isNew ? code !== TEMPLATE || id !== '' : dirty), [code, id, dirty, isNew, onDirty]);
 
+  const disk = script?.code;
+  // Disk changed (agent edit, or our own save): adopt it unless the draft has other local edits.
+  useEffect(() => {
+    if (disk === undefined || disk === base) return;
+    if (code === base || code === disk) {
+      setCode(disk);
+      setBase(disk);
+    }
+  }, [disk, base, code]);
+  const stale = disk !== undefined && disk !== base && code !== disk;
+
   const header = parseHeader(code);
-  const idError = isNew && id !== '' && !isValidId(id) ? 'Use a-z, 0-9 and "-"; do not start with "_" or "-".' : null;
-  const canSave = connected && !busy && header.ok && dirty && (isNew ? isValidId(id) : true);
+  const taken = isNew && existingIds.includes(id);
+  const idError = taken
+    ? 'A script with this id exists.'
+    : isNew && id !== '' && !isValidId(id)
+      ? 'Use a-z, 0-9 and "-"; do not start with "_" or "-".'
+      : null;
+  const canSave = connected && !busy && header.ok && dirty && (isNew ? isValidId(id) && !taken : true);
   const targetId = script?.id ?? id;
 
   const save = async () => {
@@ -107,6 +124,12 @@ export function Editor({ script, connected, onDirty, onSaved, onDeleted }: Props
         {!header.ok && <p className="text-red-700 dark:text-red-300">Header: {header.error}</p>}
         {script?.error && <ErrorBadge error={script.error} />}
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
+        {stale && (
+          <p className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+            Changed on disk.
+            <Button onClick={() => { setCode(disk!); setBase(disk!); }}>Load latest</Button>
+          </p>
+        )}
         {dirty && !isNew && <p className="text-zinc-500 dark:text-zinc-400">Unsaved changes (Ctrl/Cmd+S to save)</p>}
       </div>
     </section>
