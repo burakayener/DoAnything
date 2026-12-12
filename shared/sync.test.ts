@@ -36,6 +36,9 @@ test('diffRegs', () => {
   assert.deepEqual(d.remove.map((r) => r.id), ['x']);
   const same = diffRegs([a], [{ ...a, allFrames: undefined as never, excludeMatches: undefined as never }]);
   assert.equal(same.update.length + same.add.length + same.remove.length, 0);
+  // removed regs must be usable by callers (tabsFor reads excludeMatches)
+  const gone = diffRegs([], [{ ...a, allFrames: undefined as never, excludeMatches: undefined as never }]);
+  assert.deepEqual(gone.remove[0]!.excludeMatches, []);
 });
 
 test('capResult', () => {

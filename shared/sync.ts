@@ -56,7 +56,11 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
 const key = (r: Reg) =>
   JSON.stringify([r.matches, r.excludeMatches ?? [], r.runAt ?? 'document_idle', r.world ?? 'USER_SCRIPT', !!r.allFrames, r.js?.map((j) => j.code)]);
 
-export function diffRegs(desired: Reg[], current: Reg[]) {
+// chrome.userScripts.getScripts() omits empty/default fields (e.g. excludeMatches, allFrames).
+const normalize = (r: Reg): Reg => ({ ...r, excludeMatches: r.excludeMatches ?? [], allFrames: !!r.allFrames, runAt: r.runAt ?? 'document_idle', world: r.world ?? 'USER_SCRIPT' });
+
+export function diffRegs(desired: Reg[], rawCurrent: Reg[]) {
+  const current = rawCurrent.map(normalize);
   const cur = new Map(current.map((r) => [r.id, r]));
   const want = new Set(desired.map((r) => r.id));
   const add: Reg[] = [];
