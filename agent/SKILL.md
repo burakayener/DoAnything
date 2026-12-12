@@ -35,7 +35,7 @@ Id = file name without `.user.js`: `[a-z0-9-]+`, not starting with `_`. One file
 
 - Prefer CSS: zero runtime cost. At document-start append the `<style>` to `document.documentElement` (`head` may not exist yet).
 - Everything that listens, observes or times must be bound to `signal`: `addEventListener(type, fn, { signal })`, `signal.addEventListener('abort', () => observer.disconnect())`.
-- MutationObserver on the narrowest stable container, not `document` when avoidable; disconnect when the job is done or on abort.
+- MutationObserver on the narrowest stable container, not `document` when avoidable; keep observing for elements that can come back (modals on every SPA step); disconnect on abort, and after the first success only for one-shot elements.
 - No `setInterval` polling. No network requests, no remote code.
 - Robust selectors: aria/role/text/data attributes over hashed class names.
 - `@world main` only when page JS itself must be patched; otherwise the default isolated world.
@@ -56,7 +56,7 @@ document.documentElement.append(s);
 signal.addEventListener('abort', () => s.remove());
 ```
 
-Modal auto-dismiss (observer, click "No" or remove, restore scroll):
+Modal auto-dismiss (recurring: stays observing, cheap callback that returns early, disconnects only on abort):
 
 ```js
 // ==UserScript==
@@ -65,17 +65,15 @@ Modal auto-dismiss (observer, click "No" or remove, restore scroll):
 // ==/UserScript==
 const kill = () => {
   const m = document.querySelector('[role="dialog"]');
-  if (!m) return false;
+  if (!m) return;
   const no = [...m.querySelectorAll('button')].find((b) => /^(no|no thanks|hayır)$/i.test(b.textContent.trim()));
   no ? no.click() : m.remove();
   document.body.style.overflow = '';
-  return true;
 };
-if (!kill()) {
-  const mo = new MutationObserver(() => kill() && mo.disconnect());
-  mo.observe(document.body, { childList: true, subtree: true });
-  signal.addEventListener('abort', () => mo.disconnect());
-}
+kill();
+const mo = new MutationObserver(() => kill());
+mo.observe(document.body, { childList: true, subtree: true }); // narrow to the modal's container when you can
+signal.addEventListener('abort', () => mo.disconnect());
 ```
 
 ## Troubleshooting
