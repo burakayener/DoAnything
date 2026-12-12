@@ -167,8 +167,9 @@ export default defineBackground(() => {
     }
     if (remove.length) {
       const oldTabs = await Promise.all(remove.map(async (r) => [r, await tabsFor(r)] as const));
-      await attempt('', () => chrome.userScripts.unregister({ ids: remove.map((r) => r.id) }));
-      for (const [r, tabs] of oldTabs) await runIn(tabs, abortSnippet(r.id), r.world, true);
+      for (const [r, tabs] of oldTabs) {
+        if (await attempt(r.id, () => chrome.userScripts.unregister({ ids: [r.id] }))) await runIn(tabs, abortSnippet(r.id), r.world, true);
+      }
     }
     const scripts = infos.map((i) => (failed.has(i.id) ? { ...i, error: failed.get(i.id) } : i));
     await patchStatus({ userScriptsAvailable: true, scripts });
@@ -210,8 +211,16 @@ export default defineBackground(() => {
     let job: Promise<unknown>;
     if (msg?.op === 'reconnect') {
       backoff = 1000;
-      connect();
-      job = Promise.resolve(null);
+      if (port) {
+        // Port already open: force a resync (e.g. after "Allow User Scripts" was turned on).
+        job = hostRequest({ op: 'list' }).then((files) => {
+          syncQueue = syncQueue.then(() => sync(files as ScriptFile[])).catch((e) => log('sync', e));
+          return syncQueue;
+        });
+      } else {
+        connect();
+        job = Promise.resolve(null);
+      }
     } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code) });
     else if (msg?.op === 'setEnabled') job = hostRequest({ op: 'setEnabled', scriptId: String(msg.scriptId), enabled: !!msg.enabled });
     else if (msg?.op === 'remove') job = hostRequest({ op: 'remove', scriptId: String(msg.scriptId) });
