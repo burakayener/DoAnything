@@ -1,0 +1,140 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
+import * as store from './store.ts';
+
+const code = (n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n// ==/UserScript==\n`;
+const here = import.meta.dirname;
+type Msg = Record<string, any>;
+
+let home: string;
+let host: ChildProcess;
+let inbox: Msg[] = [];
+let waiters: (() => void)[] = [];
+let exited: Promise<number | null>;
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function next(pred: (m: Msg) => boolean = () => true, ms = 3000): Promise<Msg> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const i = inbox.findIndex(pred);
+    if (i >= 0) return inbox.splice(i, 1)[0]!;
+    if (Date.now() > end) throw new Error('timed out waiting for message');
+    await new Promise<void>((r) => (waiters.push(r), setTimeout(r, 50)));
+  }
+}
+const toHost = (m: unknown) => host.stdin!.write(encodeFrame(m));
+
+function da(...args: string[]): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [path.join(here, 'da.ts'), ...args], { env: process.env });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('close', (c) => resolve({ code: c, out, err }));
+  });
+}
+
+before(async () => {
+  home = fs.mkdtempSync('/tmp/da-');
+  process.env.DOANYTHING_HOME = home;
+  process.env.DOANYTHING_TIMEOUT_MS = '600';
+  store.write('one', code());
+  host = spawn(process.execPath, [path.join(here, 'host.ts')], { env: process.env, stdio: ['pipe', 'pipe', 'inherit'] });
+  exited = new Promise((r) => host.on('exit', r));
+  const dec = createFrameDecoder((m) => (inbox.push(m as Msg), waiters.splice(0).forEach((w) => w())));
+  host.stdout!.on('data', (d) => dec.push(d));
+});
+after(() => {
+  host.kill();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('initial push, push on change, none when unchanged', async () => {
+  const m = await next();
+  assert.equal(m.op, 'scripts');
+  assert.deepEqual(m.scripts, [{ id: 'one', code: code(), enabled: true }]);
+  store.write('one', code()); // same content: no push
+  await wait(400);
+  assert.equal(inbox.length, 0);
+  store.write('two', code('y'));
+  const m2 = await next();
+  assert.deepEqual(m2.scripts.map((s: Msg) => s.id), ['one', 'two']);
+});
+
+test('da tabs and eval round trip', async () => {
+  const tabs = da('tabs');
+  const req = await next((m) => m.op === 'tabs');
+  toHost({ id: req.id, ok: true, result: [{ id: 5, url: 'https://a.com/', title: 'A' }] });
+  const r = await tabs;
+  assert.equal(r.code, 0);
+  assert.equal(r.out.trim(), '5\thttps://a.com/\tA');
+
+  const ev = da('eval', 'a.com', '1+1');
+  const q = await next((m) => m.op === 'eval');
+  assert.equal(q.tab, 'a.com');
+  assert.equal(q.code, '1+1');
+  toHost({ id: q.id, ok: true, result: 2 });
+  assert.equal((await ev).out.trim(), '2');
+});
+
+test('extension error and request timeout', async () => {
+  const p = da('eval', '1', 'boom');
+  const q = await next((m) => m.op === 'eval');
+  toHost({ id: q.id, ok: false, error: 'nope' });
+  const r = await p;
+  assert.equal(r.code, 1);
+  assert.match(r.err, /nope/);
+
+  const t = await da('tabs'); // never answered
+  assert.equal(t.code, 1);
+  assert.match(t.err, /timeout/);
+  await next((m) => m.op === 'tabs');
+});
+
+test('extension write/setEnabled/remove/list requests', async () => {
+  toHost({ id: 1, op: 'write', scriptId: 'three', code: code('z') });
+  assert.deepEqual(await next((m) => m.id === 1), { id: 1, ok: true, result: null });
+  toHost({ id: 2, op: 'write', scriptId: 'bad', code: 'nope' });
+  const bad = await next((m) => m.id === 2);
+  assert.equal(bad.ok, false);
+  toHost({ id: 3, op: 'setEnabled', scriptId: 'three', enabled: false });
+  await next((m) => m.id === 3);
+  assert.equal(store.read('three').enabled, false);
+  toHost({ id: 4, op: 'list' });
+  assert.equal((await next((m) => m.id === 4)).result.length, 3);
+  toHost({ id: 5, op: 'remove', scriptId: 'three' });
+  await next((m) => m.id === 5);
+  assert.throws(() => store.read('three'));
+});
+
+test('stdin close removes socket and exits', async () => {
+  assert.ok(fs.existsSync(path.join(home, 'da.sock')));
+  host.stdin!.end();
+  assert.equal(await exited, 0);
+  assert.ok(!fs.existsSync(path.join(home, 'da.sock')));
+  const r = await da('tabs');
+  assert.match(r.err, /host is not running/);
+});
+
+test('da file ops work without a host', async () => {
+  process.env.DOANYTHING_HOME = fs.mkdtempSync('/tmp/da-');
+  try {
+    const f = path.join(process.env.DOANYTHING_HOME, 'in.js');
+    fs.writeFileSync(f, code('n'));
+    assert.equal((await da('write', 'k', f)).code, 0);
+    assert.equal((await da('ls')).out, 'k\tenabled\tn\n');
+    assert.equal((await da('disable', 'k')).code, 0);
+    assert.equal((await da('ls')).out, 'k\tdisabled\tn\n');
+    assert.equal((await da('cat', 'k')).out, code('n'));
+    assert.equal((await da('rm', 'k')).code, 0);
+    const bad = await da('write', 'Bad', f);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /invalid script id/);
+  } finally {
+    fs.rmSync(process.env.DOANYTHING_HOME, { recursive: true, force: true });
+  }
+});
