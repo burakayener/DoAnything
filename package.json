@@ -1,0 +1,14 @@
+{
+  "name": "doanything",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "test": "node --test \"shared/**/*.test.ts\" \"host/**/*.test.ts\"",
+    "build": "pnpm --filter extension build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

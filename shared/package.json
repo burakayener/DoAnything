@@ -1,0 +1,6 @@
+{
+  "name": "@doanything/shared",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc -p ." }
+}
