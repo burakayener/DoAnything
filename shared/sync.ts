@@ -12,7 +12,8 @@ export type Reg = {
   allFrames: boolean;
   js: { code: string }[];
 };
-export type ScriptInfo = { id: string; name: string; enabled: boolean; code: string; matches: string[]; error?: string };
+export type ScriptInfo = { id: string; name: string; enabled: boolean; code: string; matches: string[]; excludeMatches: string[]; error?: string };
+export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
 // Collects `scripts` messages; returns the full list when the final (non-partial) one arrives.
 export function createPushMerger() {
@@ -32,11 +33,11 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
   for (const f of files) {
     const p = parseHeader(f.code);
     if (!p.ok) {
-      infos.push({ id: f.id, name: f.id, enabled: f.enabled, code: f.code, matches: [], error: p.error });
+      infos.push({ id: f.id, name: f.id, enabled: f.enabled, code: f.code, matches: [], excludeMatches: [], error: p.error });
       continue;
     }
     const m = p.meta;
-    infos.push({ id: f.id, name: m.name || f.id, enabled: f.enabled, code: f.code, matches: m.matches });
+    infos.push({ id: f.id, name: m.name || f.id, enabled: f.enabled, code: f.code, matches: m.matches, excludeMatches: m.excludeMatches });
     if (f.enabled) {
       regs.push({
         id: f.id,

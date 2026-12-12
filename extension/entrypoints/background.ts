@@ -3,14 +3,12 @@ import { matchesAny } from '../../shared/matchPattern.ts';
 import { REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
-import type { Reg, ScriptInfo } from '../../shared/sync.ts';
+import type { Reg, Status } from '../../shared/sync.ts';
 import { abortSnippet } from '../../shared/userscript.ts';
 
 const STATUS_KEY = 'status';
 const log = (...a: unknown[]) => console.warn('[da]', ...a);
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
 export default defineBackground(() => {
   // ---- status for the UI (chrome.storage.session) ----
