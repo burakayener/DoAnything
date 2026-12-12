@@ -5,6 +5,8 @@
   "scripts": {
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "test": "node --test \"shared/**/*.test.ts\" \"host/**/*.test.ts\"",
+    "install-host": "node host/install.ts",
+    "uninstall-host": "node host/install.ts --uninstall",
     "build": "pnpm --filter extension build"
   },
   "devDependencies": {
