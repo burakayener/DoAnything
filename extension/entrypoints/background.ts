@@ -101,7 +101,7 @@ export default defineBackground(() => {
     if (m?.op === 'scripts') {
       const all = merge(m);
       if (all) syncQueue = syncQueue.then(() => sync(all)).catch((e) => log('sync', e));
-    } else if (m?.op === 'tabs' || m?.op === 'eval' || m?.op === 'shot') {
+    } else if (['tabs', 'eval', 'shot', 'open', 'close'].includes(m?.op)) {
       const req = m as ExtensionRequest;
       handle(req).then(
         (result) => port?.postMessage({ id: req.id, ok: true, result }),
