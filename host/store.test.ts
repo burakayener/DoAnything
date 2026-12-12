@@ -1,0 +1,52 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as store from './store.ts';
+
+const code = (n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n// ==/UserScript==\nconsole.log(1)\n`;
+let home: string;
+beforeEach(() => {
+  home = fs.mkdtempSync('/tmp/da-');
+  process.env.DOANYTHING_HOME = path.join(home, 'h');
+});
+afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+test('write/list/read, dirs are 0700', () => {
+  assert.deepEqual(store.list(), []);
+  store.write('a-1', code());
+  assert.deepEqual(store.list(), [{ id: 'a-1', code: code(), enabled: true }]);
+  assert.equal(store.read('a-1').code, code());
+  assert.equal(fs.statSync(store.homeDir()).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(store.scriptsDir()).mode & 0o777, 0o700);
+});
+
+test('enable/disable renames and write keeps state', () => {
+  store.write('a', code());
+  store.setEnabled('a', false);
+  assert.ok(fs.existsSync(path.join(store.scriptsDir(), 'a.user.js.disabled')));
+  assert.equal(store.list()[0]!.enabled, false);
+  store.write('a', code('y'));
+  assert.deepEqual(store.list().map((s) => [s.enabled, s.code]), [[false, code('y')]]);
+  store.setEnabled('a', true);
+  assert.equal(store.read('a').enabled, true);
+  assert.throws(() => store.setEnabled('nope', true), /no such script/);
+});
+
+test('rm removes either state; no temp files remain', () => {
+  store.write('a', code());
+  store.write('b', code());
+  store.setEnabled('b', false);
+  store.remove('a');
+  store.remove('b');
+  store.remove('b');
+  assert.deepEqual(fs.readdirSync(store.scriptsDir()), []);
+});
+
+test('invalid id and header rejected, nothing lands', () => {
+  for (const id of ['', '../x', 'A', '_x', 'a.b']) assert.throws(() => store.write(id, code()), /invalid script id/);
+  assert.throws(() => store.write('a', 'console.log(1)'), /invalid script header/);
+  assert.throws(() => store.write('a', '// ==UserScript==\n// @name n\n// ==/UserScript==\n'), /invalid script header/);
+  assert.deepEqual(store.list(), []);
+  assert.deepEqual(fs.readdirSync(store.scriptsDir()), []);
+});

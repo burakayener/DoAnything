@@ -16,16 +16,7 @@ export type HostRequest =
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { id: number; op: 'remove'; scriptId: string };
 
-// da -> host only (file ops, no extension needed)
-export type FileRequest =
-  | { id: number; op: 'ls' }
-  | { id: number; op: 'cat'; scriptId: string }
-  | { id: number; op: 'write'; scriptId: string; code: string }
-  | { id: number; op: 'enable'; scriptId: string }
-  | { id: number; op: 'disable'; scriptId: string }
-  | { id: number; op: 'rm'; scriptId: string };
-
-export type Request = ExtensionRequest | HostRequest | FileRequest;
+export type Request = ExtensionRequest | HostRequest;
 
 export type Response =
   | { id: number; ok: true; result: unknown }

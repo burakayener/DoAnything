@@ -1,0 +1,79 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isValidId, parseHeader } from '../shared/userscript.ts';
+import type { ScriptFile } from '../shared/protocol.ts';
+
+const EXT = '.user.js';
+const OFF = '.disabled';
+
+export const homeDir = () => process.env.DOANYTHING_HOME || path.join(os.homedir(), '.doanything');
+export const scriptsDir = () => path.join(homeDir(), 'scripts');
+export const sockPath = () => path.join(homeDir(), 'da.sock');
+
+export function ensureDirs(): void {
+  fs.mkdirSync(scriptsDir(), { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir(), 0o700);
+  fs.chmodSync(scriptsDir(), 0o700);
+}
+
+function checkId(id: string): void {
+  if (!isValidId(id)) throw new Error(`invalid script id: ${id}`);
+}
+const file = (id: string) => path.join(scriptsDir(), id + EXT);
+
+export function list(): ScriptFile[] {
+  ensureDirs();
+  const out: ScriptFile[] = [];
+  for (const name of fs.readdirSync(scriptsDir())) {
+    const enabled = name.endsWith(EXT);
+    const base = enabled ? name.slice(0, -EXT.length) : name.endsWith(EXT + OFF) ? name.slice(0, -(EXT + OFF).length) : null;
+    if (base === null || !isValidId(base)) continue;
+    try {
+      out.push({ id: base, code: fs.readFileSync(path.join(scriptsDir(), name), 'utf8'), enabled });
+    } catch {} // removed between readdir and read
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function read(id: string): ScriptFile {
+  checkId(id);
+  const s = list().find((x) => x.id === id);
+  if (!s) throw new Error(`no such script: ${id}`);
+  return s;
+}
+
+// Keeps the current enabled state; new scripts start enabled.
+export function write(id: string, code: string): void {
+  checkId(id);
+  const h = parseHeader(code);
+  if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
+  ensureDirs();
+  const disabled = fs.existsSync(file(id) + OFF);
+  const target = file(id) + (disabled ? OFF : '');
+  const tmp = path.join(scriptsDir(), `.${id}.${process.pid}.tmp`); // dot-prefixed: never listed
+  try {
+    fs.writeFileSync(tmp, code, { mode: 0o600 });
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+export function setEnabled(id: string, enabled: boolean): void {
+  checkId(id);
+  const [from, to] = enabled ? [file(id) + OFF, file(id)] : [file(id), file(id) + OFF];
+  if (fs.existsSync(to)) {
+    if (fs.existsSync(from)) fs.rmSync(from);
+    return;
+  }
+  if (!fs.existsSync(from)) throw new Error(`no such script: ${id}`);
+  fs.renameSync(from, to);
+}
+
+export function remove(id: string): void {
+  checkId(id);
+  fs.rmSync(file(id), { force: true });
+  fs.rmSync(file(id) + OFF, { force: true });
+}
