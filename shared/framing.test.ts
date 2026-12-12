@@ -55,3 +55,12 @@ test('rejects oversize frames', () => {
   new DataView(h.buffer).setUint32(0, MAX_FRAME + 1, true);
   assert.throws(() => d.push(h), /too large/);
 });
+
+test('large frame in 64 KB chunks', () => {
+  const { got, d } = collect();
+  const msg = { data: 'x'.repeat(5 * 1024 * 1024) };
+  const f = encodeFrame(msg);
+  for (let i = 0; i < f.length; i += 65536) d.push(f.subarray(i, i + 65536));
+  assert.equal(got.length, 1);
+  assert.equal((got[0] as typeof msg).data.length, msg.data.length);
+});
