@@ -1,4 +1,4 @@
 {
   "extends": "./.wxt/tsconfig.json",
-  "compilerOptions": { "strict": true, "jsx": "react-jsx", "allowImportingTsExtensions": true }
+  "compilerOptions": { "strict": true, "types": ["chrome"], "jsx": "react-jsx", "allowImportingTsExtensions": true }
 }
