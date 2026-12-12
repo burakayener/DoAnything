@@ -191,7 +191,33 @@ export default defineBackground(() => {
     if (req.op === 'tabs') {
       return (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active, windowId: t.windowId }));
     }
+    if (req.op === 'open') {
+      const created = await chrome.tabs.create({ url: req.url, active: false });
+      const id = created.id!;
+      let onUpd: ((i: number, c: { status?: string }) => void) | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          onUpd = (i, c) => i === id && c.status === 'complete' && resolve();
+          chrome.tabs.onUpdated.addListener(onUpd);
+          timer = setTimeout(() => reject(new Error('timeout: the page did not finish loading')), REQUEST_TIMEOUT_MS - 2000);
+          chrome.tabs.get(id).then((t) => t.status === 'complete' && resolve(), reject);
+        });
+      } catch (e) {
+        await chrome.tabs.remove(id).catch(() => {});
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        if (onUpd) chrome.tabs.onUpdated.removeListener(onUpd);
+      }
+      const t = await chrome.tabs.get(id);
+      return { id, url: t.url, title: t.title };
+    }
     const tab = await resolveTab(req.tab);
+    if (req.op === 'close') {
+      await chrome.tabs.remove(tab.id!);
+      return null;
+    }
     if (req.op === 'eval') {
       const res = await chrome.userScripts.execute({ target: { tabId: tab.id! }, js: [{ code: req.code }], injectImmediately: true });
       const first = res[0];

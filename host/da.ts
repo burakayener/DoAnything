@@ -8,6 +8,8 @@ const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
   da eval <tab> <code|->       run JS in a tab (number = tab id, else URL substring); - reads stdin
   da shot <tab> <out.png>      screenshot a tab to a PNG file
+  da open <url>                open a URL in a background tab, wait for load: id<TAB>url<TAB>title
+  da close <tab>               close a tab (never a window)
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
@@ -82,6 +84,14 @@ async function main(a: string[]): Promise<void> {
       console.log(out);
       return;
     }
+    case 'open': {
+      const t = (await call({ op: 'open', url: arg(a, 1, 'open <url>') })) as { id: number; url: string; title: string };
+      console.log(`${t.id}\t${t.url}\t${String(t.title).replace(/\s+/g, ' ')}`);
+      return;
+    }
+    case 'close':
+      await call({ op: 'close', tab: tab(arg(a, 1, 'close <tab>')) });
+      return;
     case 'ls':
       for (const s of store.list()) {
         const name = /^\s*\/\/\s*@name\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';

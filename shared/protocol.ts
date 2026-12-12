@@ -7,7 +7,9 @@ export type ScriptFile = { id: string; code: string; enabled: boolean };
 export type ExtensionRequest =
   | { id: number; op: 'tabs' }
   | { id: number; op: 'eval'; tab: number | string; code: string }
-  | { id: number; op: 'shot'; tab: number | string };
+  | { id: number; op: 'shot'; tab: number | string }
+  | { id: number; op: 'open'; url: string }
+  | { id: number; op: 'close'; tab: number | string };
 
 // extension -> host
 export type HostRequest =

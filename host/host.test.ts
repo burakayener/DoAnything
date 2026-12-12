@@ -81,6 +81,19 @@ test('da tabs and eval round trip', async () => {
   assert.equal((await ev).out.trim(), '2');
 });
 
+test('da open and close are forwarded', async () => {
+  const o = da('open', 'https://b.com/');
+  const q = await next((m) => m.op === 'open');
+  assert.equal(q.url, 'https://b.com/');
+  toHost({ id: q.id, ok: true, result: { id: 9, url: 'https://b.com/', title: 'B' } });
+  assert.equal((await o).out.trim(), '9\thttps://b.com/\tB');
+  const c = da('close', '9');
+  const q2 = await next((m) => m.op === 'close');
+  assert.equal(q2.tab, 9);
+  toHost({ id: q2.id, ok: true, result: null });
+  assert.equal((await c).code, 0);
+});
+
 test('extension error and request timeout', async () => {
   const p = da('eval', '1', 'boom');
   const q = await next((m) => m.op === 'eval');
