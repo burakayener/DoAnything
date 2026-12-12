@@ -24,7 +24,7 @@ test('install, idempotent, uninstall', () => {
   const mode = (p: string) => fs.statSync(p).mode & 0o777;
   const launcher = path.join(home, '.doanything/bin/host');
   assert.equal(mode(launcher), 0o755);
-  assert.match(fs.readFileSync(launcher, 'utf8'), new RegExp(`^#!/bin/sh\\nexec "${process.execPath}" ".*/host/host.ts"\\n$`));
+  assert.match(fs.readFileSync(launcher, 'utf8'), new RegExp(`^#!/bin/sh\\nexport DOANYTHING_HOME="${path.join(home, '.doanything')}"\\nexec "${process.execPath}" ".*/host/host.ts"\\n$`));
   assert.equal(mode(path.join(home, '.doanything/scripts')), 0o700);
   for (const d of [chrome, udd]) {
     const m = JSON.parse(fs.readFileSync(path.join(d, 'NativeMessagingHosts', `${HOST_NAME}.json`), 'utf8'));

@@ -19,7 +19,8 @@ const opt = (name: string) => {
   return path.resolve(v);
 };
 const uninstall = argv.includes('--uninstall');
-const home = opt('--home') ?? os.homedir();
+const homeOpt = opt('--home');
+const home = homeOpt ?? os.homedir();
 const userDataDir = opt('--user-data-dir');
 
 const dataDir = path.join(home, '.doanything');
@@ -53,7 +54,7 @@ function install() {
   fs.mkdirSync(path.join(dataDir, 'bin'), { recursive: true, mode: 0o700 });
   for (const d of [dataDir, path.join(dataDir, 'scripts'), path.join(dataDir, 'bin')]) fs.chmodSync(d, 0o700);
 
-  fs.writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${path.join(repo, 'host', 'host.ts')}"\n`);
+  fs.writeFileSync(launcher, `#!/bin/sh\n${homeOpt ? `export DOANYTHING_HOME="${dataDir}"\n` : ''}exec "${process.execPath}" "${path.join(repo, 'host', 'host.ts')}"\n`);
   fs.chmodSync(launcher, 0o755);
 
   const manifest = {
