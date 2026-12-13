@@ -39,7 +39,22 @@ export function matchesAny(patterns: string[], url: string): boolean {
   return patterns.some((p) => matchPattern(p, url));
 }
 
+// Chrome's include/exclude globs: `*` is any run of characters, `?` one, against the whole URL.
+export function globMatch(glob: string, url: string): boolean {
+  return new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$').test(url);
+}
+
+type Where = { matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[] };
+// Does a script run on this URL? The same rule Chrome applies: a match, the include globs if any, and no exclude.
+export function runsAt(s: Where, url: string): boolean {
+  if (!matchesAny(s.matches, url) || matchesAny(s.excludeMatches, url)) return false;
+  if (s.includeGlobs?.length && !s.includeGlobs.some((g) => globMatch(g, url))) return false;
+  return !s.excludeGlobs?.some((g) => globMatch(g, url));
+}
+
 // ---- site scoping (manager and popup) ----
+// The sites a person reads: a script narrowed by @include globs shows the globs, not "every site".
+export const shownSites = <T extends Where>(s: T): T => (s.includeGlobs?.length ? { ...s, matches: s.includeGlobs } : s);
 export const ALL_SITES = '*://*/*';
 export const isValidPattern = (p: string) => compile(p) !== null;
 

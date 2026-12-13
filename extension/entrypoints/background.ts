@@ -1,5 +1,5 @@
 import { HOST_NAME } from '../../shared/constants.ts';
-import { matchesAny } from '../../shared/matchPattern.ts';
+import { runsAt } from '../../shared/matchPattern.ts';
 import { ACTION_OPS, handleActions } from '../lib/actions.ts';
 import { CDP_OPS, handleCdp, initCdp } from '../lib/cdp.ts';
 import { INSPECT_OPS, handleInspect } from '../lib/inspect.ts';
@@ -126,7 +126,7 @@ export default defineBackground(() => {
   async function tabsFor(r: Reg): Promise<number[]> {
     try {
       const tabs = await chrome.tabs.query({ url: r.matches });
-      return tabs.filter((t) => t.id != null && t.url && !matchesAny(r.excludeMatches, t.url)).map((t) => t.id!);
+      return tabs.filter((t) => t.id != null && t.url && runsAt(r, t.url)).map((t) => t.id!);
     } catch {
       return [];
     }

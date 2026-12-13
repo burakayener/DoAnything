@@ -8,7 +8,10 @@ test('defaults', () => {
   const r = parseHeader(hdr('// @name  X y', '// @match https://a.com/*'));
   assert.deepEqual(r, {
     ok: true,
-    meta: { name: 'X y', description: '', matches: ['https://a.com/*'], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false },
+    meta: {
+      name: 'X y', description: '', matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: [], excludeGlobs: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
+      version: '', namespace: '', grants: [], connects: [], requires: [], resources: [], updateURL: '', downloadURL: '',
+    },
   });
 });
 
@@ -96,4 +99,37 @@ test('slugify', () => {
   assert.equal(slugify('Hide the cookie banner!'), 'hide-the-cookie-banner');
   assert.equal(slugify('Işık Çerez Şeridi'), 'isik-cerez-seridi');
   assert.ok(isValidId(slugify('  -- Weird__name -- ')));
+});
+
+test('Tampermonkey headers: include/exclude globs, grants, connect, require, resource', () => {
+  const r = parseHeader(hdr('// @include https://a.com/*', '// @exclude *://a.com/x*', '// @grant GM_getValue', '// @grant GM.xmlHttpRequest',
+    '// @connect API.b.com', '// @require https://cdn.x/lib.js', '// @resource css https://cdn.x/a.css', '// @version 1.2', '// @run-at document-body'));
+  assert.ok(r.ok);
+  assert.deepEqual(r.meta.matches, ['*://*/*']);
+  assert.deepEqual(r.meta.includeGlobs, ['https://a.com/*']);
+  assert.deepEqual(r.meta.excludeGlobs, ['*://a.com/x*']);
+  assert.deepEqual(r.meta.grants, ['getValue', 'xmlHttpRequest']);
+  assert.deepEqual(r.meta.connects, ['api.b.com']);
+  assert.deepEqual(r.meta.resources, [{ name: 'css', url: 'https://cdn.x/a.css' }]);
+  assert.equal(r.meta.runAt, 'document_end');
+  assert.equal(r.meta.world, 'USER_SCRIPT'); // needs the extension
+  assert.equal(r.meta.allFrames, true); // Tampermonkey default
+});
+
+test('@grant none or local-only grants run in the page; @noframes and explicit @world win', () => {
+  const p = (...l: string[]) => { const r = parseHeader(hdr('// @match https://a.com/*', ...l)); assert.ok(r.ok); return r.meta; };
+  assert.equal(p('// @grant none').world, 'MAIN');
+  assert.equal(p('// @grant unsafeWindow', '// @grant GM_addStyle').world, 'MAIN');
+  assert.equal(p('// @grant none', '// @world user').world, 'USER_SCRIPT');
+  assert.equal(p('// @grant none', '// @noframes').allFrames, false);
+  assert.equal(p().world, 'USER_SCRIPT'); // no @grant: our own default, top frame only
+  assert.equal(p().allFrames, false);
+});
+
+test('unsafe or unsupported headers are refused', () => {
+  const bad = (...l: string[]) => { const r = parseHeader(hdr('// @match https://a.com/*', ...l)); assert.equal(r.ok, false); return (r as { error: string }).error; };
+  assert.match(bad('// @world main', '// @grant GM_xmlhttpRequest'), /needs the user world/);
+  assert.match(bad('// @require http://cdn.x/lib.js'), /https/);
+  assert.match(bad('// @include /^https:\/\/a/'), /regex/);
+  assert.match(bad('// @resource onlyname'), /name and a URL/);
 });

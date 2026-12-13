@@ -5,9 +5,19 @@ export type Meta = {
   description: string;
   matches: string[];
   excludeMatches: string[];
+  includeGlobs: string[];
+  excludeGlobs: string[];
   runAt: RunAt;
   world: World;
   allFrames: boolean;
+  version: string;
+  namespace: string;
+  grants: string[]; // base names: GM_getValue and GM.getValue are both 'getValue'
+  connects: string[];
+  requires: string[];
+  resources: { name: string; url: string }[];
+  updateURL: string;
+  downloadURL: string;
 };
 export type ParseResult = { ok: true; meta: Meta } | { ok: false; error: string };
 
@@ -19,12 +29,24 @@ const RUN_AT: Record<string, RunAt> = {
   'document-idle': 'document_idle',
   document_idle: 'document_idle',
 };
-const WORLD: Record<string, World> = { user: 'USER_SCRIPT', main: 'MAIN' };
+const WORLD: Record<string, World> = { user: 'USER_SCRIPT', main: 'MAIN', page: 'MAIN', content: 'USER_SCRIPT' };
+
+// Grants that work in any world: done in the page, no extension involved.
+export const LOCAL_GRANTS = ['none', 'unsafeWindow', 'info', 'log', 'addStyle', 'addElement', 'setClipboard', 'getResourceText', 'getResourceURL', 'getResourceUrl'];
+// Grants answered by the extension: the script gets its own world and a token, so the page and other scripts cannot use them.
+export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'openInTab', 'notification', 'registerMenuCommand', 'unregisterMenuCommand', 'xmlhttpRequest', 'xmlHttpRequest', 'download'];
+export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
+const grantName = (g: string) => g.replace(/^GM[._]/, '');
 
 export function parseHeader(code: string): ParseResult {
   const m = /^\s*\/\/ ==UserScript==[ \t]*\r?\n([\s\S]*?)^[ \t]*\/\/ ==\/UserScript==/m.exec(code);
   if (!m) return { ok: false, error: 'missing // ==UserScript== header' };
-  const meta: Meta = { name: '', description: '', matches: [], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false };
+  const meta: Meta = {
+    name: '', description: '', matches: [], excludeMatches: [], includeGlobs: [], excludeGlobs: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
+    version: '', namespace: '', grants: [], connects: [], requires: [], resources: [], updateURL: '', downloadURL: '',
+  };
+  let world: World | null = null;
+  let frames: boolean | null = null;
   for (const line of m[1]!.split(/\r?\n/)) {
     const k = /^\s*\/\/\s*@(\S+)(?:\s+(.*?))?\s*$/.exec(line);
     if (!k) continue;
@@ -34,18 +56,50 @@ export function parseHeader(code: string): ParseResult {
     else if (key === 'description') meta.description = val;
     else if (key === 'match') val && meta.matches.push(val);
     else if (key === 'exclude-match') val && meta.excludeMatches.push(val);
-    else if (key === 'all-frames') meta.allFrames = val !== 'false';
+    else if (key === 'include' || key === 'exclude') {
+      if (!val) continue;
+      // Chrome takes globs only; a Tampermonkey regex include cannot be registered.
+      if (/^\/.*\/[a-z]*$/.test(val)) return { ok: false, error: `regex @${key} is not supported, use @match: ${val}` };
+      (key === 'include' ? meta.includeGlobs : meta.excludeGlobs).push(val);
+    } else if (key === 'all-frames') frames = val !== 'false';
+    else if (key === 'noframes') frames = false;
     else if (key === 'run-at') {
-      const r = RUN_AT[val];
+      const r = val === 'document-body' ? 'document_end' : RUN_AT[val];
       if (!r) return { ok: false, error: `unknown @run-at value: ${val}` };
       meta.runAt = r;
-    } else if (key === 'world') {
+    } else if (key === 'world' || key === 'inject-into') {
+      if (val === 'auto') continue;
       const w = WORLD[val];
-      if (!w) return { ok: false, error: `unknown @world value: ${val}` };
-      meta.world = w;
-    }
+      if (!w) return { ok: false, error: `unknown @${key} value: ${val}` };
+      world = w;
+    } else if (key === 'grant') val && meta.grants.push(grantName(val));
+    else if (key === 'connect') val && meta.connects.push(val.toLowerCase());
+    else if (key === 'require') val && meta.requires.push(val);
+    else if (key === 'resource') {
+      const r = /^(\S+)\s+(\S+)$/.exec(val);
+      if (!r) return { ok: false, error: `@resource needs a name and a URL: ${val}` };
+      meta.resources.push({ name: r[1]!, url: r[2]! });
+    } else if (key === 'version') meta.version = val;
+    else if (key === 'namespace') meta.namespace = val;
+    else if (key === 'updateURL') meta.updateURL = val;
+    else if (key === 'downloadURL') meta.downloadURL = val;
   }
+  // @include without @match: every page, narrowed by the globs.
+  if (!meta.matches.length && meta.includeGlobs.length) meta.matches.push('*://*/*');
   if (!meta.matches.length) return { ok: false, error: 'no @match given' };
+  // A script with @grant is written for Tampermonkey: there it runs in every frame unless @noframes,
+  // and in the page itself when it needs nothing from the extension.
+  const tm = meta.grants.length > 0;
+  const ext = needsExtension(meta);
+  meta.allFrames = frames ?? tm;
+  meta.world = world ?? (tm && !ext ? 'MAIN' : 'USER_SCRIPT');
+  if (meta.world === 'MAIN' && ext) {
+    const g = meta.grants.find((x) => EXT_GRANTS.includes(x));
+    return { ok: false, error: `GM_${g} needs the user world: a script in the page cannot reach the extension safely (remove @world main)` };
+  }
+  for (const u of [...meta.requires, ...meta.resources.map((r) => r.url)]) {
+    if (!/^https:\/\//.test(u)) return { ok: false, error: `@require and @resource need an https URL: ${u}` };
+  }
   return { ok: true, meta };
 }
 

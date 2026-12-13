@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
-import { isEverySite, runsOn, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
+import { isEverySite, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
@@ -140,7 +140,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
   const [query, setQuery] = useState(q);
   const needle = query.trim().toLowerCase();
   const site = needle.includes('.') ? toPattern(needle) : null;
-  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.description?.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(s, site))) : scripts;
+  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.description?.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(shownSites(s), site))) : scripts;
   const filter = (v: string) => {
     setQuery(v);
     history.replaceState(null, '', href(v ? '?q=' + encodeURIComponent(v) : ''));
@@ -185,7 +185,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                     </a>
                     <span className="measured block truncate text-sm text-muted">{s.id}.user.js</span>
                     <span className="mt-1 block md:hidden">
-                      <Sites matches={s.matches} excludes={s.excludeMatches} />
+                      <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} />
                     </span>
                     {s.error && (
                       <span className="mt-1.5 block">
@@ -194,7 +194,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                     )}
                   </td>
                   <td className="hidden px-4 py-3 align-top md:table-cell">
-                    <Sites matches={s.matches} excludes={s.excludeMatches} />
+                    <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} />
                   </td>
                 </tr>
               ))}
@@ -212,7 +212,7 @@ function SiteList({ scripts, connected, toggle, skip }: { scripts: ScriptInfo[];
   for (const s of scripts) for (const m of s.matches) if (!bySite.has(siteLabel(m))) bySite.set(siteLabel(m), m);
   const rows = [...bySite]
     .sort(([a, pa], [b, pb]) => +isEverySite(pb) - +isEverySite(pa) || a.localeCompare(b))
-    .map(([label, p]) => ({ label, p, list: scripts.filter((s) => (isEverySite(p) ? s.matches.some(isEverySite) : runsOn(s, p))) }));
+    .map(([label, p]) => ({ label, p, list: scripts.filter((s) => (isEverySite(p) ? shownSites(s).matches.some(isEverySite) : runsOn(shownSites(s), p))) }));
 
   return (
     <section aria-labelledby="sites-h" className="flex flex-col gap-4">

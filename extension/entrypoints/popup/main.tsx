@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
-import { matchesAny } from '../../../shared/matchPattern.ts';
+import { runsAt, shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
@@ -41,7 +41,7 @@ function App() {
     hostname = u && /^https?:$/.test(u.protocol) ? u.hostname : null;
   } catch {}
   const site = hostname ? `*://${hostname}/*` : null;
-  const here = url ? status.scripts.filter((s) => matchesAny(s.matches, url) && !matchesAny(s.excludeMatches, url)) : [];
+  const here = url ? status.scripts.filter((s) => runsAt(s, url)) : [];
   const on = here.filter((s) => s.enabled).length;
 
   const act = async (id: string, p: Promise<string | null>) => {
@@ -99,7 +99,7 @@ function App() {
         <ul aria-label="Scripts on this page" className="border-y border-rule">
           {here.map((s) => {
             const expanded = open === s.id;
-            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0;
+            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0 && !s.includeGlobs?.length;
             return (
               <li key={s.id} className="border-b border-rule last:border-b-0">
                 <div className="row flex items-start gap-3 px-4 py-3">
@@ -109,7 +109,7 @@ function App() {
                   <button type="button" aria-expanded={expanded} aria-controls={`act-${s.id}`} onClick={() => setOpen(expanded ? null : s.id)} className="link flex min-w-0 flex-1 items-start gap-2">
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className={`block truncate font-medium ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
-                      <Sites matches={s.matches} excludes={s.excludeMatches} max={2} />
+                      <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} max={2} />
                     </span>
                     <Icon d={ICON.chevron} className={`mt-1 text-muted transition-transform duration-[var(--dur-short)] ${expanded ? 'rotate-180' : ''}`} />
                   </button>

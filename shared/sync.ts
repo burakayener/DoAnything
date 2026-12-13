@@ -7,12 +7,17 @@ export type Reg = {
   id: string;
   matches: string[];
   excludeMatches: string[];
+  includeGlobs: string[];
+  excludeGlobs: string[];
   runAt: RunAt;
   world: World;
   allFrames: boolean;
   js: { code: string }[];
 };
-export type ScriptInfo = { id: string; name: string; description?: string; enabled: boolean; code: string; matches: string[]; excludeMatches: string[]; error?: string };
+export type ScriptInfo = {
+  id: string; name: string; description?: string; enabled: boolean; code: string;
+  matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; error?: string;
+};
 export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
 // Collects `scripts` messages; returns the full list when the final (non-partial) one arrives.
@@ -37,12 +42,17 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
       continue;
     }
     const m = p.meta;
-    infos.push({ id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code, matches: m.matches, excludeMatches: m.excludeMatches });
+    infos.push({
+      id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code,
+      matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs,
+    });
     if (f.enabled) {
       regs.push({
         id: f.id,
         matches: m.matches,
         excludeMatches: m.excludeMatches,
+        includeGlobs: m.includeGlobs,
+        excludeGlobs: m.excludeGlobs,
         runAt: m.runAt,
         world: m.world,
         allFrames: m.allFrames,
@@ -54,10 +64,10 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
 }
 
 const key = (r: Reg) =>
-  JSON.stringify([r.matches, r.excludeMatches ?? [], r.runAt ?? 'document_idle', r.world ?? 'USER_SCRIPT', !!r.allFrames, r.js?.map((j) => j.code)]);
+  JSON.stringify([r.matches, r.excludeMatches ?? [], r.includeGlobs ?? [], r.excludeGlobs ?? [], r.runAt ?? 'document_idle', r.world ?? 'USER_SCRIPT', !!r.allFrames, r.js?.map((j) => j.code)]);
 
 // chrome.userScripts.getScripts() omits empty/default fields (e.g. excludeMatches, allFrames).
-const normalize = (r: Reg): Reg => ({ ...r, excludeMatches: r.excludeMatches ?? [], allFrames: !!r.allFrames, runAt: r.runAt ?? 'document_idle', world: r.world ?? 'USER_SCRIPT' });
+const normalize = (r: Reg): Reg => ({ ...r, excludeMatches: r.excludeMatches ?? [], includeGlobs: r.includeGlobs ?? [], excludeGlobs: r.excludeGlobs ?? [], allFrames: !!r.allFrames, runAt: r.runAt ?? 'document_idle', world: r.world ?? 'USER_SCRIPT' });
 
 export function diffRegs(desired: Reg[], rawCurrent: Reg[]) {
   const current = rawCurrent.map(normalize);
