@@ -89,8 +89,6 @@ function install() {
   fs.mkdirSync(path.dirname(agentsMd), { recursive: true });
   fs.writeFileSync(agentsMd, next);
   log(`codex: ${agentsMd}`);
-
-  log(`\nNext: pnpm build, then in chrome://extensions enable Developer mode, "Load unpacked" ${path.join(repo, 'extension', '.output', 'chrome-mv3')}, and turn on "Allow User Scripts" on the extension's details page.`);
 }
 
 function remove() {
