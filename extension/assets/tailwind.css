@@ -1,34 +1,88 @@
-/* Hallmark · shape: app screen · genre: playful · theme: Hum (deal 3/3, seed friendly-browser-extension-tweak-7856·d7152a78·2026-12-13·r0) · redesign: full
- * nav: popup sheet, manager top bar and card-stock script list · signature: the sticker mark and card-stock switches; code on an ink sheet · states: loading (null render, kept), empty, error, disconnected, user scripts off
- * axes: light/rounded-sans/chromatic-yellow · posture: full-palette, held to pear for action, mint for on, coral for trouble · contrast: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V5 · weakest: R, grain and card-stock edges are decoration; kept to the paper and the controls, torn edges cut */
-/* Hallmark · finish-review: subagent · 8 findings · 7 resolved (paper grain and lit shadow, pear selection, stock tiles, state pills, wrapped errors, calmer Delete with pear-outline Save, compact stacked alerts, phone flow) · 1 partial (code sheet keeps the full height: an editor fills its pane) */
-/* Hallmark · waive 72 · the 15px is the hidden tail of an ellipsis-truncated error line, measured inside a 14px-padded button · truncation is intended and the full error sits in its title */
-/* Hallmark · answered F4 · .btn is the card-stock secondary on --color-card; the one accent fill is .btn--primary, one per screen */
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (deal 1/3, seed browser-extension-runs-user-99cb·d7152a78·2026-12-13·r0) · redesign: full
+ * nav: manager top bar with Scripts and Sites tabs in the URL; popup is the current site, its scripts, two actions · signature: the Runs on panel, each script's sites with the scripts that share them · states: loading (null render, kept), empty, error, disconnected, user scripts off, header invalid, overlap · console: graphite, paper under a light system theme
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V5 · weakest: H, the popup carried three equal rows of controls; made the site the head and folded each script's actions behind its row */
+/* Hallmark · waive 72 · the overflow is the hidden tail of an ellipsis-truncated site list in the Also on these sites column · truncation is intended and the full pattern sits in the Runs on chips */
+/* Hallmark · waive 39b · the popup's script row is one disclosure button holding the name and its sites, two lines tall · its toggle and actions are 36px controls */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
 
 @layer components {
-  /* Paper: card stock with the grain on it, lit from the top left. */
-  .paper { background: var(--grain), var(--color-card); box-shadow: var(--shadow-card); }
-  /* Card-stock button: a solid edge below that rises on hover and presses flat. */
+  /* One surface cut by hairlines: a 1px rule with paper-2 inside. */
+  .panel { border: 1px solid var(--color-rule); background: var(--color-paper-2); border-radius: var(--radius-card); }
+  .measured { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; }
+
   .btn {
-    --edge: 4px;
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-input);
-    background: var(--grain), var(--color-card); color: var(--color-ink); font: 600 var(--text-md)/1 var(--font-display);
-    box-shadow: inset 0 0 0 1px var(--color-rule), 0 var(--edge) 0 0 var(--color-edge);
-    margin-bottom: 4px; cursor: pointer;
-    transition: translate var(--dur-micro) var(--ease-snap), box-shadow var(--dur-micro) var(--ease-snap), background-color var(--dur-micro) var(--ease-snap);
+    min-height: 36px; padding: 0 16px; border: 1px solid var(--color-rule-2); border-radius: var(--radius-control);
+    background: var(--color-paper-2); color: var(--color-ink); font: 500 var(--text-sm)/1 var(--font-sans); white-space: nowrap;
+    cursor: pointer; text-decoration: none;
+    transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
   }
-  .btn:hover:not(:disabled) { --edge: 5px; translate: 0 -1px; }
-  .btn:active:not(:disabled) { --edge: 1px; translate: 0 3px; }
-  .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
-  .btn:disabled { cursor: not-allowed; color: var(--color-muted); background: var(--color-paper-2); --edge: 1px; translate: 0 3px; }
-  .btn--primary { background: var(--grain), var(--color-accent); color: var(--color-accent-ink); box-shadow: 0 var(--edge) 0 0 var(--color-accent-deep); transition-timing-function: var(--ease-spring); }
-  .btn--primary:disabled { background: var(--grain), var(--color-card); color: var(--color-muted); box-shadow: inset 0 0 0 1.5px var(--color-accent-deep); }
-  .btn--danger { color: var(--color-ink-2); }
-  .btn--danger:hover:not(:disabled) { color: var(--color-coral); }
-  .btn--danger:hover:not(:disabled), .btn--danger:focus-visible { background: var(--color-coral-wash); box-shadow: inset 0 0 0 1px var(--color-coral-edge), 0 var(--edge) 0 0 var(--color-coral-edge); }
+  .btn:hover:not(:disabled) { background: var(--color-paper); border-color: var(--color-muted); color: var(--color-ink); }
+  .btn:active:not(:disabled) { background: var(--color-paper-3); }
+  .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn[aria-busy="true"] { cursor: progress; }
+  .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+  .btn--primary:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink)); border-color: transparent; color: var(--color-accent-ink); }
+  .btn--primary:active:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 80%, var(--color-paper)); }
+  /* Text-only: for the second action in a cramped row. */
+  .btn--quiet { border-color: transparent; background: transparent; color: var(--color-ink-2); padding: 0 12px; }
+  .btn--quiet:hover:not(:disabled) { background: var(--color-paper-2); border-color: transparent; }
+  .btn--danger:hover:not(:disabled) { color: var(--color-bad); border-color: var(--color-bad); background: var(--color-bad-soft); }
+
+  .input {
+    min-height: 36px; padding: 0 12px; border: 1px solid var(--color-muted); border-radius: var(--radius-control);
+    background: var(--color-paper-3); color: var(--color-ink); min-width: 0;
+    transition: border-color var(--dur-short) var(--ease-out);
+  }
+  .input::placeholder { color: var(--color-muted); }
+  .input:hover:not(:disabled) { border-color: var(--color-ink-2); }
+  .input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -1px; }
+  .input[aria-invalid="true"] { border-color: var(--color-bad); }
+  .input:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  /* A switch: hairline track, amber when a person turned it on. */
+  .switch {
+    position: relative; flex-shrink: 0; width: 36px; height: 20px; padding: 0; border: 1px solid var(--color-rule-2); border-radius: 999px;
+    background: var(--color-paper-3); cursor: pointer;
+    transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 999px; background: var(--color-muted);
+    transition: transform var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
+  }
+  .switch:hover:not(:disabled) { border-color: var(--color-muted); }
+  .switch[aria-checked="true"] { background: var(--color-accent); border-color: var(--color-accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--color-accent-ink); }
+  .switch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  .switch:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  /* State only: the label face inside a hairline. */
+  .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px; border: 1px solid var(--color-rule-2); border-radius: var(--radius-chip); font-size: var(--text-sm); color: var(--color-ink-2); }
+  .chip--amber { background: var(--color-accent-soft); border-color: color-mix(in oklab, var(--color-accent) 45%, transparent); color: var(--color-ink); }
+  .chip--bad { background: var(--color-bad-soft); border-color: color-mix(in oklab, var(--color-bad) 45%, transparent); color: var(--color-ink); }
+
+  /* A choice between two: radios kept in the flow, the label carries the state. */
+  .seg { display: inline-flex; border: 1px solid var(--color-rule-2); border-radius: var(--radius-control); padding: 2px; gap: 2px; margin: 0; background: var(--color-paper-3); }
+  .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .seg label { display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px; border-radius: 4px; font-size: var(--text-sm); color: var(--color-muted); cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+  .seg label:hover { color: var(--color-ink); }
+  .seg input:checked + label { background: var(--color-paper-2); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule-2); }
+  .seg input:focus-visible + label { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+  .seg input:disabled + label { opacity: 0.55; cursor: not-allowed; }
+
+  /* Tabs in the top bar: state is the ink and a 2px amber rule, never a fill. */
+  .tab { display: inline-flex; align-items: center; gap: 8px; height: 100%; padding: 0 2px; color: var(--color-muted); text-decoration: none; font-size: var(--text-sm); box-shadow: inset 0 -2px 0 transparent; transition: color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
+  .tab:hover { color: var(--color-ink); }
+  .tab[aria-current="page"] { color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--color-accent); }
+  .tab:focus-visible { outline-offset: -2px; }
+
+  /* A row that opens something: the hover is a step of paper, never a lift. */
+  .row { transition: background-color var(--dur-short) var(--ease-out); }
+  .row:hover { background: color-mix(in oklab, var(--color-paper-2) 50%, var(--color-paper)); }
+  .link { color: var(--color-ink); text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+  .link:hover { color: var(--color-accent); text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 0.18em; }
 }

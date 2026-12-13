@@ -2,12 +2,18 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
-import { Brand, Button, Connection, ErrorBadge, Problems, Toggle } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, Toggle } from '~/components/ui';
 import { matchesAny } from '../../../shared/matchPattern.ts';
+import type { ScriptInfo } from '../../../shared/sync.ts';
+import { readSites, writeHeader } from '../../../shared/userscript.ts';
+
+const openManager = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') + hash });
 
 function App() {
   const status = useStatus();
   const [tab, setTab] = useState<{ url: string | null; icon: string | null }>({ url: null, icon: null });
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
     chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab({ url: t?.url ?? null, icon: t?.favIconUrl ?? null }));
@@ -15,63 +21,121 @@ function App() {
   if (!status) return null;
 
   const url = tab.url;
-  const here = url ? status.scripts.filter((s) => matchesAny(s.matches, url) && !matchesAny(s.excludeMatches, url)) : [];
-  const toggle = async (id: string, enabled: boolean) => setActionError(await send({ op: 'setEnabled', scriptId: id, enabled }));
-
-  let host: string | null = null;
+  let hostname: string | null = null;
   try {
     const u = url ? new URL(url) : null;
-    host = u && /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : null;
+    hostname = u && /^https?:$/.test(u.protocol) ? u.hostname : null;
   } catch {}
+  const site = hostname ? `*://${hostname}/*` : null;
+  const here = url ? status.scripts.filter((s) => matchesAny(s.matches, url) && !matchesAny(s.excludeMatches, url)) : [];
   const on = here.filter((s) => s.enabled).length;
 
+  const act = async (id: string, p: Promise<string | null>) => {
+    setBusy(id);
+    setActionError(await p);
+    setBusy(null);
+  };
+  const toggle = (s: ScriptInfo, enabled: boolean) => act(s.id, send({ op: 'setEnabled', scriptId: s.id, enabled }));
+  const scope = (s: ScriptInfo, only: boolean) => {
+    const cur = readSites(s.code)!;
+    const patch = only ? { matches: [site!], excludes: [] } : { excludes: [...cur.excludes, site!] };
+    return act(s.id, send({ op: 'write', scriptId: s.id, code: writeHeader(s.code, patch) }));
+  };
+
   return (
-    <main className="w-[360px] space-y-4 p-5 text-md text-ink">
-      <header className="flex items-center gap-3">
+    <main className="flex w-[360px] flex-col text-ink">
+      <header className="flex h-12 items-center gap-3 border-b border-rule px-4">
         <Brand />
         <span className="ml-auto">
           <Connection connected={status.connected} />
         </span>
       </header>
-      <Problems status={status} />
-      <section aria-label="Scripts on this page" className="paper rounded-card">
-        <div className="flex items-center gap-3 px-5 pt-4 pb-3">
-          {tab.icon && host ? (
-            <img src={tab.icon} alt="" width={20} height={20} className="size-5 shrink-0 rounded-[5px]" />
-          ) : null}
-          <h1 className="min-w-0 flex-1 truncate text-lg">{host ?? 'This page'}</h1>
-          {here.length > 0 && (
-            <span className="shrink-0 text-xs text-muted">
-              {on} of {here.length} on
-            </span>
-          )}
+      {(!status.connected || !status.userScriptsAvailable) && (
+        <div className="flex flex-col gap-2 p-3">
+          <Problems status={status} />
         </div>
-        {here.length === 0 ? (
-          <div className="space-y-2 border-t border-rule px-5 pt-3 pb-5 text-ink-2">
-            <p>Nothing runs here yet.</p>
-            <p>Ask your agent:</p>
-            <p className="text-lg text-ink">
-              <mark>&quot;on this site, I want …&quot;</mark>
-            </p>
-          </div>
-        ) : (
-          <ul className="border-t border-rule px-2 py-1.5">
-            {here.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 rounded-stock px-3 py-2.5">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className={`truncate ${s.enabled ? 'text-ink' : 'text-muted'}`}>{s.name}</p>
-                  {s.error && <ErrorBadge error={s.error} />}
-                </div>
-                <Toggle checked={s.enabled} label={`Enable ${s.name}`} disabled={!status.connected} onChange={(v) => toggle(s.id, v)} />
-              </li>
-            ))}
-          </ul>
-        )}
+      )}
+
+      <section aria-labelledby="site" className="flex flex-col gap-1 px-4 pt-5 pb-4">
+        <div className="flex items-center gap-2.5">
+          {tab.icon && hostname ? <img src={tab.icon} alt="" width={20} height={20} className="size-5 shrink-0 rounded-chip" /> : <Icon d={ICON.globe} size={20} className="text-muted" />}
+          <h1 id="site" className={`min-w-0 truncate text-xl ${hostname ? 'measured tracking-[-0.02em]' : ''}`}>
+            {hostname?.replace(/^www\./, '') ?? 'No website'}
+          </h1>
+        </div>
+        <p className="text-sm text-muted">
+          {!hostname
+            ? 'Scripts only run on web pages.'
+            : here.length === 0
+              ? 'No script runs on this site.'
+              : `${here.length} ${here.length === 1 ? 'script matches' : 'scripts match'} this page, ${on} on`}
+        </p>
+        {on > 1 && <p className="mt-2 rounded-control border border-accent/40 bg-accent-soft px-3 py-2 text-sm text-ink">{on} scripts change this page at once. If they clash, keep one to its own site.</p>}
       </section>
-      {actionError && <p role="alert" className="text-xs text-coral">{actionError}</p>}
-      <Button primary className="w-full" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') })}>
-        Manage scripts
-      </Button>
+
+      {here.length > 0 && (
+        <ul aria-label="Scripts on this page" className="border-y border-rule">
+          {here.map((s) => {
+            const expanded = open === s.id;
+            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0;
+            return (
+              <li key={s.id} className="border-b border-rule last:border-b-0">
+                <div className="row flex items-start gap-3 px-4 py-3">
+                  <span className="pt-0.5">
+                    <Toggle checked={s.enabled} label={`Enable ${s.name}`} disabled={!status.connected || busy === s.id} onChange={(v) => toggle(s, v)} />
+                  </span>
+                  <button type="button" aria-expanded={expanded} aria-controls={`act-${s.id}`} onClick={() => setOpen(expanded ? null : s.id)} className="link flex min-w-0 flex-1 items-start gap-2">
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className={`block truncate ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
+                      <Sites matches={s.matches} excludes={s.excludeMatches} max={2} />
+                    </span>
+                    <Icon d={ICON.chevron} className={`mt-1 text-muted transition-transform duration-[var(--dur-short)] ${expanded ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+                {s.error && (
+                  <div className="-mt-1 px-4 pb-3 pl-[64px]">
+                    <ErrorBadge error={s.error} />
+                  </div>
+                )}
+                {expanded && (
+                  <div id={`act-${s.id}`} className="flex flex-wrap gap-2 bg-paper-3 px-4 py-3 pl-[64px]">
+                    {!onlyHere && site && (
+                      <>
+                        <Button disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)}>
+                          Only on this site
+                        </Button>
+                        <Button disabled={!status.connected || busy === s.id} onClick={() => scope(s, false)}>
+                          Not on this site
+                        </Button>
+                      </>
+                    )}
+                    <Button quiet onClick={() => openManager('#/s/' + encodeURIComponent(s.id))}>
+                      Edit code
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {actionError && (
+        <p role="alert" className="px-4 pt-3 text-sm text-bad">
+          {actionError}
+        </p>
+      )}
+      <footer className="flex gap-2 p-4">
+        {hostname && (
+          <Button primary={here.length === 0} disabled={!status.connected} className="flex-1" onClick={() => openManager('#/new?site=' + encodeURIComponent(hostname!))}>
+            <Icon d={ICON.plus} />
+            New script for this site
+          </Button>
+        )}
+        <Button primary={here.length > 0 || !hostname} className={hostname ? '' : 'flex-1'} onClick={() => openManager()}>
+          All scripts
+        </Button>
+      </footer>
     </main>
   );
 }

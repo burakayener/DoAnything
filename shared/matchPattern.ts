@@ -38,3 +38,80 @@ export function matchPattern(pattern: string, url: string): boolean {
 export function matchesAny(patterns: string[], url: string): boolean {
   return patterns.some((p) => matchPattern(p, url));
 }
+
+// ---- site scoping (manager and popup) ----
+export const ALL_SITES = '*://*/*';
+export const isValidPattern = (p: string) => compile(p) !== null;
+
+type Parts = { scheme: string; host: string; path: string };
+function parts(p: string): Parts | null {
+  if (p === '<all_urls>') return { scheme: '<all>', host: '*', path: '/*' };
+  const m = /^(\*|https?|file|ftp|wss?):\/\/([^/]*)(\/.*)$/.exec(p);
+  return m ? { scheme: m[1]!, host: m[2]!, path: m[3]! } : null;
+}
+
+// "news.site.com", "https://news.site.com/a" or a full pattern -> a match pattern, or null.
+export function toPattern(input: string): string | null {
+  const s = input.trim();
+  if (!s) return null;
+  // A pasted URL means its site; only text with a wildcard is taken as a pattern.
+  if (s === '<all_urls>' || (s.includes('://') && s.includes('*'))) return isValidPattern(s) ? s : null;
+  let host: string;
+  try {
+    host = new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`).hostname;
+  } catch {
+    return null;
+  }
+  return /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/i.test(host) && host.includes('.') ? `*://${host}/*` : null;
+}
+
+export const isEverySite = (p: string) => parts(p)?.host === '*';
+
+// What a person reads: "every site", "news.site.com", "*.site.com/watch*".
+export function siteLabel(p: string): string {
+  const x = parts(p);
+  if (!x) return p;
+  if (x.host === '*' || x.scheme === 'file') return x.scheme === 'file' ? 'local files' : 'every site';
+  return x.path === '/*' ? x.host : x.host + x.path;
+}
+
+// Does host pattern `a` cover every host `b` can match?
+function hostCovers(a: string, b: string): boolean {
+  if (a === '*') return true;
+  if (b === '*') return false;
+  const base = (h: string) => (h.startsWith('*.') ? h.slice(2) : h);
+  if (!a.startsWith('*.')) return a === b;
+  return base(b) === base(a) || base(b).endsWith('.' + base(a));
+}
+const schemesMeet = (a: string, b: string) =>
+  a === '<all>' || b === '<all>' || a === b || (a === '*' && /^https?$/.test(b)) || (b === '*' && /^https?$/.test(a));
+
+// shortcut: paths are treated as always overlapping; fine for site-level conflicts, upgrade if scripts split one site by path.
+export function patternsOverlap(a: string, b: string): boolean {
+  const x = parts(a), y = parts(b);
+  if (!x || !y || !schemesMeet(x.scheme, y.scheme)) return false;
+  return x.scheme === 'file' || y.scheme === 'file' || hostCovers(x.host, y.host) || hostCovers(y.host, x.host);
+}
+
+// Would a script with these rules run somewhere inside `pattern`? An exclude only counts when it covers the whole site.
+export function runsOn(s: { matches: string[]; excludeMatches: string[] }, pattern: string): boolean {
+  const p = parts(pattern);
+  if (!p || !s.matches.some((m) => patternsOverlap(m, pattern))) return false;
+  return !s.excludeMatches.some((e) => {
+    const x = parts(e);
+    return !!x && x.path === '/*' && hostCovers(x.host, p.host) && schemesMeet(x.scheme, p.scheme);
+  });
+}
+
+type Rules = { matches: string[]; excludeMatches: string[] };
+// The sites two scripts both run on: for each overlapping pair, the narrower pattern.
+export function sharedSites(a: Rules, b: Rules): string[] {
+  const out = new Set<string>();
+  for (const x of a.matches)
+    for (const y of b.matches) {
+      if (!patternsOverlap(x, y)) continue;
+      const narrow = hostCovers(parts(x)!.host, parts(y)!.host) ? y : x;
+      if (runsOn(a, narrow) && runsOn(b, narrow)) out.add(narrow);
+    }
+  return [...out];
+}

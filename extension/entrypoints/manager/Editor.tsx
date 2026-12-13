@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { send } from '~/components/api';
-import { Button, ErrorBadge, Toggle } from '~/components/ui';
+import { Button, ErrorBadge, Icon, ICON, Toggle } from '~/components/ui';
+import { toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
-import { isValidId, parseHeader } from '../../../shared/userscript.ts';
+import { isValidId, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
+import { RunsOn } from './RunsOn';
 
 export const TEMPLATE = `// ==UserScript==
 // @name        My script
@@ -17,18 +19,35 @@ document.documentElement.append(style);
 signal.addEventListener('abort', () => style.remove());
 `;
 
-type Props = { script: ScriptInfo | null; existingIds: string[]; connected: boolean; onDirty: (d: boolean) => void; onSaved: (id: string) => void; onDeleted: () => void };
+const nameOf = (code: string) => /^[ \t]*\/\/[ \t]*@name[ \t]+(.*?)[ \t]*$/m.exec(code)?.[1] ?? '';
+const hasHeader = (code: string) => /^\s*\/\/ ==UserScript==/m.test(code);
 
-// Remounted (key) per selected script, so draft state never leaks between scripts.
-export function Editor({ script, existingIds, connected, onDirty, onSaved, onDeleted }: Props) {
+type Props = {
+  script: ScriptInfo | null;
+  scripts: ScriptInfo[];
+  initialSite: string | null;
+  connected: boolean;
+  onDirty: (d: boolean) => void;
+  onSaved: (id: string) => void;
+  onDeleted: () => void;
+};
+
+// Remounted (key) per script, so draft state never leaks between scripts.
+export function Editor({ script, scripts, initialSite, connected, onDirty, onSaved, onDeleted }: Props) {
   const isNew = !script;
-  const [id, setId] = useState('');
-  const [code, setCode] = useState(script?.code ?? TEMPLATE);
-  const [base, setBase] = useState(script?.code ?? TEMPLATE); // disk text the draft started from
+  const [start] = useState(() => {
+    const site = initialSite ? toPattern(initialSite) : null;
+    return script?.code ?? writeHeader(TEMPLATE, { name: '', matches: site ? [site] : [] });
+  });
+  const [code, setCode] = useState(start);
+  const [base, setBase] = useState(start); // disk text the draft started from
+  const [typedId, setTypedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const dirty = isNew || code !== script.code;
-  useEffect(() => onDirty(isNew ? code !== TEMPLATE || id !== '' : dirty), [code, id, dirty, isNew, onDirty]);
+  const name = nameOf(code);
+  const id = script?.id ?? typedId ?? slugify(name);
+  const dirty = isNew ? code !== start || typedId !== null : code !== script.code;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const disk = script?.code;
   // Disk changed (agent edit, or our own save): adopt it unless the draft has other local edits.
@@ -42,22 +61,19 @@ export function Editor({ script, existingIds, connected, onDirty, onSaved, onDel
   const stale = disk !== undefined && disk !== base && code !== disk;
 
   const header = parseHeader(code);
-  const taken = isNew && existingIds.includes(id);
-  const idError = taken
-    ? 'A script with this id exists.'
-    : isNew && id !== '' && !isValidId(id)
-      ? 'Use a-z, 0-9 and "-"; do not start with "_" or "-".'
-      : null;
+  const taken = isNew && scripts.some((s) => s.id === id);
+  const idError = taken ? 'A script with this file name exists.' : isNew && id !== '' && !isValidId(id) ? 'Use a-z, 0-9 and "-"; start with a letter or digit.' : null;
   const canSave = connected && !busy && header.ok && dirty && (isNew ? isValidId(id) && !taken : true);
-  const targetId = script?.id ?? id;
+  // What still stands between a new draft and Save, in the order a person fixes it.
+  const missing = isNew && !name ? 'Name the script to save it.' : !header.ok && header.error === 'no @match given' ? 'Add a site to save it.' : null;
 
   const save = async () => {
     if (!canSave) return;
     setBusy(true);
-    const err = await send({ op: 'write', scriptId: targetId, code });
+    const err = await send({ op: 'write', scriptId: id, code });
     setBusy(false);
     setError(err);
-    if (!err) onSaved(targetId);
+    if (!err) onSaved(id);
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -80,65 +96,113 @@ export function Editor({ script, existingIds, connected, onDirty, onSaved, onDel
   };
   const toggle = async (enabled: boolean) => setError(await send({ op: 'setEnabled', scriptId: script!.id, enabled }));
 
+  const gutter = useRef<HTMLPreElement>(null);
+  const lines = code.split('\n').length;
+
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-card p-5 paper" aria-label="Script editor">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        {isNew ? (
-          <label className="flex min-w-0 items-center gap-3 text-sm text-ink-2">
-            Script id
-            <input
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              aria-invalid={!!idError}
-              placeholder="my-script"
-              className="h-10 w-full max-w-64 min-w-0 rounded-input border border-muted/40 bg-paper px-3 font-mono text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus aria-invalid:border-coral"
-            />
-          </label>
-        ) : (
-          <>
-            <h2 className="min-w-0 truncate text-2xl">{script.name}</h2>
+    <section aria-label="Script editor" className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex flex-col gap-3">
+        <a href="#/" className="link flex w-fit items-center gap-1 text-sm text-muted">
+          <Icon d={ICON.back} size={14} />
+          Scripts
+        </a>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <input
+            aria-label="Script name"
+            name="name"
+            autoComplete="off"
+            placeholder="Name this script"
+            value={name}
+            disabled={!hasHeader(code)}
+            onChange={(e) => setCode(writeHeader(code, { name: e.target.value }))}
+            className="-ml-2 min-w-0 flex-1 basis-80 rounded-none border-0 border-b border-dashed border-muted bg-transparent px-2 py-1 text-2xl font-medium tracking-[var(--tracking-display)] text-ink placeholder:text-muted hover:border-ink-2 focus-visible:border-solid focus-visible:border-accent focus-visible:outline-none"
+          />
+          {!isNew && (
             <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-2">
               <Toggle checked={script.enabled} label={`Enable ${script.name}`} disabled={!connected} onChange={toggle} />
               <span aria-hidden>{script.enabled ? 'On' : 'Off'}</span>
             </label>
-          </>
-        )}
-        <div className="ml-auto flex gap-2.5">
-          {!isNew && (
-            <Button danger disabled={!connected} onClick={remove}>
-              Delete
-            </Button>
           )}
-          <Button primary disabled={!canSave} onClick={save} className="min-w-24">
-            Save
-          </Button>
+          <div className="flex items-center gap-2">
+            {!isNew && (
+              <Button danger disabled={!connected} onClick={remove}>
+                Delete
+              </Button>
+            )}
+            <Button primary disabled={!canSave} aria-busy={busy} onClick={save} className="min-w-24">
+              {isNew ? 'Create' : 'Save'}
+            </Button>
+          </div>
+        </div>
+        <div aria-live="polite" className="flex min-h-[1lh] flex-wrap gap-x-5 gap-y-1 text-sm empty:hidden">
+          {missing && <p className="text-muted">{missing}</p>}
+          {!missing && !header.ok && <p className="text-bad">Header: {header.error}</p>}
+          {idError && <p className="text-bad">{idError}</p>}
+          {script?.error && <ErrorBadge error={script.error} />}
+          {error && (
+            <p role="alert" className="text-bad">
+              {error}
+            </p>
+          )}
+          {stale && (
+            <p className="flex items-center gap-3 text-ink-2">
+              Changed on disk.
+              <Button
+                onClick={() => {
+                  setCode(disk!);
+                  setBase(disk!);
+                }}
+              >
+                Load latest
+              </Button>
+            </p>
+          )}
         </div>
       </div>
-      {idError && <p className="-mt-1 text-xs text-coral">{idError}</p>}
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <div className="flex shrink-0 items-center gap-3 px-1 text-xs text-muted">
-          <span className="truncate font-mono">{(script?.id ?? id) || 'untitled'}.user.js</span>
-          {dirty && !isNew && <span className="ml-auto shrink-0">unsaved</span>}
+
+      <RunsOn code={code} setCode={setCode} selfId={script?.id ?? null} scripts={scripts} />
+
+      <div className="panel flex min-h-[420px] flex-1 flex-col overflow-hidden border-muted">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule px-4 py-1.5 text-sm text-muted">
+          {isNew ? (
+            <label className="flex min-w-0 items-center gap-1">
+              <span className="mr-2">File</span>
+              <input
+                name="id"
+                autoComplete="off"
+                spellCheck={false}
+                value={id}
+                placeholder="my-script"
+                aria-invalid={!!idError}
+                onChange={(e) => setTypedId(e.target.value)}
+                className="input measured h-8 min-h-8 w-56 text-sm"
+              />
+              <span className="measured">.user.js</span>
+            </label>
+          ) : (
+            <span className="measured truncate text-ink-2">{id}.user.js</span>
+          )}
+          <span className="ml-auto flex items-center gap-3">
+            {dirty && !isNew && <span className="text-accent">Unsaved</span>}
+            <span>
+              <kbd>Cmd</kbd>+<kbd>S</kbd> saves
+            </span>
+          </span>
         </div>
-        <textarea
-          aria-label="Script code"
-          spellCheck={false}
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          className="min-h-[60vh] flex-1 resize-none rounded-stock md:min-h-0 border border-sheet-edge bg-sheet bg-[image:var(--grain)] px-5 py-4 font-mono text-[13px] leading-[1.65] text-sheet-ink caret-accent outline-none selection:bg-sheet-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-        />
-      </div>
-      <div aria-live="polite" className="space-y-1.5 text-sm empty:hidden">
-        {!header.ok && <p className="text-coral">Header: {header.error}</p>}
-        {script?.error && <ErrorBadge error={script.error} />}
-        {error && <p role="alert" className="text-coral">{error}</p>}
-        {stale && (
-          <p className="flex items-center gap-3 text-ink-2">
-            Changed on disk.
-            <Button onClick={() => { setCode(disk!); setBase(disk!); }}>Load latest</Button>
-          </p>
-        )}
-        {dirty && !isNew && <p className="text-muted">Unsaved changes (Ctrl/Cmd+S to save)</p>}
+        <div className="flex min-h-0 flex-1 bg-paper-3">
+          <pre ref={gutter} aria-hidden className="measured m-0 overflow-hidden border-r border-rule px-3 py-4 text-right text-sm leading-[1.7] text-muted select-none">
+            {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
+          </pre>
+          <textarea
+            aria-label="Script code"
+            spellCheck={false}
+            wrap="off"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onScroll={(e) => gutter.current && (gutter.current.scrollTop = e.currentTarget.scrollTop)}
+            className="measured min-h-[50vh] flex-1 resize-none border-0 bg-transparent px-4 py-4 text-sm leading-[1.7] text-ink outline-none md:min-h-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          />
+        </div>
       </div>
     </section>
   );

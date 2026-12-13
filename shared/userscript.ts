@@ -64,3 +64,45 @@ ${body}
 export function abortSnippet(id: string): string {
   return `globalThis.__da?.ac[${JSON.stringify(id)}]?.abort()`;
 }
+
+const HEADER = /^(\s*\/\/ ==UserScript==[ \t]*\r?\n)([\s\S]*?)(^[ \t]*\/\/ ==\/UserScript==)/m;
+const line = (k: string, v: string) => `// @${k}`.padEnd(15) + ' ' + v;
+
+// The @match / @exclude-match lines as written, even when the header is otherwise invalid; null without a header.
+export function readSites(code: string): { matches: string[]; excludes: string[] } | null {
+  const h = HEADER.exec(code);
+  if (!h) return null;
+  const get = (k: string) => [...h[2]!.matchAll(new RegExp(`^\\s*//\\s*@${k}\\s+(\\S+)`, 'gm'))].map((m) => m[1]!);
+  return { matches: get('match'), excludes: get('exclude-match') };
+}
+
+// Rewrites @name and/or the site lines in place; the rest of the header and the body are untouched.
+export function writeHeader(code: string, patch: { name?: string; matches?: string[]; excludes?: string[] }): string {
+  const h = HEADER.exec(code);
+  if (!h) return code;
+  const nl = h[1]!.endsWith('\r\n') ? '\r\n' : '\n';
+  let lines = h[2]!.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  const is = (k: string) => (l: string) => new RegExp(`^\\s*//\\s*@${k}(\\s|$)`).test(l);
+  if (patch.name !== undefined) {
+    const i = lines.findIndex(is('name'));
+    if (i >= 0) lines[i] = line('name', patch.name);
+    else lines.unshift(line('name', patch.name));
+  }
+  if (patch.matches || patch.excludes) {
+    const cur = readSites(code)!;
+    const sites = [
+      ...(patch.matches ?? cur.matches).map((m) => line('match', m)),
+      ...(patch.excludes ?? cur.excludes).map((m) => line('exclude-match', m)),
+    ];
+    const first = lines.findIndex((l) => is('match')(l) || is('exclude-match')(l));
+    const at = first >= 0 ? first : lines.findIndex(is('name')) + 1;
+    lines = lines.filter((l) => !is('match')(l) && !is('exclude-match')(l));
+    lines.splice(Math.min(at, lines.length), 0, ...sites);
+  }
+  return code.slice(0, h.index) + h[1] + lines.map((l) => l + nl).join('') + h[3] + code.slice(h.index + h[0].length);
+}
+
+// "Hide the cookie banner!" -> "hide-the-cookie-banner"
+export const slugify = (s: string) =>
+  s.toLocaleLowerCase('en').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);

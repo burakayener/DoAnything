@@ -1,50 +1,40 @@
-/* Hum tokens, mapped to Tailwind utilities (bg-paper, text-ink, bg-accent, rounded-stock). Dark values override the same names below. */
-@font-face { font-family: "Chillax"; src: url("/fonts/chillax-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Chillax"; src: url("/fonts/chillax-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono.woff2") format("woff2"); font-weight: 400 500; font-display: swap; }
+/* Console tokens, mapped to Tailwind utilities (bg-paper-2, text-muted, border-rule, bg-accent, font-mono). Graphite by default; the paper colourway under a light system theme. */
+@font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
+@font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk-ext.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("/fonts/atkinson-mono.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("/fonts/atkinson-mono-ext.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
 
 @theme static {
   --color-*: initial;
   --color-transparent: transparent;
-  --color-paper: oklch(97% 0.012 95); --color-paper-2: oklch(94.5% 0.018 95); --color-paper-3: oklch(91% 0.022 95);
-  --color-card: oklch(98.8% 0.007 95); --color-edge: oklch(83% 0.04 88);
-  --color-ink: oklch(20% 0.014 255); --color-ink-2: oklch(29% 0.014 255); --color-muted: oklch(47% 0.014 255);
-  --color-rule: oklch(87% 0.016 95);
-  --color-accent: oklch(87% 0.175 96); --color-accent-deep: oklch(72% 0.16 92); --color-accent-ink: oklch(20% 0.014 255);
-  --color-link: oklch(50% 0.17 250); --color-focus: oklch(50% 0.17 250);
-  --color-coral: oklch(55% 0.19 25); --color-coral-wash: oklch(95% 0.03 25); --color-coral-edge: oklch(84% 0.08 25); --color-coral-on-accent: oklch(44% 0.18 25);
-  --color-mint: oklch(82% 0.15 152); --color-mint-deep: oklch(52% 0.13 155);
-  --color-sheet: oklch(22% 0.016 255); --color-sheet-2: oklch(27% 0.018 255); --color-sheet-ink: oklch(94% 0.016 95); --color-sheet-muted: oklch(70% 0.016 255); --color-sheet-edge: oklch(22% 0.016 255);
-  --color-logo: oklch(87% 0.175 96); --color-logo-edge: oklch(72% 0.16 92); --color-logo-ink: oklch(20% 0.014 255);
-  --color-knob: oklch(99.2% 0.006 95);
-  --font-display: "Chillax", ui-rounded, ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Chillax", ui-rounded, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 0.9375rem; --text-lg: 1.0625rem; --text-xl: 1.25rem; --text-2xl: 1.5rem;
-  --radius-card: 24px; --radius-stock: 16px; --radius-input: 14px; --radius-pill: 999px;
-  --shadow-card: 0 0 0 0.6px oklch(20% 0.014 255 / 0.14), 1.5px 2.5px 1.5px oklch(20% 0.014 255 / 0.07), 6px 14px 18px -6px oklch(20% 0.014 255 / 0.16);
-  --shadow-tile: 0 0 0 0.6px oklch(20% 0.014 255 / 0.12), 1px 2px 1px oklch(20% 0.014 255 / 0.08);
-  --shadow-knob: 0 1px 2px oklch(20% 0.014 255 / 0.25);
-  --tracking-display: -0.02em;
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+  --color-paper: oklch(17% 0.008 250); --color-paper-2: oklch(21% 0.009 250); --color-paper-3: oklch(13.5% 0.007 250);
+  --color-ink: oklch(95% 0.005 250); --color-ink-2: oklch(83% 0.008 250); --color-muted: oklch(71% 0.01 250);
+  --color-rule: oklch(31% 0.01 250); --color-rule-2: oklch(42% 0.012 250);
+  --color-accent: oklch(82% 0.15 80); --color-accent-ink: oklch(18% 0.04 75); --color-accent-soft: oklch(29% 0.05 80); --color-focus: oklch(82% 0.15 80);
+  --color-cool: oklch(77% 0.12 245); --color-cool-soft: oklch(29% 0.05 245);
+  --color-ok: oklch(76% 0.15 150); --color-ok-soft: oklch(24.5% 0.03 150); --color-bad: oklch(70% 0.17 25); --color-bad-soft: oklch(24.5% 0.035 25);
+  --color-logo: oklch(82% 0.15 80); --color-logo-edge: oklch(66% 0.14 72); --color-logo-ink: oklch(18% 0.04 75);
+  --font-sans: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem;
+  --radius-card: 10px; --radius-control: 6px; --radius-chip: 4px;
+  --tracking-display: -0.03em;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root {
-  color-scheme: light dark;
-  --dur-micro: 140ms; --dur-short: 220ms;
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .25 0 0 0 0 .1 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  color-scheme: dark light;
+  --dur-micro: 120ms; --dur-short: 220ms;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    --color-paper: oklch(20% 0.014 255); --color-paper-2: oklch(23.5% 0.016 255); --color-paper-3: oklch(28% 0.018 255);
-    --color-card: oklch(25% 0.016 255); --color-edge: oklch(14% 0.012 255);
-    --color-ink: oklch(95% 0.014 95); --color-ink-2: oklch(86% 0.014 95); --color-muted: oklch(72% 0.014 250);
-    --color-rule: oklch(32% 0.018 255);
-    --color-link: oklch(75% 0.12 250); --color-focus: oklch(75% 0.12 250);
-    --color-coral: oklch(75% 0.15 25); --color-coral-wash: oklch(27% 0.05 25); --color-coral-edge: oklch(42% 0.1 25);
-    --color-mint-deep: oklch(62% 0.14 155);
-    --color-sheet: oklch(16% 0.012 255); --color-sheet-2: oklch(21% 0.014 255); --color-sheet-edge: oklch(58% 0.02 255);
-    --color-knob: oklch(96% 0.01 95);
+    --color-paper: oklch(98% 0.006 85); --color-paper-2: oklch(95.5% 0.008 85); --color-paper-3: oklch(99.5% 0.003 85);
+    --color-ink: oklch(19% 0.01 60); --color-ink-2: oklch(30% 0.01 60); --color-muted: oklch(46% 0.012 60);
+    --color-rule: oklch(88% 0.01 80); --color-rule-2: oklch(74% 0.012 80);
+    --color-accent: oklch(54% 0.14 70); --color-accent-ink: oklch(99% 0.004 85); --color-accent-soft: oklch(93% 0.05 80); --color-focus: oklch(54% 0.14 70);
+    --color-cool: oklch(52% 0.14 250); --color-cool-soft: oklch(94% 0.03 250);
+    --color-ok: oklch(50% 0.13 150); --color-ok-soft: oklch(94% 0.04 150); --color-bad: oklch(52% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
+    --color-logo: oklch(82% 0.15 80); --color-logo-edge: oklch(64% 0.14 72); --color-logo-ink: oklch(19% 0.01 60);
   }
 }

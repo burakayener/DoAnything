@@ -33,3 +33,47 @@ test('invalid pattern and url', () => {
   assert.ok(!m('https://a.com/*', 'not a url'));
   assert.ok(matchesAny(['https://b.com/*', 'https://a.com/*'], 'https://a.com/'));
 });
+
+import { patternsOverlap as ov, runsOn, siteLabel, toPattern } from './matchPattern.ts';
+test('toPattern', () => {
+  assert.equal(toPattern('news.example.com'), '*://news.example.com/*');
+  assert.equal(toPattern(' https://www.a.com/x?y '), '*://www.a.com/*');
+  assert.equal(toPattern('*.a.com'), '*://*.a.com/*');
+  assert.equal(toPattern('https://a.com/watch*'), 'https://a.com/watch*');
+  assert.equal(toPattern('<all_urls>'), '<all_urls>');
+  assert.equal(toPattern('localhost'), null);
+  assert.equal(toPattern('not a site'), null);
+  assert.equal(toPattern(''), null);
+});
+test('siteLabel', () => {
+  assert.equal(siteLabel('*://*/*'), 'every site');
+  assert.equal(siteLabel('<all_urls>'), 'every site');
+  assert.equal(siteLabel('https://a.com/*'), 'a.com');
+  assert.equal(siteLabel('https://a.com/watch*'), 'a.com/watch*');
+});
+test('patternsOverlap', () => {
+  assert.ok(ov('*://a.com/*', 'https://a.com/x*'));
+  assert.ok(ov('*://*/*', 'https://a.com/*'));
+  assert.ok(ov('*://*.a.com/*', 'https://news.a.com/*'));
+  assert.ok(ov('https://news.a.com/*', '*://*.a.com/*'));
+  assert.ok(ov('*://*.a.com/*', '*://*.x.a.com/*'));
+  assert.ok(!ov('*://a.com/*', '*://b.com/*'));
+  assert.ok(!ov('*://*.a.com/*', '*://notA.com/*'));
+  assert.ok(!ov('http://a.com/*', 'https://a.com/*'));
+});
+test('runsOn honours whole-site excludes only', () => {
+  const every = { matches: ['*://*/*'], excludeMatches: ['*://a.com/*'] };
+  assert.ok(!runsOn(every, '*://a.com/*'));
+  assert.ok(runsOn(every, '*://b.com/*'));
+  assert.ok(runsOn({ matches: ['*://*/*'], excludeMatches: ['*://a.com/admin*'] }, '*://a.com/*'));
+  assert.ok(!runsOn({ matches: ['*://b.com/*'], excludeMatches: [] }, '*://a.com/*'));
+});
+
+import { sharedSites } from './matchPattern.ts';
+test('sharedSites names the narrower site and respects excludes', () => {
+  const every = { matches: ['*://*/*'], excludeMatches: ['*://*.youtube.com/*'] };
+  assert.deepEqual(sharedSites(every, { matches: ['https://*.github.com/*'], excludeMatches: [] }), ['https://*.github.com/*']);
+  assert.deepEqual(sharedSites({ matches: ['https://*.github.com/*'], excludeMatches: [] }, every), ['https://*.github.com/*']);
+  assert.deepEqual(sharedSites(every, { matches: ['*://www.youtube.com/*'], excludeMatches: [] }), []);
+  assert.deepEqual(sharedSites({ matches: ['*://a.com/*'], excludeMatches: [] }, { matches: ['*://b.com/*'], excludeMatches: [] }), []);
+});

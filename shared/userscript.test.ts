@@ -71,3 +71,24 @@ test('id is embedded safely', () => {
   assert.equal(g.pwned, undefined);
   assert.ok(Object.keys(g.__da.ac)[0]!.includes('pwned'));
 });
+
+import { readSites, writeHeader, slugify } from './userscript.ts';
+test('readSites and writeHeader', () => {
+  const src = '// ==UserScript==\n// @name        A\n// @match       https://a.com/*\n// @run-at      document-start\n// ==/UserScript==\nbody();\n';
+  assert.deepEqual(readSites(src), { matches: ['https://a.com/*'], excludes: [] });
+  const out = writeHeader(src, { name: 'B', matches: ['*://*/*'], excludes: ['*://x.com/*'] });
+  assert.equal(out, '// ==UserScript==\n// @name        B\n// @match       *://*/*\n// @exclude-match *://x.com/*\n// @run-at      document-start\n// ==/UserScript==\nbody();\n');
+  assert.equal(parseHeader(out).ok, true);
+  const none = writeHeader(src, { matches: [] });
+  assert.deepEqual(readSites(none), { matches: [], excludes: [] });
+  assert.deepEqual(readSites(writeHeader(none, { matches: ['*://b.com/*'] })), { matches: ['*://b.com/*'], excludes: [] });
+  assert.equal(writeHeader('no header', { name: 'x' }), 'no header');
+  assert.equal(readSites('no header'), null);
+  const crlf = src.replace(/\n/g, '\r\n');
+  assert.equal(writeHeader(crlf, { name: 'B' }), crlf.replace('@name        A', '@name        B'));
+});
+test('slugify', () => {
+  assert.equal(slugify('Hide the cookie banner!'), 'hide-the-cookie-banner');
+  assert.equal(slugify('Işık Çerez Şeridi'), 'isik-cerez-seridi');
+  assert.ok(isValidId(slugify('  -- Weird__name -- ')));
+});
