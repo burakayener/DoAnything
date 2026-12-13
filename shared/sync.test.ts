@@ -48,3 +48,35 @@ test('capResult', () => {
   assert.match(r, /truncated: result was 52 chars, cap 10/);
   assert.ok(r.startsWith('"xxxxxxxxx'));
 });
+
+test('buildState: a gated script has one js entry, require after the gate and in the body scope', () => {
+  const code = `// ==UserScript==\n// @name N\n// @include /^https:\\/\\/a\\.com\\//\n// ==/UserScript==\nglobalThis.out = Lib + 1;`;
+  const { regs } = buildState([{ id: 's', code, enabled: true, requires: ['const Lib = 41;'] }]);
+  assert.deepEqual(regs[0]!.matches, ['*://*/*']);
+  assert.equal(regs[0]!.js!.length, 1);
+  const js = regs[0]!.js![0]!.code;
+  assert.ok(js.indexOf('location.href') < js.indexOf('const Lib') && js.indexOf('const Lib') < js.indexOf('Lib + 1'));
+  const run = (href: string) => {
+    const g: any = { location: { href } };
+    new Function('globalThis', 'console', 'location', `return ${js}`)(g, { error() {} }, g.location);
+    return g.out;
+  };
+  assert.equal(run('https://a.com/x'), 42);
+  assert.equal(run('https://b.com/'), undefined);
+});
+
+test('buildState: @exclude regex alone keeps the registration, the gate excludes', () => {
+  const code = `// ==UserScript==\n// @name N\n// @match https://a.com/*\n// @include https://a.com/z*\n// @exclude /private/\n// ==/UserScript==\nglobalThis.out = 1;`;
+  const plain = buildState([{ id: 's', code: code.replace('// @include https://a.com/z*\n', ''), enabled: true, requires: ['var L = 1;'] }]).regs[0]!;
+  assert.deepEqual(plain.matches, ['https://a.com/*']);
+  assert.equal(plain.js!.length, 1);
+  const reg = buildState([{ id: 's', code: code.replace('// @match https://a.com/*\n// @include https://a.com/z*', '// @match https://a.com/*'), enabled: true }]).regs[0]!;
+  assert.deepEqual(reg.matches, ['https://a.com/*']);
+  const run = (href: string) => {
+    const g: any = { location: { href } };
+    new Function('globalThis', 'console', 'location', `return ${reg.js![0]!.code}`)(g, { error() {} }, g.location);
+    return g.out;
+  };
+  assert.equal(run('https://a.com/x'), 1);
+  assert.equal(run('https://a.com/private'), undefined);
+});

@@ -1,7 +1,6 @@
 import { EVAL_RESULT_CAP } from './protocol.ts';
 import type { ScriptFile } from './protocol.ts';
 import { GM_NAMES, gmRuntime } from './gm.ts';
-import { runsHere } from './matchPattern.ts';
 import { needsExtension, parseHeader, wrapScript } from './userscript.ts';
 import type { RunAt, World } from './userscript.ts';
 
@@ -68,23 +67,24 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
       matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf, grants: m.grants,
     });
     if (f.enabled) {
-      // Regexes and @match-or-@include cannot be narrowed by Chrome: register broadly, the wrapper decides.
-      const broad = m.anyOf || m.excludeRegexes.length > 0;
-      const where = broad ? { matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf } : undefined;
-      // shortcut: a gated @require runs through indirect eval, so a page CSP without unsafe-eval blocks it in @world main; upgrade if that bites.
-      const gated = (code: string) => (where ? `if ((${runsHere})(${JSON.stringify(where)}, location.href)) (0, eval)(${JSON.stringify(code)});` : code);
+      // Regexes and @match-or-@include cannot be narrowed by Chrome: the wrapper decides (anyOf also registers broadly).
+      const gated = m.anyOf || m.excludeRegexes.length > 0;
+      const where = gated ? { matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf } : undefined;
       regs.push({
         id: f.id,
-        matches: broad ? ['*://*/*'] : m.matches,
+        matches: m.anyOf ? ['*://*/*'] : m.matches,
         excludeMatches: m.excludeMatches,
-        includeGlobs: broad ? [] : m.includeGlobs,
-        excludeGlobs: broad ? [] : m.excludeGlobs,
+        includeGlobs: m.anyOf ? [] : m.includeGlobs,
+        excludeGlobs: m.anyOf ? [] : m.excludeGlobs,
         runAt: m.runAt,
         world: m.world,
         allFrames: m.allFrames,
         // Its own world: other scripts cannot patch its chrome.runtime or read its token.
         ...(ext ? { worldId: f.id } : {}),
-        js: [...(f.requires ?? []).map((code) => ({ code: gated(code) })), { code: wrapScript(f.id, f.code, gm, where) }],
+        // A gated script's @require code sits in the wrapper, in the body's scope like Tampermonkey, so it never runs where the gate says no.
+        js: where
+          ? [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n'), gm, where) }]
+          : [...(f.requires ?? []).map((code) => ({ code })), { code: wrapScript(f.id, f.code, gm) }],
       });
     }
   }
