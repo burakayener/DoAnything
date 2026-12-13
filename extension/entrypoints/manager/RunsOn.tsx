@@ -125,7 +125,10 @@ export function RunsOn({ code, setCode, selfId, scripts, disabled }: Props) {
       </div>
 
       <div className="flex flex-col gap-3 border-t border-rule bg-paper p-5 md:border-t-0 md:border-l">
-        <h3 className="text-md">Also on these sites</h3>
+        <h3 className="flex items-center gap-2 text-md">
+          Also on these sites
+          {shared.length > 0 && <span className="chip chip--amber">{shared.length + 1} on together</span>}
+        </h3>
         {shared.length === 0 ? (
           <p className="text-sm text-muted">No other script that is on runs here.</p>
         ) : (
@@ -135,7 +138,7 @@ export function RunsOn({ code, setCode, selfId, scripts, disabled }: Props) {
                 <a href={'#/s/' + encodeURIComponent(o.id)} className="link block truncate">
                   {o.name}
                 </a>
-                <span className="measured block truncate text-sm text-accent">{where.slice(0, 3).join(', ') + (where.length > 3 ? ` +${where.length - 3}` : '')}</span>
+                <span className="measured block text-sm break-all text-accent">{where.join(', ')}</span>
               </li>
             ))}
           </ul>

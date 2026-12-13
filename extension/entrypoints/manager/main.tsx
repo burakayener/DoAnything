@@ -5,6 +5,7 @@ import { send, useStatus } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, Toggle } from '~/components/ui';
 import { isEverySite, runsOn, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
+import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
 
 // Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>.
@@ -88,7 +89,7 @@ function App() {
           </p>
         )}
         {route.view === 'scripts' && <ScriptList scripts={scripts} connected={status.connected} toggle={toggle} q={route.params.get('q') ?? ''} />}
-        {route.view === 'sites' && <SiteList scripts={scripts} connected={status.connected} toggle={toggle} />}
+        {route.view === 'sites' && <SiteList scripts={scripts} connected={status.connected} toggle={toggle} skip={async (s, p) => setActionError(await send({ op: 'write', scriptId: s.id, code: writeHeader(s.code, { excludes: [...readSites(s.code)!.excludes, p] }) }))} />}
         {(route.view === 'new' || route.view === 'script') &&
           (route.view === 'script' && !script ? (
             route.id === justSaved.current ? null : (
@@ -202,7 +203,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
 }
 
 // Every site a script names, with every script that runs there, so two scripts fighting over one page show up side by side.
-function SiteList({ scripts, connected, toggle }: { scripts: ScriptInfo[]; connected: boolean; toggle: (s: ScriptInfo, v: boolean) => void }) {
+function SiteList({ scripts, connected, toggle, skip }: { scripts: ScriptInfo[]; connected: boolean; toggle: (s: ScriptInfo, v: boolean) => void; skip: (s: ScriptInfo, site: string) => void }) {
   const bySite = new Map<string, string>();
   for (const s of scripts) for (const m of s.matches) if (!bySite.has(siteLabel(m))) bySite.set(siteLabel(m), m);
   const rows = [...bySite]
@@ -215,14 +216,14 @@ function SiteList({ scripts, connected, toggle }: { scripts: ScriptInfo[]; conne
         <h1 id="sites-h" className="text-2xl">
           Sites
         </h1>
-        <p className="text-sm text-muted">Every site your scripts name. Where two are on together, they may undo each other.</p>
+        <p className="text-sm text-muted">Every site your scripts name. Where two are on together, they may undo each other: skip one there. A switch turns its script on or off everywhere.</p>
       </div>
       {rows.length === 0 ? (
         <Empty title="No sites yet" body="A site shows up here once a script names it in its Runs on list." />
       ) : (
         <div className="panel overflow-hidden">
           <table className="w-full border-collapse">
-            <thead className="border-b border-rule">
+            <thead className="hidden border-b border-rule sm:table-header-group">
               <tr>
                 <th className={`${th} w-[34%]`}>Site</th>
                 <th className={th}>Scripts that run there</th>
@@ -232,22 +233,27 @@ function SiteList({ scripts, connected, toggle }: { scripts: ScriptInfo[]; conne
               {rows.map(({ label, p, list }) => {
                 const on = list.filter((s) => s.enabled).length;
                 return (
-                  <tr key={label} className="border-b border-rule bg-paper align-top last:border-b-0">
-                    <td className="px-4 py-3.5">
+                  <tr key={label} className="block border-b border-rule bg-paper align-top last:border-b-0 sm:table-row">
+                    <td className="block px-4 pt-3.5 sm:table-cell sm:pb-3.5">
                       <span className="flex items-center gap-2">
                         <Icon d={isEverySite(p) ? ICON.layers : ICON.globe} className="text-muted" />
                         <span className="measured min-w-0 truncate">{label}</span>
                       </span>
                       {on > 1 && <span className="chip chip--amber mt-2">{on} on together</span>}
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="block px-4 pb-2 sm:table-cell sm:pt-2">
                       <ul>
                         {list.map((s) => (
                           <li key={s.id} className="flex items-center gap-3 py-1.5">
-                            <Toggle checked={s.enabled} label={`Enable ${s.name} on every site it names`} disabled={!connected} onChange={(v) => toggle(s, v)} />
-                            <a href={scriptHref(s)} className={`link min-w-0 truncate ${s.enabled ? '' : 'text-muted'}`}>
+                            <Toggle checked={s.enabled} label={`Enable ${s.name} everywhere`} disabled={!connected} onChange={(v) => toggle(s, v)} />
+                            <a href={scriptHref(s)} className={`link min-w-0 flex-1 truncate ${s.enabled ? '' : 'text-muted'}`}>
                               {s.name}
                             </a>
+                            {!isEverySite(p) && (s.matches.length > 1 || s.matches.some(isEverySite)) && (
+                              <Button quiet disabled={!connected} onClick={() => skip(s, p)} aria-label={`Skip ${label} for ${s.name}`}>
+                                Skip here
+                              </Button>
+                            )}
                           </li>
                         ))}
                       </ul>

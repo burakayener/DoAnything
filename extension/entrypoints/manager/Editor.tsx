@@ -115,7 +115,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             value={name}
             disabled={!hasHeader(code)}
             onChange={(e) => setCode(writeHeader(code, { name: e.target.value }))}
-            className="-ml-2 min-w-0 flex-1 basis-80 rounded-none border-0 border-b border-dashed border-muted bg-transparent px-2 py-1 text-2xl font-medium tracking-[var(--tracking-display)] text-ink placeholder:text-muted hover:border-ink-2 focus-visible:border-solid focus-visible:border-accent focus-visible:outline-none"
+            className="min-w-0 flex-1 basis-80 rounded-none border-0 border-b border-dashed border-muted bg-transparent px-0 py-1 text-2xl font-medium tracking-[var(--tracking-display)] text-ink placeholder:text-muted hover:border-ink-2 focus-visible:border-solid focus-visible:border-accent focus-visible:outline-none"
           />
           {!isNew && (
             <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-2">
@@ -162,7 +162,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
 
       <RunsOn code={code} setCode={setCode} selfId={script?.id ?? null} scripts={scripts} />
 
-      <div className="panel flex min-h-[420px] flex-1 flex-col overflow-hidden border-muted">
+      <div className="panel flex flex-col overflow-hidden border-muted">
         <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule px-4 py-1.5 text-sm text-muted">
           {isNew ? (
             <label className="flex min-w-0 items-center gap-1">
@@ -189,7 +189,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             </span>
           </span>
         </div>
-        <div className="flex min-h-0 flex-1 bg-paper-3">
+        <div className="flex bg-paper-3" style={{ height: `calc(${Math.min(Math.max(lines + 3, 16), 48)} * 1.7 * var(--text-sm) + 2rem)` }}>
           <pre ref={gutter} aria-hidden className="measured m-0 overflow-hidden border-r border-rule px-3 py-4 text-right text-sm leading-[1.7] text-muted select-none">
             {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
           </pre>
@@ -200,7 +200,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             value={code}
             onChange={(e) => setCode(e.target.value)}
             onScroll={(e) => gutter.current && (gutter.current.scrollTop = e.currentTarget.scrollTop)}
-            className="measured min-h-[50vh] flex-1 resize-none border-0 bg-transparent px-4 py-4 text-sm leading-[1.7] text-ink outline-none md:min-h-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+            className="measured flex-1 resize-none border-0 bg-transparent px-4 py-4 text-sm leading-[1.7] text-ink outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
           />
         </div>
       </div>

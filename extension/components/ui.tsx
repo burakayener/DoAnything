@@ -116,7 +116,7 @@ export function Problems({ status }: { status: Status }) {
           </p>
         </Alert>
       )}
-      {!status.userScriptsAvailable && (
+      {status.connected && !status.userScriptsAvailable && (
         <Alert
           title="User scripts are turned off"
           actions={

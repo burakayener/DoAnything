@@ -2,7 +2,7 @@
  * nav: manager top bar with Scripts and Sites tabs in the URL; popup is the current site, its scripts, two actions · signature: the Runs on panel, each script's sites with the scripts that share them · states: loading (null render, kept), empty, error, disconnected, user scripts off, header invalid, overlap · console: graphite, paper under a light system theme
  * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V5 · weakest: H, the popup carried three equal rows of controls; made the site the head and folded each script's actions behind its row */
-/* Hallmark · waive 72 · the overflow is the hidden tail of an ellipsis-truncated site list in the Also on these sites column · truncation is intended and the full pattern sits in the Runs on chips */
+/* Hallmark · finish-review: subagent · fix · 8 findings · 7 resolved (Sites stacks on a phone, title rule on the column edge, legible disabled Save, full overlap list with its count, Skip here per site and switches labelled everywhere, code box sized to its content, quieter popup overlap note, one problem at a time while disconnected) · 1 partial (overlap note names the actions but does not link to one) */
 /* Hallmark · waive 39b · the popup's script row is one disclosure button holding the name and its sites, two lines tall · its toggle and actions are 36px controls */
 @import "tailwindcss";
 @import "./tokens.css";
@@ -26,6 +26,8 @@
   .btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .btn[aria-busy="true"] { cursor: progress; }
   .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+  /* Disabled primary: an amber outline with a legible label, never a muddy fill. */
+  .btn--primary:disabled { opacity: 1; cursor: not-allowed; background: transparent; border-color: color-mix(in oklab, var(--color-accent) 50%, transparent); color: var(--color-muted); }
   .btn--primary:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink)); border-color: transparent; color: var(--color-accent-ink); }
   .btn--primary:active:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 80%, var(--color-paper)); }
   /* Text-only: for the second action in a cramped row. */
@@ -58,7 +60,7 @@
   .switch[aria-checked="true"] { background: var(--color-accent); border-color: var(--color-accent); }
   .switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--color-accent-ink); }
   .switch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-  .switch:disabled { opacity: 0.55; cursor: not-allowed; }
+  .switch:disabled { opacity: 0.8; cursor: not-allowed; }
 
   /* State only: the label face inside a hairline. */
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px; border: 1px solid var(--color-rule-2); border-radius: var(--radius-chip); font-size: var(--text-sm); color: var(--color-ink-2); }

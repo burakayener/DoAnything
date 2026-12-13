@@ -70,7 +70,12 @@ function App() {
               ? 'No script runs on this site.'
               : `${here.length} ${here.length === 1 ? 'script matches' : 'scripts match'} this page, ${on} on`}
         </p>
-        {on > 1 && <p className="mt-2 rounded-control border border-accent/40 bg-accent-soft px-3 py-2 text-sm text-ink">{on} scripts change this page at once. If they clash, keep one to its own site.</p>}
+        {on > 1 && (
+          <p className="mt-1 flex items-start gap-2 text-sm text-ink-2">
+            <Icon d={ICON.layers} className="mt-0.5 text-accent" />
+            {on} are on together here. If they clash, open one below and choose Only on this site or Not on this site.
+          </p>
+        )}
       </section>
 
       {here.length > 0 && (
