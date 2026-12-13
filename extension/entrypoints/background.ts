@@ -1,6 +1,7 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { matchesAny } from '../../shared/matchPattern.ts';
 import { CDP_OPS, handleCdp, initCdp } from '../lib/cdp.ts';
+import { INSPECT_OPS, handleInspect } from '../lib/inspect.ts';
 import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
@@ -227,9 +228,8 @@ export default defineBackground(() => {
       if (first.error) throw new Error(first.error);
       return capResult(first.result);
     }
-    if (req.op !== 'shot') throw new Error(`op not implemented yet: ${req.op}`);
-    if (!tab.active) throw new Error(`tab ${tab.id} is not the active tab of its window; screenshots only work for visible tabs (ask the user to switch to it)`);
-    return chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    if ((INSPECT_OPS as readonly string[]).includes(req.op)) return handleInspect(req as Parameters<typeof handleInspect>[0], tab);
+    throw new Error(`op not implemented yet: ${req.op}`);
   }
 
   // ---- UI bridge (own extension pages only) ----
