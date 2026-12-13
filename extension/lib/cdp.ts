@@ -14,6 +14,8 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export type CdpSession = {
   tabId: number;
   watching: boolean;
+  covering?: boolean; // precise coverage running: keep the session as long as a watch
+  onEvent?: (method: string, params: any) => void; // temporary hook for one-shot calls
   net: ReturnType<typeof createNetLog>;
   con: ReturnType<typeof createConsoleLog>;
   timer?: ReturnType<typeof setTimeout>;
@@ -43,7 +45,7 @@ async function idleMs(watching: boolean): Promise<number> {
 
 async function touch(s: CdpSession): Promise<void> {
   clearTimeout(s.timer);
-  const ms = await idleMs(s.watching);
+  const ms = await idleMs(s.watching || !!s.covering);
   if (sessions.get(s.tabId) !== s) return; // detached meanwhile
   clearTimeout(s.timer);
   s.timer = setTimeout(() => void detach(s.tabId), ms);
@@ -118,6 +120,7 @@ async function watched(tabId: number): Promise<CdpSession> {
 export function initCdp(): void {
   chrome.debugger.onEvent.addListener((src, method, params) => {
     const s = src.tabId !== undefined ? sessions.get(src.tabId) : undefined;
+    s?.onEvent?.(method, params);
     if (!s?.watching) return;
     s.net.handle(method, params);
     s.con.handle(method, params);
