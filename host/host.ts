@@ -19,7 +19,8 @@ store.ensureDirs();
 // ---- scripts push ----
 let lastPushed = '';
 function push(): void {
-  const scripts = store.list().map((s) => withAssets(s, safePush));
+  // Files are fetched only for scripts that are on: installing one turned off downloads nothing.
+  const scripts = store.list().map((s) => (s.enabled ? withAssets(s, safePush) : s));
   const key = JSON.stringify(scripts);
   if (key === lastPushed) return;
   lastPushed = key;

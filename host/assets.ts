@@ -17,16 +17,42 @@ const cached = (url: string) => path.join(cacheDir(), crypto.createHash('sha256'
 const inflight = new Set<string>();
 const failed = new Map<string, { error: string; at: number }>();
 
+// https only, on every hop, and never this machine or its network by a literal address.
+function checkUrl(u: URL): void {
+  if (u.protocol !== 'https:') throw new Error(`not https: ${u.href}`);
+  const h = u.hostname.replace(/^\[|\]$/g, '');
+  const local = h.includes(':')
+    ? /^(::1?|f[cd][0-9a-f]{2}:|fe80:|::ffff:)/i.test(h)
+    : /^(localhost|.*\.localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/i.test(h);
+  if (local) throw new Error(`refusing a local address: ${h}`);
+}
+
+// Reads at most MAX_FILE bytes, whatever content-length says.
+async function readCapped(r: Response): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let n = 0;
+  for await (const c of r.body ?? []) {
+    n += c.length;
+    if (n > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
+    chunks.push(Buffer.from(c));
+  }
+  return Buffer.concat(chunks);
+}
+
 export async function download(url: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   const u = new URL(url);
-  if (u.protocol !== 'https:') throw new Error(`not https: ${url}`);
-  const r = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
-  if (!r.url.startsWith('https:')) throw new Error(`redirected off https: ${r.url}`);
+  let at = u;
+  let r: Response;
+  for (let hop = 0; ; hop++) {
+    checkUrl(at);
+    r = await fetchImpl(at.href, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+    const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+    if (!next) break;
+    if (hop >= 5) throw new Error('too many redirects');
+    at = new URL(next, at);
+  }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const len = Number(r.headers.get('content-length'));
-  if (len > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
-  const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
+  const buf = await readCapped(r);
   const want = /[#&]sha256=([^&]+)/.exec(u.hash)?.[1];
   if (want) {
     const got = crypto.createHash('sha256').update(buf);

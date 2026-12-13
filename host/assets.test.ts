@@ -13,14 +13,13 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
 
 const script = (...l: string[]) => ({ id: 's', enabled: true, code: ['// ==UserScript==', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n') });
-const served = (files: Record<string, string>) => {
+const served = (files: Record<string, string>, redirects: Record<string, string> = {}) => {
   const calls: string[] = [];
   const f = (async (url: string) => {
     calls.push(url);
+    if (redirects[url]) return new Response(null, { status: 302, headers: { location: redirects[url]! } });
     const body = files[url.split('#')[0]!];
-    const r = new Response(body ?? 'nope', { status: body ? 200 : 404, headers: { 'content-type': 'text/css; charset=utf-8' } });
-    Object.defineProperty(r, 'url', { value: url });
-    return r;
+    return new Response(body ?? 'nope', { status: body ? 200 : 404, headers: { 'content-type': 'text/css; charset=utf-8' } });
   }) as typeof fetch;
   return { f, calls };
 };
@@ -57,4 +56,17 @@ test('a wrong sha256 or a missing file becomes the script error', async () => {
 test('scripts without files pass through untouched', () => {
   const s = script('// @name plain');
   assert.equal(withAssets(s, () => assert.fail(), (() => assert.fail()) as never), s);
+});
+
+test('redirects must stay on https and off local addresses; size is capped while reading', async () => {
+  const { download } = await import('./assets.ts');
+  const { f } = served({ 'https://y/ok.js': 'OK', 'http://y/a.js': 'EVIL' }, { 'https://x/1.js': 'http://y/a.js', 'https://x/2.js': 'https://y/ok.js', 'https://x/3.js': 'https://127.0.0.1/a.js' });
+  await assert.rejects(download('https://x/1.js', f), /not https/);
+  await assert.rejects(download('https://x/3.js', f), /local address/);
+  await assert.rejects(download('https://192.168.1.2/a.js', f), /local address/);
+  await download('https://x/2.js', f);
+  await assert.rejects(download('https://[::1]/a.js', f), /local address/);
+  await assert.rejects(download('https://fcdn.example/none.js', f), /HTTP 404/); // a name, not an IPv6 range
+  const big = (async () => new Response('x'.repeat(2 * 1024 * 1024 + 1))) as unknown as typeof fetch;
+  await assert.rejects(download('https://x/big.js', big), /over/);
 });

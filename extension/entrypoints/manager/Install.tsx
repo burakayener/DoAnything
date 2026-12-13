@@ -39,7 +39,8 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
   useEffect(() => {
     (async () => {
       const u = new URL(url);
-      if (!/^https?:$/.test(u.protocol)) throw new Error('Only http and https links can be installed.');
+      // Code fetched over plain http could be changed on the way.
+      if (u.protocol !== 'https:') throw new Error('Only https links can be installed.');
       const r = await fetch(u, { credentials: 'omit' });
       if (!r.ok) throw new Error(`The link answered HTTP ${r.status}.`);
       const code = await r.text();
