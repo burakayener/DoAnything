@@ -298,6 +298,33 @@ export default defineBackground(() => {
     return btoa(s);
   };
 
+  const safeDecode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  // GM_download fetches in the offscreen document (see entrypoints/offscreen), which hands back a blob URL.
+  let creating: Promise<void> | null = null;
+  async function offscreenFetch(href: string): Promise<{ url: string; name: string }> {
+    // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
+    if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
+      await (creating ??= chrome.offscreen
+        .createDocument({ url: '/offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS], justification: 'Save GM_download files fetched without following redirects' })
+        .finally(() => (creating = null)));
+    const r = await chrome.runtime.sendMessage({ op: 'offscreen:fetch', url: href });
+    if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
+    return r;
+  }
+  const revokeBlob = (url: string) => void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {});
+  // A blob is read while the download runs, which can wait on a Save As dialog: free it only once the download ends.
+  chrome.downloads.onChanged.addListener(async (d) => {
+    if (d.state?.current !== 'complete' && d.state?.current !== 'interrupted') return;
+    const [item] = await chrome.downloads.search({ id: d.id });
+    if (item?.url.startsWith('blob:' + chrome.runtime.getURL(''))) revokeBlob(item.url);
+  });
+
   async function gm(m: any, sender: chrome.runtime.MessageSender): Promise<unknown> {
     const meta = await grantedMeta(m);
     const need = (...g: string[]) => {
@@ -325,10 +352,17 @@ export default defineBackground(() => {
         need('download');
         const url = httpUrl(m.url);
         reach(meta, url, sender);
-        // shortcut: chrome.downloads follows redirects itself, so an allowed host that redirects can send the download elsewhere; fetch it here with redirect 'error' if that matters.
-        // A bare file name: the downloads API refuses paths that climb out of the folder anyway.
-        const filename = String(m.name).split(/[\\/]/).pop()!.replace(/^\.+/, '').slice(0, 200);
-        return void (await chrome.downloads.download({ url: url.href, ...(filename ? { filename } : {}) }));
+        const blob = await offscreenFetch(url.href);
+        // A bare file name: the downloads API refuses paths that climb out of the folder anyway. A blob URL has no
+        // name of its own: the script's, else the server's, else the URL's last path segment.
+        const name = String(m.name || blob.name || safeDecode(url.pathname.split('/').pop() ?? ''));
+        const filename = [...(name.split(/[\\/]/).pop()!.replace(/^\.+/, '').replace(/[<>:"|?*\x00-\x1f]/g, '_') || 'download')].slice(0, 150).join('');
+        try {
+          return void (await chrome.downloads.download({ url: blob.url, filename }));
+        } catch (e) {
+          revokeBlob(blob.url);
+          throw e;
+        }
       }
       case 'xhr': {
         need('xmlhttpRequest', 'xmlHttpRequest');

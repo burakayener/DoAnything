@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'DoAnything',
     key: EXTENSION_PUBLIC_KEY,
-    permissions: ['userScripts', 'nativeMessaging', 'tabs', 'storage', 'debugger', 'notifications', 'downloads', 'alarms'],
+    permissions: ['userScripts', 'nativeMessaging', 'tabs', 'storage', 'debugger', 'notifications', 'downloads', 'alarms', 'offscreen'],
     host_permissions: ['<all_urls>'],
   },
 });

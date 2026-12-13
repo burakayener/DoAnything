@@ -199,6 +199,8 @@ try {
     if (u === '/dbg') return send('text/html', DBG);
     if (u === '/app.js') return send('text/javascript', APP_JS);
     if (u === '/min.js') return send('text/javascript', MIN_JS);
+    if (u === '/report') return send('text/csv', 'a,b\n1,2\n', { 'content-disposition': `attachment; filename*=UTF-8''r%C3%A9port.csv` });
+    if (u === '/redir') return (res.writeHead(302, { location: '/api/items' }), res.end());
     if (u === '/api/items') return send('application/json', JSON.stringify({ items: [{ id: 1, promoted: true }, { id: 2, promoted: false }] }));
     if (u === '/api/post') {
       req.resume();
@@ -367,6 +369,33 @@ document.body.dataset.gmN = String(n);
     eq(JSON.parse(await da('eval', base, '--main', 'typeof globalThis.chrome?.runtime?.sendMessage')), 'undefined', 'page messaging');
     await da('rm', 'e2e-gm');
     await until('values dropped with the script', async () => (await mgr.eval(`chrome.storage.local.get('gm:e2e-gm').then(r => Object.keys(r).length)`)) === 0);
+  });
+
+  await check('6c. GM_download saves from an allowed host and follows no redirect', async () => {
+    await put('e2e-dl', `// ==UserScript==
+// @name        e2e dl
+// @match       http://127.0.0.1/*
+// @grant       GM_download
+// @noframes
+// ==/UserScript==
+GM_download({ url: '/api/items', name: 'e2e-dl.json', onload: () => (document.body.dataset.dlOk = 'saved'), onerror: (e) => (document.body.dataset.dlOk = e.error) });
+GM_download({ url: '/report', onload: () => (document.body.dataset.dlNamed = 'saved'), onerror: (e) => (document.body.dataset.dlNamed = e.error) });
+GM_download({ url: '/redir', name: 'e2e-redir.json', onload: () => (document.body.dataset.dlRedir = 'SAVED'), onerror: (e) => (document.body.dataset.dlRedir = e.error) });
+`);
+    const ds = (k: string) => page.eval(`document.body.dataset.${k} ?? ''`);
+    await until('download saved', async () => (await ds('dlOk')) === 'saved');
+    await until('redirect refused', async () => /redirects are not followed/.test(String(await ds('dlRedir'))));
+    await until('named by the server', async () => (await ds('dlNamed')) === 'saved');
+    // Chrome saves into the real Downloads folder; take the files back out.
+    for (const [re, name] of [['e2e-dl', 'e2e-dl.json'], ['port', 'réport.csv']]) {
+      const done = await until(`${name} complete`, async () => {
+        const [d] = (await mgr.eval(`chrome.downloads.search({ filenameRegex: '${re}' })`)) as { id: number; state: string; filename: string }[];
+        return d?.state === 'complete' && d;
+      });
+      await mgr.eval(`chrome.downloads.removeFile(${done.id}).then(() => chrome.downloads.erase({ id: ${done.id} }))`);
+      eq(path.basename(done.filename), name, 'file name');
+    }
+    await da('rm', 'e2e-dl');
   });
 
   await check('7. manager UI renders list, saves through UI, screenshots', async () => {
