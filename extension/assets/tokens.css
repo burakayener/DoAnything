@@ -1,4 +1,4 @@
-/* Console tokens, mapped to Tailwind utilities (bg-paper-2, text-muted, border-rule, bg-accent, font-mono). Graphite by default; the paper colourway under a light system theme. */
+/* Console tokens, mapped to Tailwind utilities (bg-paper-2, text-muted, border-rule, bg-accent, font-mono). Graphite by default; the paper colourway under data-theme="light". */
 @font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
 @font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk-ext.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
 @font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("/fonts/atkinson-mono.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
@@ -23,18 +23,18 @@
 }
 
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
   --dur-micro: 120ms; --dur-short: 220ms;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --color-paper: oklch(98% 0.006 85); --color-paper-2: oklch(95.5% 0.008 85); --color-paper-3: oklch(99.5% 0.003 85);
-    --color-ink: oklch(19% 0.01 60); --color-ink-2: oklch(30% 0.01 60); --color-muted: oklch(46% 0.012 60);
-    --color-rule: oklch(88% 0.01 80); --color-rule-2: oklch(74% 0.012 80);
-    --color-accent: oklch(54% 0.14 70); --color-accent-ink: oklch(99% 0.004 85); --color-accent-soft: oklch(93% 0.05 80); --color-focus: oklch(54% 0.14 70);
-    --color-cool: oklch(52% 0.14 250); --color-cool-soft: oklch(94% 0.03 250);
-    --color-ok: oklch(50% 0.13 150); --color-ok-soft: oklch(94% 0.04 150); --color-bad: oklch(52% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
-    --color-logo: oklch(82% 0.15 80); --color-logo-edge: oklch(64% 0.14 72); --color-logo-ink: oklch(19% 0.01 60);
-  }
+/* Set by components/theme.ts from the saved choice, or the system's when the choice is Auto. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-paper: oklch(98% 0.006 85); --color-paper-2: oklch(95.5% 0.008 85); --color-paper-3: oklch(99.5% 0.003 85);
+  --color-ink: oklch(19% 0.01 60); --color-ink-2: oklch(30% 0.01 60); --color-muted: oklch(46% 0.012 60);
+  --color-rule: oklch(88% 0.01 80); --color-rule-2: oklch(74% 0.012 80);
+  --color-accent: oklch(54% 0.14 70); --color-accent-ink: oklch(99% 0.004 85); --color-accent-soft: oklch(93% 0.05 80); --color-focus: oklch(54% 0.14 70);
+  --color-cool: oklch(52% 0.14 250); --color-cool-soft: oklch(94% 0.03 250);
+  --color-ok: oklch(50% 0.13 150); --color-ok-soft: oklch(94% 0.04 150); --color-bad: oklch(52% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
+  --color-logo: oklch(82% 0.15 80); --color-logo-edge: oklch(64% 0.14 72); --color-logo-ink: oklch(19% 0.01 60);
 }

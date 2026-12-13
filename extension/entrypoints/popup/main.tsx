@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
-import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, Toggle } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
 import { matchesAny } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
@@ -48,6 +48,9 @@ function App() {
         <Brand />
         <span className="ml-auto">
           <Connection connected={status.connected} />
+        </span>
+        <span className="-mr-2">
+          <ThemeToggle />
         </span>
       </header>
       {(!status.connected || !status.userScriptsAvailable) && (

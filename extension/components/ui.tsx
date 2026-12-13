@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { resolvedTheme, setTheme } from './theme.ts';
 import { send } from './api.ts';
 import type { Status } from '../../shared/sync.ts';
 import { siteLabel } from '../../shared/matchPattern.ts';
@@ -16,11 +18,12 @@ export function Logo({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Brand() {
+// `compact`: the wordmark gives way on a phone-width page, the mark stays.
+export function Brand({ compact }: { compact?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
       <Logo />
-      <span className="text-md font-medium tracking-[-0.01em]">DoAnything</span>
+      <span className={`text-md font-medium tracking-[-0.01em] ${compact ? 'hidden sm:inline' : ''}`}>DoAnything</span>
     </span>
   );
 }
@@ -40,6 +43,8 @@ export const ICON = {
   close: 'M4 4l8 8M12 4l-8 8',
   plus: 'M8 3v10M3 8h10',
   globe: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8zM1.8 8h12.4M8 1.8c1.7 1.8 2.5 3.9 2.5 6.2S9.7 12.4 8 14.2C6.3 12.4 5.5 10.3 5.5 8S6.3 3.6 8 1.8z',
+  sun: 'M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9',
+  moon: 'M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z',
   layers: 'M8 2 14 5.2 8 8.4 2 5.2zM2 8.2l6 3.2 6-3.2M2 11l6 3.2 6-3.2',
 };
 
@@ -50,6 +55,18 @@ export function Connection({ connected }: { connected: boolean }) {
       <Icon d={connected ? ICON.plug : ICON.alert} />
       {connected ? 'Host connected' : 'Host not connected'}
     </span>
+  );
+}
+
+// One icon button: shows where a click takes you. Until it is pressed the page follows the system.
+export function ThemeToggle() {
+  const [theme, set] = useState(resolvedTheme);
+  const next = theme === 'light' ? 'dark' : 'light';
+  const label = `Switch to ${next} theme`;
+  return (
+    <button type="button" aria-label={label} title={label} onClick={() => (setTheme(next), set(next))} className="btn btn--quiet btn--icon">
+      <Icon d={next === 'dark' ? ICON.moon : ICON.sun} />
+    </button>
   );
 }
 

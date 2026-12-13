@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (deal 1/3, seed browser-extension-runs-user-99cb·d7152a78·2026-12-13·r0) · redesign: full
- * nav: manager top bar with Scripts and Sites tabs in the URL; popup is the current site, its scripts, two actions · signature: the Runs on panel, each script's sites with the scripts that share them · states: loading (null render, kept), empty, error, disconnected, user scripts off, header invalid, overlap · console: graphite, paper under a light system theme
+ * nav: manager top bar with Scripts and Sites tabs in the URL; popup is the current site, its scripts, two actions · signature: the Runs on panel, each script's sites with the scripts that share them · states: loading (null render, kept), empty, error, disconnected, user scripts off, header invalid, overlap · console: graphite, paper by choice (one sun and moon button; untouched, it follows the system)
  * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V5 · weakest: H, the popup carried three equal rows of controls; made the site the head and folded each script's actions behind its row */
 /* Hallmark · finish-review: subagent · fix · 8 findings · 7 resolved (Sites stacks on a phone, title rule on the column edge, legible disabled Save, full overlap list with its count, Skip here per site and switches labelled everywhere, code box sized to its content, quieter popup overlap note, one problem at a time while disconnected) · 1 partial (overlap note names the actions but does not link to one) */
@@ -33,6 +33,8 @@
   /* Text-only: for the second action in a cramped row. */
   .btn--quiet { border-color: transparent; background: transparent; color: var(--color-ink-2); padding: 0 12px; }
   .btn--quiet:hover:not(:disabled) { background: var(--color-paper-2); border-color: transparent; }
+  .btn--icon { width: 36px; padding: 0; color: var(--color-muted); }
+  .btn--icon:hover:not(:disabled) { color: var(--color-ink); }
   .btn--danger:hover:not(:disabled) { color: var(--color-bad); border-color: var(--color-bad); background: var(--color-bad-soft); }
 
   .input {

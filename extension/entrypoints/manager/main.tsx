@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
-import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, Toggle } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
 import { isEverySite, runsOn, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
@@ -57,11 +57,11 @@ function App() {
   return (
     <div className="flex min-h-screen flex-col text-ink">
       <header className="sticky top-0 z-10 border-b border-rule bg-paper">
-        <div className="mx-auto flex h-14 max-w-[1280px] items-center gap-4 px-4 sm:gap-6 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center gap-3 px-4 sm:gap-6 sm:px-6">
           <a href={href('')} aria-label="DoAnything, all scripts" className="no-underline hover:text-ink">
-            <Brand />
+            <Brand compact />
           </a>
-          <nav aria-label="Views" className="flex h-full items-stretch gap-5">
+          <nav aria-label="Views" className="flex h-full items-stretch gap-4 sm:gap-5">
             <a href={href('')} className="tab" aria-current={route.view === 'scripts' || route.view === 'script' ? 'page' : undefined}>
               Scripts <span className="measured text-muted">{scripts.length}</span>
             </a>
@@ -69,7 +69,8 @@ function App() {
               Sites
             </a>
           </nav>
-          <span className="ml-auto hidden sm:block">
+          <span className="flex-1" />
+          <span className="hidden sm:block">
             <Connection connected={status.connected} />
           </span>
           {route.view !== 'new' && (
@@ -78,6 +79,9 @@ function App() {
               <span className="sr-only sm:not-sr-only">New script</span>
             </a>
           )}
+          <span className="sm:-mr-2">
+            <ThemeToggle />
+          </span>
         </div>
       </header>
 
