@@ -23,6 +23,7 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 - code: `da listeners <tab> <selector> [--ancestors] | sources <tab> | source <tab> <id|url> [--grep re] [--lines a:b] | coverage start|stop <tab>`
 - actions (trusted input): `da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]`
 - scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>`
+- sync: `da sync | sync status | sync setup <url>` (token on stdin; the user does setup). A script `<id>-conflict` is a disabled copy of a local edit that lost a sync conflict: tell the user, never delete or merge it yourself; they decide which to keep.
 
 ## Investigate loop
 

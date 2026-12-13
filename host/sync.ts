@@ -133,3 +133,71 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
   }
   return out;
 }
+
+// ---- lock + persisted last result: shared by `da sync` and the host (timer, watcher) ----
+const lockPath = () => path.join(homeDir(), 'sync.lock');
+const statusJson = () => path.join(homeDir(), 'sync-status.json');
+const LOCK_STALE_MS = 10 * 60_000;
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e: any) {
+    return e.code === 'EPERM';
+  }
+};
+function acquire(): boolean {
+  fs.mkdirSync(homeDir(), { recursive: true, mode: 0o700 });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(lockPath(), String(process.pid), { flag: 'wx', mode: 0o600 });
+      return true;
+    } catch (e: any) {
+      if (e.code !== 'EEXIST') throw e;
+      let stale = false;
+      try {
+        const pid = Number(fs.readFileSync(lockPath(), 'utf8'));
+        stale = !alive(pid) || Date.now() - fs.statSync(lockPath()).mtimeMs > LOCK_STALE_MS;
+      } catch {
+        stale = true; // vanished or unreadable
+      }
+      if (!stale) return false;
+      fs.rmSync(lockPath(), { force: true }); // shortcut: two processes can race on stealing, narrow window, upgrade to a real flock if it bites
+    }
+  }
+  return false;
+}
+
+export type Status = { time: number; summary?: Summary; error?: string };
+export const readStatus = (): Status | null => readJson(statusJson());
+export const syncConfigured = () => fs.existsSync(syncJson());
+
+// One sync under the lock. null = another sync is running. Throws only when not configured.
+export async function lockedSync(fetchFn?: typeof fetch): Promise<Summary | null> {
+  if (!syncConfigured()) await syncOnce(fetchFn); // throws the "not configured" error
+  if (!acquire()) return null;
+  try {
+    const summary = await syncOnce(fetchFn);
+    writePrivate(statusJson(), { time: Date.now(), summary, ...(summary.errors.length ? { error: summary.errors.join('; ') } : {}) } satisfies Status);
+    return summary;
+  } catch (e: any) {
+    writePrivate(statusJson(), { time: Date.now(), error: e.message } satisfies Status);
+    throw e;
+  } finally {
+    fs.rmSync(lockPath(), { force: true });
+  }
+}
+
+export function checkUrl(u: string): string {
+  let x: URL;
+  try {
+    x = new URL(u);
+  } catch {
+    throw new Error(`invalid URL: ${u}`);
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
+  if (x.protocol !== 'https:' && !(x.protocol === 'http:' && local)) throw new Error('URL must be https (http only for localhost)');
+  return x.origin + x.pathname.replace(/\/+$/, '');
+}
+
+export const conflictIds = (ids: string[]) => ids.filter((i) => /-conflict(-\d+)?$/.test(i));

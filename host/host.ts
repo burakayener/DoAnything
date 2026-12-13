@@ -4,6 +4,7 @@ import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { Push, ScriptFile } from '../shared/protocol.ts';
 import * as store from './store.ts';
+import { lockedSync, syncConfigured } from './sync.ts';
 
 // stdout is reserved for native-messaging frames: log to stderr only.
 const log = (...a: unknown[]) => console.error('[da-host]', ...a);
@@ -44,10 +45,38 @@ function safePush(): void {
   }
 }
 
+// ---- sync (only when sync.json exists) ----
+// Scripts as of the last sync start: the watcher only syncs when they differ, so files the sync itself
+// wrote cause at most one extra no-op sync, never a loop.
+let syncedKey = '';
+let syncing = false;
+async function trySync(): Promise<void> {
+  if (syncing || !syncConfigured()) return;
+  syncing = true;
+  try {
+    syncedKey = JSON.stringify(store.list());
+    const r = await lockedSync();
+    if (r && (r.pushed || r.pulled || r.conflicts || r.errors.length)) log('sync', JSON.stringify(r));
+  } catch (e) {
+    log('sync failed', e instanceof Error ? e.message : e);
+  } finally {
+    syncing = false;
+  }
+}
+const syncTimer = setInterval(trySync, 60_000);
+syncTimer.unref();
+
 let debounce: NodeJS.Timeout | undefined;
 const watcher = fs.watch(store.scriptsDir(), () => {
   clearTimeout(debounce);
-  debounce = setTimeout(safePush, 100);
+  debounce = setTimeout(() => {
+    safePush();
+    try {
+      if (JSON.stringify(store.list()) !== syncedKey) void trySync();
+    } catch (e) {
+      log('sync check failed', e);
+    }
+  }, 100);
 });
 watcher.on('error', (e) => log('watch error', e));
 
@@ -131,6 +160,7 @@ fs.rmSync(store.sockPath(), { force: true }); // stale socket from a crashed hos
 server.listen(store.sockPath(), () => {
   fs.chmodSync(store.sockPath(), 0o600);
   safePush();
+  void trySync();
 });
 
 // ---- lifecycle ----
@@ -139,6 +169,7 @@ function shutdown(): void {
   if (closing) return;
   closing = true;
   clearTimeout(debounce);
+  clearInterval(syncTimer);
   watcher.close();
   for (const p of pending.values()) clearTimeout(p.timer);
   pending.clear();

@@ -4,6 +4,7 @@ import net from 'node:net';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
+import { checkUrl, conflictIds, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
 
 const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
@@ -34,7 +35,10 @@ const HELP = `da - DoAnything CLI
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
-  da enable|disable|rm <id>    enable, disable or delete a script`;
+  da enable|disable|rm <id>    enable, disable or delete a script
+  da sync                      sync scripts with your server once: pushed/pulled/conflicts
+  da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
+  da sync status               last sync time/result/error and open <id>-conflict scripts`;
 
 class Fail extends Error {}
 const fail = (m: string): never => {
@@ -89,6 +93,59 @@ function flags(a: string[], bool: string[], val: string[] = []) {
     else pos.push(x);
   }
   return { pos, f };
+}
+
+const summaryLine = (s: Summary) => `pushed ${s.pushed}, pulled ${s.pulled}, conflicts ${s.conflicts}, errors ${s.errors.length}`;
+
+function readToken(): Promise<string> {
+  if (!process.stdin.isTTY) return Promise.resolve(fs.readFileSync(0, 'utf8').trim());
+  return new Promise((resolve) => {
+    process.stderr.write('Sync token (hidden): ');
+    let t = '';
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.setEncoding('utf8');
+    const onData = (c: string) => {
+      for (const ch of c) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          process.stdin.off('data', onData);
+          process.stderr.write('\n');
+          return resolve(t.trim());
+        }
+        if (ch === '\u0003') (process.stdin.setRawMode(false), process.exit(130));
+        t = ch === '\u007f' ? t.slice(0, -1) : t + ch;
+      }
+    };
+    process.stdin.on('data', onData);
+  });
+}
+
+async function runSync(): Promise<void> {
+  const s = (await lockedSync()) ?? fail('another sync is already running');
+  console.log(summaryLine(s));
+  for (const e of s.errors) console.error(`  ${e}`);
+  if (s.errors.length) process.exitCode = 1;
+}
+
+async function sync(a: string[]): Promise<void> {
+  if (a[1] === undefined) return runSync();
+  if (a[1] === 'status') {
+    const st = readStatus();
+    console.log(st ? `last sync: ${new Date(st.time).toISOString()}${st.summary ? `  ${summaryLine(st.summary)}` : ''}${st.error ? `\nerror: ${st.error}` : ''}` : 'never synced');
+    const c = conflictIds(store.list().map((s) => s.id));
+    if (c.length) console.log(`conflicts (disabled copies of your local edits, keep one):\n${c.map((i) => `  ${i}`).join('\n')}`);
+    return;
+  }
+  if (a[1] === 'setup') {
+    const url = checkUrl(arg(a, 2, 'sync setup <url>'));
+    const token = await readToken();
+    if (!token) fail('empty token');
+    writeConfig({ url, token });
+    return runSync();
+  }
+  fail('usage: da sync [setup <url> | status]');
 }
 
 async function main(a: string[]): Promise<void> {
@@ -209,6 +266,8 @@ async function main(a: string[]): Promise<void> {
       console.log(formatDiff(diffCaptures(load(arg(a, 1, 'net-diff <a.json> <b.json>')), load(arg(a, 2, 'net-diff <a.json> <b.json>')))));
       return;
     }
+    case 'sync':
+      return sync(a);
     case 'ls':
       for (const s of store.list()) {
         const name = /^\s*\/\/\s*@name\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';
