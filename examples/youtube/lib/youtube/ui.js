@@ -1,3 +1,5 @@
+// The page side of both downloaders. The script's media file (sabr.js or visionos.js) defines load(short, id) -> player response,
+// usable(format), preview(vp, pr, format, len, dialog) and run(title, pr, formats, from, to, filename, estimatedSize).
 let wrap, dlg, job, opening; // job: { ctl, pct, title, got, total }
 
 // ---------- small helpers ----------
@@ -16,7 +18,7 @@ const clock = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
-console.assert(clock(3723) === '1:02:03' && clock(75) === '1:15' && clock(0) === '0:00', 'youtube-sabr: clock');
+console.assert(clock(3723) === '1:02:03' && clock(75) === '1:15' && clock(0) === '0:00', 'youtube: clock');
 
 // ---------- the button ----------
 function build(share, short) {
@@ -98,58 +100,6 @@ function strip(lvs, len, width) {
   return box;
 }
 
-// The large frame, sharp: a ~480p picture-only stream fed through MediaSource (as YouTube's own players do) and only ever seeked.
-// Just the segment under the handle is fetched, through SABR (the segments come as ready-made fragments, so they are appended as
-// they are). Fetched segments stay buffered, so going back is instant. During a fetch only the newest wanted time is kept,
-// so a drag never queues requests up.
-function preview(vp, pr, f, len, d) {
-  const ctl = new AbortController(), sig = AbortSignal.any([signal, ctl.signal]), ms = new MediaSource(), have = new Map();
-  const once = (x, type) => new Promise((ok, no) => { x.addEventListener(type, ok, { once: true }); x.addEventListener('error', no, { once: true }); });
-  vp.muted = true;
-  vp.src = URL.createObjectURL(ms);
-  d.addEventListener('close', () => { ctl.abort(); URL.revokeObjectURL(vp.src); });
-  let sb, want = null, busy = false, dead = false;
-  const opened = once(ms, 'sourceopen');
-  const at = (t) => [...have.values()].find((s) => s.startMs <= t && t < s.startMs + s.durMs);
-  const miss = (t) => t < len * 1000 - 1000 && !at(t);
-  return async (t) => {
-    want = t;
-    if (busy || dead) return;
-    busy = true;
-    try {
-      await opened;
-      while (want !== null) {
-        const x = want;
-        want = null;
-        if (miss(x * 1000) || miss(x * 1000 + 500)) { // a seek only lands with a little data after the target
-          const got = (await sabr({ pr, fmts: [f], from: x, to: x + 0.5, sig })).get(f.itag);
-          if (!sb) {
-            ms.duration = len;
-            sb = ms.addSourceBuffer(f.mimeType);
-            sb.appendBuffer(got.init);
-            await once(sb, 'updateend');
-          }
-          for (const s of got.segs) {
-            if (have.has(s.n)) continue;
-            sb.appendBuffer(s.data);
-            await once(sb, 'updateend');
-            have.set(s.n, { startMs: s.startMs, durMs: s.durMs }); // the bytes live in the SourceBuffer now
-          }
-        }
-        if (want !== null) continue; // a newer time came in meanwhile
-        const s = at(x * 1000), last = !s || s.startMs + s.durMs >= len * 1000 - 1000;
-        vp.currentTime = s ? Math.min(Math.max(x, s.startMs / 1000 + 0.1), last ? (s.startMs + s.durMs) / 1000 - 0.5 : Infinity) : x; // its first frame may start a hair late
-        await Promise.race([once(vp, 'seeked'), new Promise((ok) => setTimeout(ok, 3000))]);
-        if (want === null) vp.classList.add('on');
-      }
-    } catch (e) {
-      if (!sig.aborted) { dead = true; console.debug('[youtube-sabr] preview off:', e); } // the storyboard frame stays
-    } finally {
-      busy = false;
-    }
-  };
-}
-
 // ---------- the dialog ----------
 function dialog(title, sub, view) {
   dlg?.remove();
@@ -187,8 +137,8 @@ async function open() {
   const id = short ? location.pathname.split('/')[2] : new URLSearchParams(location.search).get('v');
   let pr;
   opening = true;
-  try { const [p, r] = player(short, id); pr = r; await ready(p, pr); } catch (e) { return toast(`Download unavailable: ${e.message}`); } finally { opening = false; }
-  const fm = pr.streamingData.adaptiveFormats.filter((f) => f.lastModified && /^(video|audio)\/mp4/.test(f.mimeType));
+  try { pr = await load(short, id); } catch (e) { return toast(`Download unavailable: ${e.message}`); } finally { opening = false; }
+  const fm = pr.streamingData.adaptiveFormats.filter(usable);
   const audio = fm.find((f) => f.itag === 140 && !f.isDrc && f.audioTrack?.audioIsDefault !== false) || fm.find((f) => /^audio\/mp4/.test(f.mimeType));
   if (!audio) return toast('Download unavailable: no MP4 audio for this video');
   const best = new Map(); // qualityLabel -> format; H.264 first (plays everywhere), else AV1
@@ -235,7 +185,7 @@ async function open() {
   const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
   const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
   if (ar) {
-    const h = Math.min(cw / ar, Math.max(180, innerHeight - 340)); // as wide as the dialog, but the dialog must fit the window; Shorts are tall
+    const h = Math.min(cw / ar, Math.max(180, innerHeight * 0.85 - 300)); // as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free (Shorts are tall)
     shot.style.width = `${h * ar}px`;
     shot.style.height = `${h}px`;
     shot.append(vp, stamp);

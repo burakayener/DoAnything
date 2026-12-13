@@ -122,6 +122,65 @@ async function ready(p, pr) {
   if (!ok) throw new Error('the player has not requested the video yet, press play once and try again');
 }
 
+const usable = (f) => f.lastModified && /^(video|audio)\/mp4/.test(f.mimeType); // SABR formats carry no url
+async function load(short, id) {
+  const [p, pr] = player(short, id);
+  await ready(p, pr);
+  return pr;
+}
+
+// The large frame, sharp: a ~480p picture-only stream fed through MediaSource (as YouTube's own players do) and only ever seeked.
+// Just the segment under the handle is fetched, through SABR (the segments come as ready-made fragments, so they are appended as
+// they are). Fetched segments stay buffered, so going back is instant. During a fetch only the newest wanted time is kept,
+// so a drag never queues requests up.
+function preview(vp, pr, f, len, d) {
+  const ctl = new AbortController(), sig = AbortSignal.any([signal, ctl.signal]), ms = new MediaSource(), have = new Map();
+  const once = (x, type) => new Promise((ok, no) => { x.addEventListener(type, ok, { once: true }); x.addEventListener('error', no, { once: true }); });
+  vp.muted = true;
+  vp.src = URL.createObjectURL(ms);
+  d.addEventListener('close', () => { ctl.abort(); URL.revokeObjectURL(vp.src); });
+  let sb, want = null, busy = false, dead = false;
+  const opened = once(ms, 'sourceopen');
+  const at = (t) => [...have.values()].find((s) => s.startMs <= t && t < s.startMs + s.durMs);
+  const miss = (t) => t < len * 1000 - 1000 && !at(t);
+  return async (t) => {
+    want = t;
+    if (busy || dead) return;
+    busy = true;
+    try {
+      await opened;
+      while (want !== null) {
+        const x = want;
+        want = null;
+        if (miss(x * 1000) || miss(x * 1000 + 500)) { // a seek only lands with a little data after the target
+          const got = (await sabr({ pr, fmts: [f], from: x, to: x + 0.5, sig })).get(f.itag);
+          if (!sb) {
+            ms.duration = len;
+            sb = ms.addSourceBuffer(f.mimeType);
+            sb.appendBuffer(got.init);
+            await once(sb, 'updateend');
+          }
+          for (const s of got.segs) {
+            if (have.has(s.n)) continue;
+            sb.appendBuffer(s.data);
+            await once(sb, 'updateend');
+            have.set(s.n, { startMs: s.startMs, durMs: s.durMs }); // the bytes live in the SourceBuffer now
+          }
+        }
+        if (want !== null) continue; // a newer time came in meanwhile
+        const s = at(x * 1000), last = !s || s.startMs + s.durMs >= len * 1000 - 1000;
+        vp.currentTime = s ? Math.min(Math.max(x, s.startMs / 1000 + 0.1), last ? (s.startMs + s.durMs) / 1000 - 0.5 : Infinity) : x; // its first frame may start a hair late
+        await Promise.race([once(vp, 'seeked'), new Promise((ok) => setTimeout(ok, 3000))]);
+        if (want === null) vp.classList.add('on');
+      }
+    } catch (e) {
+      if (!sig.aborted) { dead = true; console.debug('[youtube-sabr] preview off:', e); } // the storyboard frame stays
+    } finally {
+      busy = false;
+    }
+  };
+}
+
 function body(c) {
   const abr = cat(F.v(21, c.height), F.v(28, c.timeMs), F.v(34, 2), F.v(29, 0), F.v(36, 0), F.v(40, c.audioOnly ? 1 : 0), F.v(18, c.width), F.v(19, c.height));
   const ci = cat(F.s(1, c.hl), F.v(16, 1), F.s(17, c.client), F.s(18, 'Macintosh'), F.s(19, '10_15_7'));

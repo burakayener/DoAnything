@@ -4,16 +4,16 @@
 // @match       https://www.youtube.com/*
 // @run-at      document-start
 // @world       main
-// @require     lib/youtube-sabr/style.js
-// @require     lib/youtube-sabr/ui.js
-// @require     lib/youtube-sabr/sabr.js
-// @require     lib/youtube-sabr/mp4.js
+// @require     lib/youtube/style.js
+// @require     lib/youtube/ui.js
+// @require     lib/youtube/sabr.js
+// @require     lib/youtube/mp4.js
 // ==/UserScript==
 
 // Talks only to youtube.com and googlevideo.com (YouTube's own SABR requests, the same ones its player makes); the part picker shows
 // YouTube's own storyboard previews from i.ytimg.com. No third-party sites.
 
-// shortcut: SABR needs the page's own first fetch (see lib/youtube-sabr/sabr.js; an XHR one would be missed) and sends the player's PO token,
+// shortcut: SABR needs the page's own first fetch (see lib/youtube/sabr.js; an XHR one would be missed) and sends the player's PO token,
 // if it had one; when YouTube changes the protocol, compare with the googlevideo package's SabrStream.
 
 // ---------- mount ----------
