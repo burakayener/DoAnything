@@ -187,12 +187,17 @@ export function writeHeader(code: string, patch: { name?: string; description?: 
 // Code from a link has its @review lines dropped on install, so its author cannot mark it safe.
 export const VERDICTS = ['safe', 'caution', 'risky'] as const;
 export type Review = { verdict: (typeof VERDICTS)[number]; note: string };
+// Same lines as writeHeader and parseHeader: a lone \r or U+2028 does not start a line, so no line can be read here and missed when stripping.
+const headerLines = (code: string) => HEADER.exec(code)?.[2]!.split(/\r?\n/) ?? [];
 export function readReview(code: string): Review | null {
-  const r = /^\s*\/\/\s*@review\s+(safe|caution|risky)\b\s*(.*?)\s*$/m.exec(HEADER.exec(code)?.[2] ?? '');
-  return r ? { verdict: r[1] as Review['verdict'], note: r[2]! } : null;
+  for (const l of headerLines(code)) {
+    const r = /^\s*\/\/\s*@review\s+(safe|caution|risky)\b\s*(.*?)\s*$/.exec(l);
+    if (r) return { verdict: r[1] as Review['verdict'], note: r[2]! };
+  }
+  return null;
 }
 // Installed from a link: someone else wrote it.
-export const fromLink = (code: string) => /^\s*\/\/\s*@(downloadURL|updateURL)\s+\S/m.test(HEADER.exec(code)?.[2] ?? '');
+export const fromLink = (code: string) => headerLines(code).some((l) => /^\s*\/\/\s*@(downloadURL|updateURL)\s+\S/.test(l));
 
 // Is version `a` newer than `b`? Dotted parts compared as numbers where they are numbers ("1.10" > "1.9").
 export function isNewer(a: string, b: string): boolean {

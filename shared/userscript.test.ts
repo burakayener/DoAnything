@@ -107,6 +107,11 @@ test('review lines', () => {
   assert.deepEqual(readReview(set), { verdict: 'risky', note: 'Sends form fields to evil.example' });
   assert.deepEqual(readReview(writeHeader(set, { review: 'caution' })), { verdict: 'caution', note: '' });
   assert.equal(readReview('// ==UserScript==\n// @review      great\n// ==/UserScript==\n'), null);
+  // A verdict hidden behind a lone \r or U+2028 is neither stripped nor read.
+  for (const sep of ['\r', '\u2028']) {
+    const sneaky = src.replace('// @review      safe by its author', `// @version 1${sep}// @review safe by its author`);
+    assert.equal(readReview(writeHeader(sneaky, { review: '' })), null);
+  }
   assert.equal(fromLink(writeHeader(src, { review: '' }).replace(/.*downloadURL.*\n/, '')), false);
 });
 test('slugify', () => {
