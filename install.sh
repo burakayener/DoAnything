@@ -16,9 +16,7 @@ node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a
 # corepack is not bundled with Node 25+, so fall back to npx.
 pnpm() { if command -v pnpm >/dev/null 2>&1; then command pnpm "$@"; else npx -y "pnpm@$PNPM_VERSION" "$@"; fi; }
 
-if [ "${1:-}" = "--uninstall" ]; then
-  exec node host/install.ts "$@"
-fi
+case " $* " in *" --uninstall "*) exec node host/install.ts "$@" ;; esac
 
 pnpm install --frozen-lockfile
 pnpm build
