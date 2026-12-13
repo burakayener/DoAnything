@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { HOST_NAME } from '../shared/constants.ts';
+import { connectBidi, newSession } from '../firefox/bidi.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const mac = process.platform === 'darwin';
@@ -146,6 +147,7 @@ try {
     'user_pref("browser.aboutwelcome.enabled", false);',
     'user_pref("startup.homepage_welcome_url", "");',
     'user_pref("browser.startup.homepage_override.mstone", "ignore");',
+    'user_pref("extensions.webextOptionalPermissionPrompts", false);', // no doorhanger for permissions.request
     '',
   ].join('\n'));
   const root = path.join(home, mac ? 'Library/Application Support/zen' : '.zen');
@@ -173,7 +175,8 @@ try {
     throw new Error(`da ${a.join(' ')} should have failed`);
   };
 
-  const start = await node(path.join(repo, 'host/da.ts'), 'start', 'zen', '--profile', profile, '--port', String(freePort), '--install', xpi);
+  // MOZ_REMOTE_ALLOW_SYSTEM_ACCESS lets BiDi click inside the extension's own page (spike 0.7); the browser inherits it.
+  const start = await execP(process.execPath, [path.join(repo, 'host/da.ts'), 'start', 'zen', '--profile', profile, '--port', String(freePort), '--install', xpi], { env: { ...env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' }, timeout: 60000 });
   console.log(start.stdout.trim());
   zenPid = procs().find((p) => p.cmd.includes(` -no-remote -profile ${profile} `) && !p.cmd.includes('node'))?.pid;
   if (!zenPid) throw new Error('could not find the test Zen pid');
@@ -184,15 +187,39 @@ try {
   const idOf = (out: string) => out.split('\t')[0]!;
   const tabLine = async (sub: string) => (await da('tabs')).split('\n').find((l) => l.split('\t')[1]?.includes(sub));
 
+  let T2 = '';
+  await check('0. a BiDi click on "Grant permissions" then grants it', async () => {
+    const s = await newSession(await connectBidi(`ws://127.0.0.1:${freePort}/session`));
+    try {
+      const b = s.bidi;
+      const ctx = await until('manager tab', async () => {
+        const { contexts } = await b.send('browsingContext.getTree', {});
+        return contexts.find((c: any) => c.url.startsWith('moz-extension://') && c.url.endsWith('/manager.html'))?.context as string | undefined;
+      }, 30000);
+      const rect = await until('Grant button', async () => {
+        const r = await b.send('script.evaluate', { target: { context: ctx }, awaitPromise: false, expression: `(() => { const e = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Grant permissions'); if (!e) return ''; const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.x + r.width / 2, y: r.y + r.height / 2 }); })()` });
+        return r.result?.value ? JSON.parse(r.result.value) : false;
+      }, 30000);
+      await b.send('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+        { type: 'pointerMove', x: Math.round(rect.x), y: Math.round(rect.y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+    } finally { await s.end(); }
+    T2 = idOf(await da('open', base)); // opened after the click, so the manager tab stayed in front for it
+    await until('T2 loaded', async () => (await tabLine(base))?.includes('DA Test'));
+    await until('eval works after the grant', async () => (await da('eval', T2, '1+1')) === '2', 30000);
+  });
+
+
+
+  const one = base + 'one'; // T2 (below) holds plain base, so use a distinct url
   await check('1. socket + tabs / eval / open / close', async () => {
     if (!fs.existsSync(path.join(dataDir, 'da-zen.sock'))) throw new Error('no da-zen.sock');
-    const opened = await da('open', base);
+    const opened = await da('open', one);
     const id = idOf(opened);
     if (!/^\d+$/.test(id)) throw new Error(`bad open output: ${opened}`);
-    await until('listed', async () => tabLine(base));
-    await until('title', async () => (await tabLine(base))?.includes('DA Test'));
+    await until('listed', async () => tabLine(one));
+    await until('title', async () => (await tabLine(one))?.includes('DA Test'));
     await da('close', id);
-    await until('gone', async () => !(await tabLine(base)));
+    await until('gone', async () => !(await tabLine(one)));
   });
 
   const tn = base + 't';
@@ -204,11 +231,6 @@ try {
     if (!l) throw new Error(`no net line for ${grep}`);
     return l.trim().split(/\s+/)[0]!;
   };
-
-  await check('1b. eval needs the userScripts grant (manual item), and says so', async () => {
-    const e = await daFail('eval', T, '1+1');
-    console.log(`     da eval without the grant: ${e.split('\n')[0]}`);
-  });
 
   await check('2. watch --reload captures the load GET; net default/--all/--grep/--json', async () => {
     await da('watch', T, '--reload');
@@ -310,18 +332,48 @@ try {
     await da('close', O);
   });
 
-  await check('13. da doctor is green except the userScripts grant', async () => {
+  const put = async (id: string, code: string) => { const f = path.join(tmp, id + '.js'); fs.writeFileSync(f, code); await da('write', id, f); };
+
+  await check('14. da eval in the isolated and MAIN worlds', async () => {
+    eq(JSON.parse(await da('eval', T2, '1+1')), 2, 'isolated');
+    await da('eval', T2, '--main', 'window.__m = 41');
+    eq(JSON.parse(await da('eval', T2, '--main', 'window.__m + 1')), 42, 'main');
+    eq(JSON.parse(await da('eval', T2, 'typeof window.__m')), 'undefined', 'isolated cannot see page vars');
+  });
+
+  await check('15. put / list / rm; script changes the page and re-applies on reload', async () => {
+    await put('e2e-css', `// ==UserScript==\n// @name e2e css\n// @match http://127.0.0.1/*\n// ==/UserScript==\ndocument.getElementById('t').style.color = 'rgb(255, 0, 0)';\n`);
+    if (!(await da('ls')).includes('e2e-css')) throw new Error('not listed');
+    const red = `getComputedStyle(document.getElementById('t')).color`;
+    await until('applied on the open tab', async () => JSON.parse(await da('eval', T2, red)) === 'rgb(255, 0, 0)');
+    await da('nav', T2, base);
+    await until('applied after reload', async () => JSON.parse(await da('eval', T2, red)) === 'rgb(255, 0, 0)');
+    await da('rm', 'e2e-css');
+    if ((await da('ls')).includes('e2e-css')) throw new Error('still listed');
+    await da('nav', T2, base);
+    await until('gone after reload', async () => JSON.parse(await da('eval', T2, red)) !== 'rgb(255, 0, 0)');
+  });
+
+  await check('16. GM_setValue/getValue persist, GM_xmlhttpRequest reaches the local server', async () => {
+    await put('e2e-gm', `// ==UserScript==\n// @name e2e gm\n// @match http://127.0.0.1/*\n// @grant GM_getValue\n// @grant GM_setValue\n// @grant GM_xmlhttpRequest\n// @noframes\n// ==/UserScript==\nconst n = GM_getValue('n', 0) + 1;\nGM_setValue('n', n);\nGM_xmlhttpRequest({ url: '/api/items', responseType: 'json', onload: (r) => (document.body.dataset.gmXhr = String(r.response.items.length)) });\ndocument.body.dataset.gmN = String(n);\n`);
+    const ds = async (k: string) => JSON.parse(await da('eval', T2, `document.body.dataset.${k} ?? ''`));
+    await da('nav', T2, base);
+    await until('first run', async () => (await ds('gmN')) === '1');
+    await until('xhr to the local server', async () => (await ds('gmXhr')) === '2');
+    await da('nav', T2, base);
+    await until('value persisted', async () => (await ds('gmN')) === '2');
+    await da('rm', 'e2e-gm');
+  });
+
+  await check('17. da doctor is fully green', async () => {
     let out = '';
     try { out = (await execP(process.execPath, [path.join(repo, 'host/da.ts'), 'doctor', '--home', home], { env, timeout: 60000 })).stdout; }
     catch (e: any) { out = String(e.stdout ?? ''); }
     console.log(out.trim().split('\n').map((l) => `     ${l}`).join('\n'));
-    const bad = out.split('\n').filter((l) => l.startsWith('✗') && !/grant|userscript/i.test(l));
-    if (bad.length) throw new Error(`doctor problems besides the grant:\n${bad.join('\n')}`);
+    const bad = out.split('\n').filter((l) => l.startsWith('✗'));
+    if (bad.length) throw new Error(`doctor problems:\n${bad.join('\n')}`);
     if (!out.includes('✓')) throw new Error('doctor printed nothing useful');
   });
-
-  console.log('SKIPPED userscripts and da eval: they need the userScripts grant, whose doorhanger BiDi cannot click (spike 0.7).');
-  console.log('MANUAL: click "Grant permissions" on the DoAnything page in Zen, then `da doctor`, `da eval <tab> 1+1` and one userscript (`da write`).');
 } catch (e) {
   failedSetup = true;
   console.error(`SETUP FAILED: ${e instanceof Error ? e.stack : e}`);
