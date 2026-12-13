@@ -13,6 +13,7 @@
     "test:server": "pnpm --filter @doanything/server test",
     "firefox:sign": "node scripts/firefox-sign.ts",
     "e2e": "node scripts/e2e.ts",
+    "e2e:firefox": "node scripts/e2e-firefox.ts",
     "e2e:sync": "node scripts/sync-e2e.ts"
   },
   "devDependencies": {
