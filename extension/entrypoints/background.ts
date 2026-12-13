@@ -404,11 +404,14 @@ export default defineBackground(() => {
 
   // ---- install from a .user.js link, and updates ----
   // Opening a userscript URL shows our install page beside it, where a person sees what it can do before it runs.
-  const offered = new Set<string>();
+  // One offer per load: onUpdated fires several times while a tab loads. Forgotten when the load ends,
+  // so clicking install again or reloading the .user.js page offers it again.
+  const offered = new Set<number>();
   chrome.tabs.onUpdated.addListener((tabId, c, tab) => {
+    if (c.status === 'complete') return void offered.delete(tabId);
     const url = c.url ?? (c.status === 'loading' ? tab.url : undefined);
-    if (!url || !/^https:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId + url)) return;
-    offered.add(tabId + url);
+    if (!url || !/^https:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId)) return;
+    offered.add(tabId);
     void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId });
   });
 
