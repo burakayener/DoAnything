@@ -1,10 +1,10 @@
 import { keyEvents } from '../../shared/keys.ts';
-import { REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { HIT, waitExpression } from '../../shared/page.ts';
+import { ACTION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
 import { withSession } from './cdp.ts';
 import type { CdpSession } from './cdp.ts';
 
-export const ACTION_OPS = ['click', 'type', 'key', 'nav', 'wait'] as const;
 type Req = Extract<ExtensionRequest, { op: (typeof ACTION_OPS)[number] }>;
 
 const NAV_TIMEOUT_MS = REQUEST_TIMEOUT_MS - 2500;
@@ -33,11 +33,6 @@ async function focused<T>(s: CdpSession, fn: () => Promise<T>): Promise<T> {
     await s.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {});
   }
 }
-
-// Returns '' when the point hits the element (or a descendant, through shadow roots too), else a description of what covers it.
-const HIT = `function(x,y){const e=document.elementFromPoint(x,y);if(!e)return 'nothing (point is outside the viewport)';
-for(let n=e;n;n=n.parentNode||n.host)if(n===this)return '';
-return e.nodeName.toLowerCase()+(e.id?'#'+e.id:'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).join('.'):'')}`;
 
 async function click(s: CdpSession, selector: string): Promise<string> {
   try {
@@ -116,18 +111,7 @@ async function nav(s: CdpSession, url: string): Promise<{ url: string; title: st
 
 async function wait(s: CdpSession, selector: string, ms?: number): Promise<{ found: boolean; ms: number }> {
   const limit = Math.min(Math.max(Number(ms) || WAIT_DEFAULT_MS, 1), NAV_TIMEOUT_MS);
-  const sel = JSON.stringify(selector);
-  return evaluate(s, `new Promise((resolve, reject) => {
-    const t0 = performance.now();
-    let obs, timer;
-    const done = (found) => { clearTimeout(timer); obs && obs.disconnect(); resolve({ found, ms: Math.round(performance.now() - t0) }); };
-    try {
-      if (document.querySelector(${sel})) return done(true);
-      obs = new MutationObserver(() => { try { if (document.querySelector(${sel})) done(true); } catch (e) { obs.disconnect(); clearTimeout(timer); reject(e); } });
-      obs.observe(document, { childList: true, subtree: true, attributes: true });
-      timer = setTimeout(() => done(false), ${limit});
-    } catch (e) { reject(e); }
-  })`);
+  return evaluate(s, waitExpression(selector, limit));
 }
 
 export async function handleActions(req: Req, tabId: number): Promise<unknown> {

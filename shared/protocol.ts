@@ -29,12 +29,22 @@ export type ExtensionRequest =
   | { id: number; op: 'type'; tab: Tab; selector: string; text: string }
   | { id: number; op: 'key'; tab: Tab; key: string }
   | { id: number; op: 'nav'; tab: Tab; url: string }
-  | { id: number; op: 'wait'; tab: Tab; selector: string; ms?: number };
+  | { id: number; op: 'wait'; tab: Tab; selector: string; ms?: number }
+  | { id: number; op: 'status' };
+
+// Internal (browser driver -> extension), not in EXTENSION_OPS: `da` cannot send it.
+export type LocateRequest = { id: number; op: 'locate'; tab: Tab };
+export type LocateResult = { tabId: number; url: string; active: boolean; windowId: number; nonce: string };
+export type StatusResult = { browser: 'chrome' | 'firefox'; version: string; userScriptsAvailable: boolean };
+
+// Ops that need a debugging session on a tab, split by the module that handles them.
+export const CDP_OPS = ['watch', 'unwatch', 'net', 'req', 'har', 'console'] as const;
+export const INSPECT_OPS = ['inspect', 'listeners', 'ax', 'sources', 'source', 'coverage', 'shot'] as const;
+export const ACTION_OPS = ['click', 'type', 'key', 'nav', 'wait'] as const;
+export const DEVTOOLS_OPS = [...CDP_OPS, ...INSPECT_OPS, ...ACTION_OPS] as const;
 
 export const EXTENSION_OPS = [
-  'tabs', 'eval', 'shot', 'open', 'close',
-  'watch', 'unwatch', 'net', 'req', 'har', 'console', 'inspect', 'listeners', 'ax', 'sources', 'source', 'coverage',
-  'click', 'type', 'key', 'nav', 'wait',
+  'tabs', 'eval', 'open', 'close', ...DEVTOOLS_OPS, 'status',
 ] as const satisfies readonly ExtensionRequest['op'][];
 
 // extension -> host

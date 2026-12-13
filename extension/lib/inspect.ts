@@ -1,12 +1,12 @@
 import { formatAx } from '../../shared/ax.ts';
 import type { AXNode } from '../../shared/ax.ts';
 import { formatCoverage } from '../../shared/coverage.ts';
-import { EVAL_RESULT_CAP } from '../../shared/protocol.ts';
+import { frameUrls, grepSource, keyList, PAGE_INFO, sourceLine } from '../../shared/page.ts';
+import { EVAL_RESULT_CAP, INSPECT_OPS } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
 import { withSession } from './cdp.ts';
 import type { CdpSession } from './cdp.ts';
 
-export const INSPECT_OPS = ['inspect', 'listeners', 'ax', 'sources', 'source', 'coverage', 'shot'] as const;
 type Req = Extract<ExtensionRequest, { op: (typeof INSPECT_OPS)[number] }>;
 
 type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
@@ -41,27 +41,6 @@ async function withDebugger<T>(s: CdpSession, fn: (scripts: Script[]) => Promise
   }
 }
 
-const PAGE_INFO = `(async () => {
-  const keys = (st) => { try { return Object.keys(st); } catch { return null; } };
-  const res = {};
-  for (const e of performance.getEntriesByType('resource')) res[e.initiatorType || 'other'] = (res[e.initiatorType || 'other'] || 0) + 1;
-  let sw = [];
-  try { sw = (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope); } catch {}
-  let mcp = null;
-  try {
-    const mc = navigator.modelContext;
-    if (mc) {
-      const t = typeof mc.listTools === 'function' ? await mc.listTools() : mc.tools;
-      mcp = Array.from(t || []).map((x) => (x && x.name) || String(x));
-    }
-  } catch {}
-  return { url: location.href, title: document.title, local: keys(localStorage), session: keys(sessionStorage), res, sw, mcp };
-})()`;
-
-function frameUrls(t: any): string[] {
-  return [t.frame.url, ...(t.childFrames ?? []).flatMap(frameUrls)];
-}
-const keyList = (name: string, k: string[] | null) => `${name}: ${k === null ? '(blocked)' : `${k.length}${k.length ? ` ${k.slice(0, 100).join(', ')}${k.length > 100 ? ', …' : ''}` : ''}`}`;
 
 async function inspect(s: CdpSession): Promise<string> {
   const info = await evaluate(s, PAGE_INFO);
@@ -140,26 +119,6 @@ async function ax(s: CdpSession, selector?: string): Promise<string> {
   } finally {
     await s.send('Accessibility.disable').catch(() => {});
   }
-}
-
-const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? `${sc.endLine + 1} lines`}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
-
-function grepSource(src: string, re: RegExp): string {
-  const lines = src.split('\n');
-  const out: string[] = [];
-  for (let i = 0; i < lines.length && out.length < 50; i++) {
-    const l = lines[i]!;
-    if (l.length <= 400) {
-      if (re.test(l)) out.push(`${i + 1}: ${l}`);
-    } else {
-      // minified: a window around each hit, not the whole line
-      for (const m of l.matchAll(new RegExp(re.source, re.flags.replace('g', '') + 'g'))) {
-        out.push(`${i + 1}:${m.index! + 1}: ${l.slice(Math.max(0, m.index! - 150), m.index! + m[0].length + 150)}`);
-        if (out.length >= 50) break;
-      }
-    }
-  }
-  return out.join('\n') || '(no matches)';
 }
 
 async function source(s: CdpSession, query: string, grep?: string, range?: string): Promise<string> {

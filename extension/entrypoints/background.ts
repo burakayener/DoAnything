@@ -1,10 +1,10 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { connectAllows } from '../../shared/gm.ts';
 import { runsAt } from '../../shared/matchPattern.ts';
-import { ACTION_OPS, handleActions } from '../lib/actions.ts';
-import { CDP_OPS, handleCdp, initCdp } from '../lib/cdp.ts';
-import { INSPECT_OPS, handleInspect } from '../lib/inspect.ts';
-import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { handleActions } from '../lib/actions.ts';
+import { handleCdp, initCdp } from '../lib/cdp.ts';
+import { handleInspect } from '../lib/inspect.ts';
+import { ACTION_OPS, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
 import type { Reg, Status } from '../../shared/sync.ts';
@@ -241,6 +241,7 @@ export default defineBackground(() => {
       const t = await chrome.tabs.get(id);
       return { id, url: t.url, title: t.title };
     }
+    if (req.op === 'status') throw new Error('op not implemented yet: status'); // step 2
     const tab = await resolveTab(req.tab);
     if ((CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
     if (req.op === 'close') {

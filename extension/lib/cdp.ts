@@ -2,7 +2,7 @@ import { buildHar } from '../../shared/har.ts';
 import type { HarBody } from '../../shared/har.ts';
 import { createConsoleLog, formatConsoleEntry } from '../../shared/consolelog.ts';
 import { createNetLog, formatDetail, isApi, netJson, netLines } from '../../shared/netlog.ts';
-import { EVAL_RESULT_CAP } from '../../shared/protocol.ts';
+import { CDP_OPS, EVAL_RESULT_CAP } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
 
 const CDP_TIMEOUT_MS = 8000;
@@ -149,7 +149,6 @@ async function responseBody(s: CdpSession, requestId: string): Promise<{ body: s
   }
 }
 
-export const CDP_OPS = ['watch', 'unwatch', 'net', 'req', 'har', 'console'] as const;
 type CdpReq = Extract<ExtensionRequest, { op: (typeof CDP_OPS)[number] }>;
 
 export async function handleCdp(req: CdpReq, tabId: number): Promise<unknown> {

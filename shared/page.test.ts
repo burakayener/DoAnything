@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { grepSource, keyList, sourceLine, waitExpression } from './page.ts';
+
+test('grepSource: short lines are numbered whole', () => {
+  assert.equal(grepSource('a\nfoo bar\nc', /foo/), '2: foo bar');
+});
+
+test('grepSource: minified lines give a window with line:col', () => {
+  const l = `${'x'.repeat(500)}NEEDLE${'y'.repeat(500)}`;
+  const out = grepSource(`ok\n${l}`, /NEEDLE/);
+  assert.match(out, /^2:501: x{150}NEEDLEy{150}$/);
+});
+
+test('grepSource: capped at 50 hits, none gives a message', () => {
+  assert.equal(grepSource('a\n'.repeat(80), /a/).split('\n').length, 50);
+  assert.equal(grepSource('abc', /zzz/), '(no matches)');
+});
+
+test('sourceLine and keyList', () => {
+  assert.equal(sourceLine({ id: '1', url: '', endLine: 9 }), '1  (inline)  10 lines');
+  assert.equal(sourceLine({ id: '2', url: 'u', length: 5, endLine: 0, sourceMapURL: 'm' }), '2  u  5  map m');
+  assert.equal(keyList('x', null), 'x: (blocked)');
+  assert.equal(keyList('x', []), 'x: 0');
+  assert.equal(keyList('x', ['a', 'b']), 'x: 2 a, b');
+});
+
+test('waitExpression embeds the escaped selector and ms', () => {
+  const e = waitExpression('a[href="x"]', 1234);
+  assert.ok(e.includes('document.querySelector("a[href=\\"x\\"]")'));
+  assert.ok(e.includes('setTimeout(() => done(false), 1234)'));
+});
