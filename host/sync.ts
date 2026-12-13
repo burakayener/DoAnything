@@ -13,7 +13,8 @@ const syncJson = () => path.join(homeDir(), 'sync.json');
 const stateJson = () => path.join(homeDir(), 'sync-state.json');
 
 export const hashOf = (s: { enabled: boolean; code: string } | null | undefined): string | null =>
-  s ? crypto.createHash('sha256').update(`${s.enabled}\n${s.code}`).digest('hex') : null;
+  s ? crypto.createHash('sha256').update(`${!!s.enabled}\n${s.code}`).digest('hex') : null;
+// D1 returns enabled/deleted as 0/1: `!!` keeps a remote row's hash equal to its boolean local copy.
 const remoteHash = (r: Remote | null | undefined) => (r && !r.deleted ? hashOf(r) : null);
 
 // Decision for one id. local: null = no file; remote: null = no row; base: null = never synced.

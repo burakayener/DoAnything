@@ -167,3 +167,8 @@ test('syncOnce: HTTP failure is reported, local files untouched', async () => {
   fs.rmSync(path.join(store.homeDir(), 'sync.json'));
   await assert.rejects(syncOnce(), /not configured/);
 });
+
+test('hashOf treats the server\'s 0/1 enabled like a boolean', () => {
+  assert.equal(hashOf({ code: 'x', enabled: 1 as unknown as boolean }), hashOf({ code: 'x', enabled: true }));
+  assert.equal(hashOf({ code: 'x', enabled: 0 as unknown as boolean }), hashOf({ code: 'x', enabled: false }));
+});
