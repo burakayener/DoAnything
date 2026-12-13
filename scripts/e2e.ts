@@ -486,7 +486,7 @@ GM_download({ url: '/redir', name: 'e2e-redir.json', onload: () => (document.bod
   await check('7. manager UI renders list, saves through UI, screenshots', async () => {
     await put('e2e-ui', CSS.replace('e2e css', 'e2e ui'));
     await until('list renders', async () => mgr.eval(`document.body.innerText.includes('e2e-ui')`));
-    await mgr.eval(`[...document.querySelectorAll('nav button')].find(b => b.textContent.includes('e2e-ui')).click()`);
+    await mgr.eval(`[...document.querySelectorAll('a')].find(a => a.href.endsWith('s/e2e-ui')).click()`);
     await until('editor', async () => mgr.eval(`!!document.querySelector('textarea')`));
     await mgr.eval(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, t.value + '// saved-from-ui\\n'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await until('save enabled', async () => mgr.eval(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Save' && !b.disabled) ? true : false`));
