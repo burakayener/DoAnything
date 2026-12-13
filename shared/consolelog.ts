@@ -1,0 +1,67 @@
+import type { CallFrame } from './stack.ts';
+
+export const CONSOLE_MAX = 500;
+export type ConsoleEntry = { level: string; text: string; url?: string; line?: number };
+
+type P = any;
+
+const q = (v: any) => (v.type === 'string' ? JSON.stringify(v.value) : v.type === 'undefined' ? 'undefined' : v.subtype === 'null' ? 'null' : String(v.value ?? v.description ?? v.type));
+
+// RemoteObject -> short text, using the object preview when present.
+export function formatRemote(o: P): string {
+  if (!o) return '';
+  if (o.type === 'string') return String(o.value);
+  if (o.type === 'undefined') return 'undefined';
+  if (o.subtype === 'null') return 'null';
+  if (o.unserializableValue) return String(o.unserializableValue);
+  if (o.type === 'function') return String(o.description ?? 'function').split('\n')[0]!;
+  if (o.type === 'object') {
+    const pv = o.preview;
+    if (!pv) return String(o.description ?? o.className ?? 'object');
+    const isArr = pv.subtype === 'array';
+    const items = (pv.properties ?? []).map((p: P) => {
+      const v = p.type === 'function' ? 'ƒ' : p.type === 'object' ? (p.subtype === 'null' ? 'null' : String(p.value ?? '…')) : q(p);
+      return isArr ? v : `${p.name}: ${v}`;
+    });
+    if (pv.overflow) items.push('…');
+    if (isArr) return `${o.description} [${items.join(', ')}]`;
+    const body = `{${items.join(', ')}}`;
+    return o.description === 'Object' ? body : `${o.description} ${body}`;
+  }
+  return String(o.value ?? o.description ?? o.type);
+}
+
+const frameLoc = (f?: CallFrame) => (f ? { url: f.url, line: f.lineNumber + 1 } : {});
+const LEVEL: Record<string, string> = { warning: 'warn', assert: 'error', verbose: 'debug', debug: 'debug', error: 'error', info: 'info', warn: 'warn' };
+
+// Returns null for events that are not console output.
+export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
+  if (method === 'Runtime.consoleAPICalled') {
+    return { level: LEVEL[p.type] ?? 'log', text: (p.args ?? []).map(formatRemote).join(' '), ...frameLoc(p.stackTrace?.callFrames?.[0]) };
+  }
+  if (method === 'Runtime.exceptionThrown') {
+    const d = p.exceptionDetails ?? {};
+    const text = d.exception?.description ?? (d.exception ? formatRemote(d.exception) : d.text) ?? 'exception';
+    const f = d.stackTrace?.callFrames?.[0];
+    return { level: 'error', text: d.exception ? `Uncaught ${text}` : text, ...(f ? frameLoc(f) : d.url ? { url: d.url, line: (d.lineNumber ?? 0) + 1 } : {}) };
+  }
+  if (method === 'Log.entryAdded') {
+    const e = p.entry ?? {};
+    return { level: LEVEL[e.level] ?? 'log', text: e.text ?? '', ...(e.url ? { url: e.url, line: (e.lineNumber ?? 0) + 1 } : {}) };
+  }
+  return null;
+}
+
+export const formatConsoleEntry = (e: ConsoleEntry): string => `${e.level}  ${e.text}${e.url ? `  (${e.url}:${e.line})` : ''}`;
+
+export function createConsoleLog(max = CONSOLE_MAX) {
+  let list: ConsoleEntry[] = [];
+  return {
+    handle(method: string, params: P) {
+      const e = toConsoleEntry(method, params);
+      if (e) (list.push(e), list.length > max && list.shift());
+    },
+    entries: () => list.slice(),
+    clear: () => void (list = []),
+  };
+}

@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createConsoleLog, formatConsoleEntry, toConsoleEntry } from './consolelog.ts';
+
+const frame = { functionName: 'f', url: 'https://a.com/app.js', lineNumber: 41, columnNumber: 2 };
+
+test('consoleAPICalled with primitives and previews', () => {
+  const e = toConsoleEntry('Runtime.consoleAPICalled', {
+    type: 'warning', executionContextId: 1, timestamp: 1, stackTrace: { callFrames: [frame] },
+    args: [
+      { type: 'string', value: 'got' },
+      { type: 'number', value: 3, description: '3' },
+      { type: 'object', subtype: 'array', className: 'Array', description: 'Array(3)', preview: { type: 'object', subtype: 'array', description: 'Array(3)', overflow: true, properties: [{ name: '0', type: 'number', value: '1' }, { name: '1', type: 'string', value: 'a' }] } },
+      { type: 'object', className: 'Object', description: 'Object', preview: { type: 'object', description: 'Object', overflow: false, properties: [{ name: 'k', type: 'string', value: 'v' }, { name: 'n', type: 'object', subtype: 'null', value: 'null' }, { name: 'o', type: 'object', value: 'Object' }] } },
+      { type: 'undefined' },
+    ],
+  })!;
+  assert.equal(formatConsoleEntry(e), 'warn  got 3 Array(3) [1, "a", …] {k: "v", n: null, o: Object} undefined  (https://a.com/app.js:42)');
+});
+
+test('uncaught exception and Log.entryAdded', () => {
+  const ex = toConsoleEntry('Runtime.exceptionThrown', {
+    timestamp: 1,
+    exceptionDetails: { exceptionId: 1, text: 'Uncaught', lineNumber: 4, columnNumber: 0, url: 'https://a.com/x.js', exception: { type: 'object', subtype: 'error', className: 'TypeError', description: 'TypeError: x is not a function\n    at f (x.js:5:1)' } },
+  })!;
+  assert.equal(ex.level, 'error');
+  assert.equal(formatConsoleEntry(ex), 'error  Uncaught TypeError: x is not a function\n    at f (x.js:5:1)  (https://a.com/x.js:5)');
+  const bare = toConsoleEntry('Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught SyntaxError', lineNumber: 0, url: 'u' } })!;
+  assert.equal(bare.text, 'Uncaught SyntaxError');
+  const log = toConsoleEntry('Log.entryAdded', { entry: { source: 'network', level: 'error', text: 'Failed to load resource: 404', url: 'https://a.com/m.png', lineNumber: 0 } })!;
+  assert.equal(formatConsoleEntry(log), 'error  Failed to load resource: 404  (https://a.com/m.png:1)');
+  assert.equal(toConsoleEntry('Network.x', {}), null);
+});
+
+test('console ring evicts oldest and clears', () => {
+  const c = createConsoleLog(2);
+  for (const v of ['a', 'b', 'c']) c.handle('Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: v }] });
+  assert.deepEqual(c.entries().map((e) => e.text), ['b', 'c']);
+  c.clear();
+  assert.equal(c.entries().length, 0);
+});
