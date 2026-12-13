@@ -1,0 +1,6 @@
+{
+  "name": "@doanything/firefox",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc -p ." }
+}

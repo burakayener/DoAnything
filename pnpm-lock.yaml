@@ -223,6 +223,8 @@ importers:
         specifier: ^0.21.5
         version: 0.21.5(esbuild@0.28.2)(rolldown@1.4.0)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0))
 
+  firefox: {}
+
   host: {}
 
   server:

@@ -2,6 +2,7 @@ packages:
   - shared
   - host
   - extension
+  - firefox
   - server
 allowBuilds:
   esbuild: true
