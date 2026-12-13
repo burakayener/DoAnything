@@ -16,6 +16,17 @@ test('hostBrowser: chrome unless gecko, zen/firefox from the parent name', () =>
   assert.equal(store.hostBrowser({ DOANYTHING_BROWSER: 'gecko' }, c('firefox')), 'firefox');
   assert.equal(store.hostBrowser({ DOANYTHING_BROWSER: 'gecko' }, c('librewolf')), 'firefox');
   assert.equal(store.hostBrowser({ DOANYTHING_BROWSER: 'gecko' }, () => { throw new Error('no ps'); }), 'firefox');
+  assert.equal(store.hostBrowser({ DOANYTHING_BROWSER: 'gecko' }, c('zen-bin')), 'zen');
+});
+
+test('hostApp: the Firefox flavour picks its own BiDi port', () => {
+  const g = { DOANYTHING_BROWSER: 'gecko' };
+  const c = (s: string) => () => s;
+  assert.equal(store.hostApp(g, c('/Applications/Firefox Developer Edition.app/Contents/MacOS/firefox')), 'firefox-developer-edition');
+  assert.equal(store.hostApp(g, c('/Applications/Firefox Nightly.app/Contents/MacOS/firefox')), 'nightly');
+  assert.equal(store.hostApp(g, c('/Applications/Firefox.app/Contents/MacOS/firefox')), 'firefox');
+  assert.equal(store.hostApp(g, c('firefox-nightly')), 'nightly');
+  assert.equal(store.hostBrowser(g, c('/Applications/Firefox Nightly.app/Contents/MacOS/firefox')), 'firefox');
 });
 
 test('sockPath names', () => {

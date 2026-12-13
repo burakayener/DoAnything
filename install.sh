@@ -1,8 +1,13 @@
 #!/bin/sh
 # Install or update DoAnything: ./install.sh [--home <dir>] [--user-data-dir <dir>] [--allow-unsigned] | --uninstall
+# Without a clone: curl -fsSL https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/install.sh | sh
 set -eu
-cd "$(dirname "$0")"
-ROOT=$(pwd)
+REPO_URL=https://github.com/kemalilketuna/DoAnything
+# --home <dir> installs into another home, so the curl-mode app dir lives there too (absolute: we cd later).
+H=$HOME; PREV=""
+for A in "$@"; do [ "$PREV" != --home ] || H=$A; PREV=$A; done
+case "$H" in /*) ;; *) H="$(pwd)/$H" ;; esac
+APP="$H/.doanything/app"
 PNPM_VERSION=12.23.0
 NODE_MIN="22.18"
 
@@ -13,23 +18,53 @@ command -v node >/dev/null 2>&1 || die "Node.js $NODE_MIN+ is required. Get it f
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' \
   || die "Node $(node -v) is too old, need $NODE_MIN+ (nvm install 22, or brew install node)"
 
+# Piped from curl (no checkout next to us): fetch the latest release's source into $APP and run its install.sh.
+# Replaced on every run, so the host and the unpacked extension keep one stable path; scripts live in ~/.doanything/scripts.
+if [ ! -f "$(dirname "$0")/extension/package.json" ]; then
+  TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest") || die "cannot reach $REPO_URL"
+  TAG=${TAG##*/}
+  case "$TAG" in v*) ;; *) die "no release found at $REPO_URL/releases" ;; esac
+  TMP=$(mktemp -d)
+  curl -fsSL "$REPO_URL/archive/refs/tags/$TAG.tar.gz" | tar -xz -C "$TMP" --strip-components=1 || die "download of $TAG failed"
+  rm -rf "$APP" && mkdir -p "$(dirname "$APP")" && mv "$TMP" "$APP"
+  echo "DoAnything $TAG in $APP"
+  # stdin is the curl pipe; give the Zen prompt and `da start` the terminal when there is one.
+  if (: </dev/tty) 2>/dev/null; then exec sh "$APP/install.sh" "$@" </dev/tty; fi
+  exec sh "$APP/install.sh" "$@"
+fi
+
+# Relative --home/--user-data-dir mean the caller's directory, so install.ts runs from there.
+ORIG=$(pwd)
+cd "$(dirname "$0")"
+ROOT=$(pwd)
+install_ts() { (cd "$ORIG" && node "$ROOT/host/install.ts" "$@"); }
+
 # corepack is not bundled with Node 25+, so fall back to npx.
 pnpm() { if command -v pnpm >/dev/null 2>&1; then command pnpm "$@"; else npx -y "pnpm@$PNPM_VERSION" "$@"; fi; }
 
-case " $* " in *" --uninstall "*) exec node host/install.ts "$@" ;; esac
+case " $* " in *" --uninstall "*)
+  install_ts "$@"
+  [ "$ROOT" != "$APP" ] || { rm -rf "$APP"; echo "removed $APP"; }
+  exit ;;
+esac
+
+# Checked up front: under set -e a missing tool would stop the install halfway.
+command -v unzip >/dev/null 2>&1 || die "unzip is required (apt install unzip)"
 
 VERSION=$(node -p 'require("./extension/package.json").version')
 URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##') || URL=""
+[ -n "$URL" ] || URL=$REPO_URL
 REL="$URL/releases/download/v$VERSION"
 # Tests (--home) download nothing and open nothing.
 HOME_GIVEN=""
 case " $* " in *" --home "*) HOME_GIVEN=1; NO_OPEN=1 ;; esac
 
-# The release's prebuilt extension when the extension sources match tag v$VERSION; otherwise (local changes) build here.
+# The release's prebuilt extension when the extension sources match tag v$VERSION (a release tarball, no .git, always does);
+# otherwise (local changes) build here.
 PREBUILT=""
 ZIP="$ROOT/extension/.output/chrome.zip"
 mkdir -p extension/.output
-if [ -z "$HOME_GIVEN" ] && [ -n "$URL" ] && git diff --quiet "v$VERSION" -- extension shared pnpm-lock.yaml 2>/dev/null \
+if [ -z "$HOME_GIVEN" ] && { [ ! -e .git ] || git diff --quiet "v$VERSION" -- extension shared pnpm-lock.yaml 2>/dev/null; } \
   && curl -fsSL -o "$ZIP" "$REL/doanything-$VERSION-chrome.zip" 2>/dev/null; then
   rm -rf extension/.output/chrome-mv3
   unzip -q "$ZIP" -d extension/.output/chrome-mv3
@@ -45,6 +80,7 @@ rm -f "$ZIP"
 # Browsers found (same detection as host/install.ts): chrome via its data dir, gecko via gecko/apps.ts.
 has() { echo "$GECKO" | grep -qx "$1"; }
 GECKO=$(node -e 'import("./gecko/apps.ts").then(m=>{for(const a of m.installed())console.log(a.app)})')
+[ -z "$GECKO" ] || [ -n "$PREBUILT" ] || command -v zip >/dev/null 2>&1 || die "zip is required to package the Zen/Firefox build (apt install zip)"
 UNSIGNED=""
 case " $* " in *" --allow-unsigned "*) UNSIGNED=1 ;; esac
 if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
@@ -52,7 +88,7 @@ if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
   read -r ANS || ANS=n
   case "$ANS" in n|N|no|No) ;; *) UNSIGNED=1 ;; esac
 fi
-node host/install.ts "$@" ${UNSIGNED:+--allow-unsigned}
+install_ts "$@" ${UNSIGNED:+--allow-unsigned}
 
 XPI="$ROOT/dist/doanything-$VERSION-unsigned.xpi"
 SIGNED="$ROOT/dist/doanything-$VERSION.xpi"
@@ -78,7 +114,7 @@ Chrome, last step (one time):
   1. Open chrome://extensions and turn on "Developer mode" (top right).
   2. Click "Load unpacked" and pick: $EXT
   3. Open the extension's "Details" and turn on "Allow User Scripts".
-After an update (git pull && ./install.sh) click the reload icon on the extension card.
+After an update (rerun the install command) click the reload icon on the extension card.
 MSG
 
 # Convenience only; skipped in tests (--home) or with NO_OPEN=1, and never fatal.

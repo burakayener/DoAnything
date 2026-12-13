@@ -11,6 +11,10 @@ import { dataDirIn } from '../shared/home.ts';
 import { geckoManifestDir, launcherPath } from './store.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
+// The PATH node when it is a link to this one (Homebrew's /opt/homebrew/bin/node): it survives `brew upgrade node`,
+// unlike execPath's versioned Cellar path. Shims (asdf, volta) resolve elsewhere and need their env, so they are skipped.
+const pathNode = onPath('node');
+const nodeBin = pathNode && fs.realpathSync(pathNode) === fs.realpathSync(process.execPath) ? pathNode : process.execPath;
 const daTs = path.join(repo, 'host', 'da.ts');
 const skillSrc = path.join(repo, 'agent', 'SKILL.md');
 const START = '<!-- doanything:start -->';
@@ -93,7 +97,7 @@ function installGecko() {
 // A click starts the app with remote control on (da start works whether it runs or not).
 function makeLauncher(a: { app: App; name: string }) {
   const out = launcherApp(a);
-  const cmd = `"${process.execPath}" "${daTs}" start ${a.app}`;
+  const cmd = `"${nodeBin}" "${daTs}" start ${a.app}`;
   if (process.platform !== 'darwin') {
     fs.mkdirSync(desktops, { recursive: true });
     fs.writeFileSync(out, `[Desktop Entry]\nType=Application\nName=${a.name} (DoAnything)\nExec=${cmd}\nTerminal=false\n`);
@@ -112,7 +116,7 @@ function install() {
   fs.mkdirSync(path.join(dataDir, 'bin'), { recursive: true, mode: 0o700 });
   for (const d of [dataDir, path.join(dataDir, 'scripts'), path.join(dataDir, 'bin')]) fs.chmodSync(d, 0o700);
 
-  fs.writeFileSync(launcher, `#!/bin/sh\n${homeOpt ? `export DOANYTHING_HOME="${dataDir}"\n` : ''}exec "${process.execPath}" "${path.join(repo, 'host', 'host.ts')}"\n`);
+  fs.writeFileSync(launcher, `#!/bin/sh\n${homeOpt ? `export DOANYTHING_HOME="${dataDir}"\n` : ''}exec "${nodeBin}" "${path.join(repo, 'host', 'host.ts')}"\n`);
   fs.chmodSync(launcher, 0o755);
   if (geckoApps.length) installGecko();
 
@@ -154,9 +158,10 @@ function remove() {
   fs.rmSync(launcher, { force: true });
   fs.rmSync(geckoLauncher, { force: true });
   fs.rmSync(manifestPath(geckoNm), { force: true });
-  for (const a of geckoApps) {
-    fs.rmSync(launcherApp(a), { recursive: true, force: true });
-    const prof = defaultProfile(a.profileRoot);
+  // Every known app, not only the ones still installed: an app removed since install leaves its launcher and user.js.
+  for (const [app, a] of Object.entries(APPS) as [App, (typeof APPS)[App]][]) {
+    fs.rmSync(launcherApp({ app, name: a.name }), { recursive: true, force: true });
+    const prof = defaultProfile(path.join(home, process.platform === 'darwin' ? a.mac.root : a.linux.root));
     if (prof) removeUserJs(prof);
   }
   for (const d of nmDirs) fs.rmSync(manifestPath(d), { force: true });
@@ -167,7 +172,9 @@ function remove() {
     const cur = fs.readFileSync(agentsMd, 'utf8');
     if (blockRe.test(cur)) {
       const rest = cur.replace(blockRe, '').trimEnd();
-      fs.writeFileSync(agentsMd, rest && rest + '\n');
+      // Only our block was there, so the file was ours too.
+      if (rest) fs.writeFileSync(agentsMd, rest + '\n');
+      else fs.rmSync(agentsMd);
     }
   }
   log(`uninstalled (scripts kept in ${path.join(dataDir, 'scripts')})`);

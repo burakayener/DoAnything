@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
+import { onPath } from '../gecko/apps.ts';
 
 const script = path.join(import.meta.dirname, 'install.ts');
+// Same pick as install.ts: the PATH node when it links to this one (stable across brew upgrades), else execPath.
+const pathNode = onPath('node');
+const nodeBin = pathNode && fs.realpathSync(pathNode) === fs.realpathSync(process.execPath) ? pathNode : process.execPath;
 const run = (home: string, ...a: string[]) => {
   const r = spawnSync(process.execPath, [script, '--home', home, ...a], { encoding: 'utf8' });
   return r;
@@ -24,7 +28,7 @@ test('install, idempotent, uninstall', () => {
   const mode = (p: string) => fs.statSync(p).mode & 0o777;
   const launcher = path.join(home, '.doanything/bin/host');
   assert.equal(mode(launcher), 0o755);
-  assert.match(fs.readFileSync(launcher, 'utf8'), new RegExp(`^#!/bin/sh\\nexport DOANYTHING_HOME="${path.join(home, '.doanything')}"\\nexec "${process.execPath}" ".*/host/host.ts"\\n$`));
+  assert.match(fs.readFileSync(launcher, 'utf8'), new RegExp(`^#!/bin/sh\\nexport DOANYTHING_HOME="${path.join(home, '.doanything')}"\\nexec "${nodeBin}" ".*/host/host.ts"\\n$`));
   assert.equal(mode(path.join(home, '.doanything/scripts')), 0o700);
   for (const d of [chrome, udd]) {
     const m = JSON.parse(fs.readFileSync(path.join(d, 'NativeMessagingHosts', `${HOST_NAME}.json`), 'utf8'));
@@ -90,7 +94,7 @@ test('gecko: manifest, launcher, user.js, idempotent, uninstall', () => {
   assert.match(js, /xpinstall\.signatures\.required", false/);
   assert.ok(js.startsWith('user_pref("mine", 1);\n'));
 
-  const cmd = `"${process.execPath}" "${path.join(import.meta.dirname, 'da.ts')}" start zen`;
+  const cmd = `"${nodeBin}" "${path.join(import.meta.dirname, 'da.ts')}" start zen`;
   const la = path.join(home, mac ? 'Applications/Zen (DoAnything).app' : '.local/share/applications/doanything-zen.desktop');
   assert.ok(fs.existsSync(la));
   if (!mac) assert.ok(fs.readFileSync(la, 'utf8').includes(`\nExec=${cmd}\n`));
@@ -116,4 +120,13 @@ test('gecko: no profile is skipped, no gecko app writes no manifest', () => {
   assert.ok(!fs.existsSync(path.join(none, '.doanything/bin/host-gecko')));
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(none, { recursive: true, force: true });
+});
+
+test('uninstall removes an AGENTS.md that held only our block', () => {
+  const home = fs.mkdtempSync('/tmp/dai-');
+  assert.equal(run(home).status, 0);
+  assert.ok(fs.existsSync(path.join(home, '.codex/AGENTS.md')));
+  assert.equal(run(home, '--uninstall').status, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
+  fs.rmSync(home, { recursive: true, force: true });
 });

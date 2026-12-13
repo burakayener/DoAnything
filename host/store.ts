@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { dataDirIn, homeDir } from '../shared/home.ts';
+import { APPS, type App } from '../gecko/apps.ts';
 import { isValidId, parseHeader } from '../shared/userscript.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
@@ -21,14 +22,25 @@ export const requestTimeoutMs = () => Number(process.env.DOANYTHING_TIMEOUT_MS) 
 export const sockPath = (b: Browser = 'chrome') => path.join(homeDir(), b === 'chrome' ? 'da.sock' : `da-${b}.sock`);
 
 const parentComm = () => execFileSync('ps', ['-o', 'comm=', '-p', String(process.ppid)], { encoding: 'utf8' });
-// A gecko host is started by its browser, so the parent process tells Zen from Firefox.
-export function hostBrowser(env = process.env, comm: () => string = parentComm): Browser {
+// A gecko host is started by its browser, so the parent process tells which app it is, and so its BiDi port
+// (Firefox, Developer Edition and Nightly share the binary name, but on macOS the path names the .app).
+export function hostApp(env = process.env, comm: () => string = parentComm): App | 'chrome' {
   if (env.DOANYTHING_BROWSER !== 'gecko') return 'chrome';
   try {
-    return path.basename(comm().trim()).toLowerCase() === 'zen' ? 'zen' : 'firefox';
+    const c = comm().trim();
+    const base = path.basename(c).toLowerCase();
+    if (base.startsWith('zen')) return 'zen'; // zen, or zen-bin from the Linux tarball
+    const apps = Object.keys(APPS) as App[];
+    // The macOS .app path first: every flavour's binary there is named firefox.
+    return apps.find((a) => c.startsWith(`${APPS[a].mac.app}/`)) ?? apps.find((a) => base === APPS[a].linux.bin) ?? 'firefox';
   } catch {
     return 'firefox';
   }
+}
+// The socket per browser family: every Firefox flavour answers on the firefox socket.
+export function hostBrowser(env = process.env, comm: () => string = parentComm): Browser {
+  const a = hostApp(env, comm);
+  return a === 'chrome' || a === 'zen' ? a : 'firefox';
 }
 
 export function ensureDirs(): void {

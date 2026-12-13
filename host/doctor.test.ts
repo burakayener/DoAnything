@@ -7,12 +7,14 @@ const zen = { app: 'zen', name: 'Zen', bin: '/z', profileRoot: '/h/zenroot', por
 const files: Record<string, string> = {
   '/h/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.doanything.host.json': JSON.stringify({ path: '/h/.doanything/bin/host', allowed_origins: [`chrome-extension://${EXTENSION_ID}/`] }),
   '/h/Library/Application Support/Mozilla/NativeMessagingHosts/com.doanything.host.json': JSON.stringify({ path: '/h/.doanything/bin/host-gecko', allowed_extensions: [FIREFOX_EXTENSION_ID] }),
+  '/h/.doanything/bin/host': 'exec "/bin/node" "/r/host/host.ts"\n',
+  '/h/.doanything/bin/host-gecko': 'export DOANYTHING_BROWSER=gecko\nexec "/bin/node" "/r/host/host.ts"\n',
   '/h/zenprof/user.js': '// doanything:start\nuser_pref("xpinstall.signatures.required", false);\n// doanything:end\n',
 };
 const ok = { browser: 'x', version: '0.1.0', userScriptsAvailable: true };
 const base = (o: Partial<Deps> = {}): Deps => ({
   home: '/h', platform: 'darwin', geckoApps: [zen], ports: { zen: 1 },
-  exists: (p) => p in files || p === '/h/.doanything/bin/host' || p === '/h/.doanything/bin/host-gecko' || p.endsWith('Google/Chrome'),
+  exists: (p) => p in files || p === '/bin/node' || p.endsWith('Google/Chrome'),
   read: (p) => files[p],
   profile: () => '/h/zenprof',
   sock: async () => true, status: async () => ok, remote: async () => true,
@@ -32,9 +34,9 @@ test('each failing check prints its fix', async () => {
   }));
   const t = r.lines.join('\n');
   assert.equal(r.ok, false);
-  assert.match(t, /chrome: native manifest FIX: \.\/install\.sh/);
+  assert.match(t, /chrome: native manifest FIX: \/\S+\/install\.sh/);
   assert.match(t, /chrome: userScripts granted FIX: turn on "Allow User Scripts"/);
-  assert.match(t, /zen: user\.js block FIX: \.\/install\.sh/);
+  assert.match(t, /zen: user\.js block FIX: \/\S+\/install\.sh/);
   assert.match(t, /zen: remote control FIX: da start zen --restart/);
   assert.match(t, /zen: host connected FIX: da start zen/);
 });
@@ -60,12 +62,19 @@ test('setup checks: node, da, version, ids, unsigned pref, sync info', async () 
   }));
   const t = r.lines.join('\n');
   assert.match(t, /node: v22\.17\.9.*FIX: install a newer Node/);
-  assert.match(t, /da: on PATH FIX: \.\/install\.sh/);
+  assert.match(t, /da: on PATH FIX: \/\S+\/install\.sh/);
   assert.match(t, /zen: extension version 0\.0\.1 \(repo 0\.1\.0\) FIX: da start zen --install <xpi>/);
   assert.match(t, /zen: native manifest FIX/);
   assert.match(t, /zen: unsigned add-ons allowed FIX/);
-  assert.match(t, /chrome: extension version .*FIX: pnpm build/);
+  assert.match(t, /chrome: extension version .*FIX: \/\S+\/install\.sh, then reload/);
   assert.match(t, /i sync: not configured/);
   assert.equal((await doctor(base({ syncConfigured: false }))).ok, true);
   assert.match((await doctor(base({ status: async () => ({ ...ok, userScriptsAvailable: false }) }))).lines.join('\n'), /chrome: userScripts granted FIX: turn on "Allow User Scripts"/);
+});
+
+test('a launcher whose node is gone fails the manifest check', async () => {
+  const r = await doctor(base({ exists: (p) => p in files || p.endsWith('Google/Chrome') }));
+  const t = r.lines.join('\n');
+  assert.match(t, /✗ chrome: native manifest FIX: \/\S+\/install\.sh/);
+  assert.match(t, /✗ zen: native manifest/);
 });

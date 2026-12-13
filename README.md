@@ -4,27 +4,29 @@ Tell your coding agent (Claude Code, Codex, ...) "on site X I want Y". It inspec
 
 ## Setup
 
-Requires git, Node 22.18+ and macOS or Linux, with Chrome, Zen or Firefox. No pnpm or build: install.sh downloads the prebuilt extension from the GitHub release (it builds only when your checkout's extension differs from that release, e.g. unreleased changes on main; then it fetches pnpm if missing).
+Requires Node 22.18+ and macOS or Linux, with Chrome, Zen or Firefox. No git, pnpm or build:
 
 ```sh
-git clone https://github.com/kemalilketuna/DoAnything.git && cd DoAnything
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/install.sh | sh
 da doctor
 ```
 
-`./install.sh` gets the extension, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
+This puts the latest release in `~/.doanything/app` and installs from there with the prebuilt extension.
+From a clone (`git clone https://github.com/kemalilketuna/DoAnything.git && cd DoAnything && ./install.sh`) it uses the release too, and builds only when your extension sources differ from it (e.g. unreleased changes on main; then it fetches pnpm if missing).
+
+install.sh gets the extension, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
 
 **Chrome.** Once, in Chrome (the script opens `chrome://extensions` and shows the folder on macOS):
 
 1. Turn on "Developer mode".
-2. "Load unpacked" and pick `extension/.output/chrome-mv3`.
+2. "Load unpacked" and pick the folder install.sh prints (`~/.doanything/app/extension/.output/chrome-mv3`, or `extension/.output/chrome-mv3` in a clone).
 3. In the extension's details, turn on "Allow User Scripts".
 
 **Zen.** install.sh installs the release's signed XPI. It also asks "Allow unsigned add-ons in Zen? [Y/n]" (it sets `xpinstall.signatures.required=false` in your Zen profile), needed only for an extension you built yourself. Then it runs `da start zen --restart --install <xpi>`: it asks you to quit Zen (Cmd+Q; your tabs come back), starts it with remote control on and installs the extension. Click "Grant permissions" on the page the extension opens, then run `da doctor`. Daily use: open "Zen (DoAnything)" from Applications, or run `da start zen`.
 
 **Firefox.** Needs a signed build: install.sh downloads the signed XPI from the release and prints the `open -a Firefox <xpi>` command. Click "Grant permissions" in the extension's page, then `da doctor`. For devtools commands start it with `da start firefox`.
 
-Update: `git pull && ./install.sh`, then reload the extension in Chrome. Uninstall: `./install.sh --uninstall`.
+Update: rerun the curl command (in a clone: `git pull && ./install.sh`), then reload the extension in Chrome. Uninstall: `~/.doanything/app/install.sh --uninstall` (in a clone: `./install.sh --uninstall`).
 Options (passed through): `--user-data-dir <dir>` to also register the host for a custom Chrome profile dir, `--home <dir>` to install into another home. `NO_OPEN=1` skips opening Chrome/Finder.
 
 Maintainers: bump `extension/package.json`, then push the tag `v<version>`; `.github/workflows/release.yml` tests, builds, signs the Firefox XPI and publishes the release (repo secrets `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from addons.mozilla.org). `pnpm firefox:sign` signs locally.
@@ -99,7 +101,7 @@ The token gives full read and write access to your scripts, and scripts run on e
 
 ## Uninstall
 
-`./install.sh --uninstall` removes the launcher, host manifests, `da` symlink, skill and Codex block (scripts are kept). Remove the extension in Chrome.
+`install.sh --uninstall` removes the launcher, host manifests, `da` symlink, skill, Codex block and `~/.doanything/app` (scripts are kept). Remove the extension in Chrome.
 
 ## Development
 

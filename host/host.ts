@@ -15,6 +15,7 @@ const timeoutMs = store.requestTimeoutMs();
 const send = (msg: unknown) => process.stdout.write(encodeFrame(msg));
 
 store.ensureDirs();
+const APP = store.hostApp();
 const BROWSER = store.hostBrowser();
 const SOCK = store.sockPath(BROWSER);
 
@@ -23,7 +24,7 @@ type Driver = { handle(req: any): Promise<unknown>; shutdown(): Promise<void> };
 const driver: Promise<Driver | undefined> =
   BROWSER === 'chrome'
     ? Promise.resolve(undefined)
-    : import('../gecko/driver.ts').then((m) => m.createDriver({ app: BROWSER, askExtension: ask }));
+    : import('../gecko/driver.ts').then((m) => m.createDriver({ app: APP as Exclude<typeof APP, 'chrome'>, askExtension: ask }));
 driver.catch((e) => log('driver failed', e));
 
 // ---- scripts push ----
@@ -196,8 +197,10 @@ const server = net.createServer((sock) => {
 server.on('error', (e) => (log('socket server error', e), shutdown()));
 
 fs.rmSync(SOCK, { force: true }); // stale socket from a crashed host
+let sockIno: number | undefined;
 server.listen(SOCK, () => {
   fs.chmodSync(SOCK, 0o600);
+  sockIno = fs.statSync(SOCK).ino;
   safePush();
   void trySync();
 });
@@ -214,7 +217,8 @@ function shutdown(): void {
   pending.clear();
   for (const s of sockets) s.destroy();
   server.close();
-  fs.rmSync(SOCK, { force: true });
+  // A newer host (another profile, a reconnect) may have taken the path since; its socket is not ours to remove.
+  if (sockIno !== undefined && fs.statSync(SOCK, { throwIfNoEntry: false })?.ino === sockIno) fs.rmSync(SOCK, { force: true });
   // BiDi session must end before exit; capped so a stuck browser cannot hold the host.
   void Promise.race([driver.then((d) => d?.shutdown()).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => process.exit(0));
 }

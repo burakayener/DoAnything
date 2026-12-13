@@ -14,8 +14,10 @@ export function readConfig(): GeckoConfig {
 
 export function writeConfig(cfg: GeckoConfig): void {
   fs.mkdirSync(homeDir(), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(configPath(), 0o600); // writeFile keeps the mode of an existing file
+  // Temp file then rename, so a crash mid-write never leaves a half file that reads back as {} (all ports lost).
+  const tmp = `${configPath()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, configPath());
 }
 
 export const portFor = (app: App, cfg: GeckoConfig = readConfig()) => cfg[app]?.port ?? APPS[app].port;
