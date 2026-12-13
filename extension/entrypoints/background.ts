@@ -308,7 +308,15 @@ export default defineBackground(() => {
       port.disconnect();
     }
   });
-  const broadcast = (id: string, msg: unknown) => valuePorts.get(id)?.forEach((p) => p.postMessage(msg));
+  // A port that died before its onDisconnect ran throws here; the value is already saved, so just drop it.
+  const broadcast = (id: string, msg: unknown) =>
+    valuePorts.get(id)?.forEach((p) => {
+      try {
+        p.postMessage(msg);
+      } catch {
+        valuePorts.get(id)?.delete(p);
+      }
+    });
   const MAX_BODY = 16 * 1024 * 1024;
   const b64 = (u8: Uint8Array) => {
     let s = '';
