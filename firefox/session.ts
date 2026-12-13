@@ -1,0 +1,198 @@
+import type { LocateResult } from '../shared/protocol.ts';
+import { createBidiConsole } from './console.ts';
+import { createBidiNetLog } from './netlog.ts';
+import { APPS, type App } from './apps.ts';
+import { portFor } from './config.ts';
+import { openSession, type Bidi, type BidiEvent } from './bidi.ts';
+
+const ONE_SHOT_MS = 2 * 60_000;
+const WATCH_MS = 15 * 60_000;
+const COLLECTOR_BYTES = 20_000_000;
+const EVENTS = ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded'];
+export const LOCATE_EXPR = "globalThis[Symbol.for('doanything.locate')]";
+const CLEAR_EXPR = "delete globalThis[Symbol.for('doanything.locate')]";
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export type Located = LocateResult & { context: string };
+export type Tab = {
+  tabId: number;
+  context: string;
+  watching: boolean;
+  net: ReturnType<typeof createBidiNetLog>;
+  con: ReturnType<typeof createBidiConsole>;
+  timer?: ReturnType<typeof setTimeout>;
+  subscription?: string;
+  collector?: string;
+};
+type Opened = { bidi: Bidi; end(): Promise<void> };
+
+// shortcut: env override applies to every timer; test-only.
+const idleMs = (long: boolean) => {
+  const o = Number(process.env.DOANYTHING_BIDI_IDLE_MS);
+  return o > 0 ? o : long ? WATCH_MS : ONE_SHOT_MS;
+};
+
+export function createGecko(open: () => Promise<Opened>) {
+  let sess: Promise<Opened> | undefined;
+  const tabs = new Map<number, Tab>(); // bounded by open tabs; removed on every detach
+  const cache = new Map<number, string>(); // tabId -> context
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const reset = () => {
+    sess = undefined;
+    for (const s of tabs.values()) clearTimeout(s.timer);
+    tabs.clear();
+    cache.clear();
+  };
+  function scheduleEnd() {
+    clearTimeout(endTimer);
+    if (!sess || tabs.size) return;
+    endTimer = setTimeout(() => void end(), idleMs(true));
+    endTimer.unref?.();
+  }
+  async function end() {
+    clearTimeout(endTimer);
+    const p = sess;
+    reset();
+    if (p) await p.then((s) => s.end()).catch(() => {});
+  }
+
+  function dispatch(e: BidiEvent) {
+    const ctx = e.params?.context ?? e.params?.source?.context; // log.entryAdded carries it in source
+    if (e.method === 'browsingContext.contextDestroyed') {
+      for (const [id, c] of cache) if (c === ctx) cache.delete(id);
+      for (const s of [...tabs.values()]) if (s.context === ctx) void detach(s.tabId);
+      return;
+    }
+    for (const s of tabs.values()) {
+      if (!s.watching || s.context !== ctx) continue;
+      s.net.handle(e.method, e.params);
+      s.con.handle(e.method, e.params);
+    }
+  }
+
+  async function bidi(): Promise<Bidi> {
+    if (!sess) {
+      const p = open();
+      sess = p;
+      p.then((s) => s.bidi.on(dispatch), () => void (sess === p && (sess = undefined)));
+    }
+    return (await sess).bidi;
+  }
+  async function send<T = any>(method: string, params?: object): Promise<T> {
+    const b = await bidi();
+    try {
+      return await b.send(method, params);
+    } catch (e) {
+      if (/connection closed/i.test(errMsg(e))) reset();
+      throw e;
+    } finally {
+      scheduleEnd();
+    }
+  }
+
+  async function detach(tabId: number): Promise<void> {
+    const s = tabs.get(tabId);
+    if (!s) return;
+    tabs.delete(tabId);
+    clearTimeout(s.timer);
+    s.watching = false;
+    s.net.clear();
+    s.con.clear();
+    const { subscription, collector } = s;
+    s.subscription = s.collector = undefined;
+    if (sess) {
+      if (subscription) await send('session.unsubscribe', { subscriptions: [subscription] }).catch(() => {});
+      if (collector) await send('network.removeDataCollector', { collector }).catch(() => {});
+    }
+    scheduleEnd();
+  }
+
+  function touch(s: Tab) {
+    clearTimeout(s.timer);
+    if (tabs.get(s.tabId) !== s) return;
+    s.timer = setTimeout(() => void detach(s.tabId), idleMs(s.watching));
+    s.timer.unref?.();
+  }
+
+  // One tab's state; the context changes only when the tab was re-located.
+  function tab(l: Located): Tab {
+    let s = tabs.get(l.tabId);
+    if (s && s.context !== l.context) {
+      void detach(l.tabId);
+      s = undefined;
+    }
+    if (!s) {
+      s = { tabId: l.tabId, context: l.context, watching: false, net: createBidiNetLog(), con: createBidiConsole() };
+      tabs.set(l.tabId, s);
+      clearTimeout(endTimer);
+    }
+    touch(s);
+    return s;
+  }
+
+  // One-shot ops: state kept (idle timer restarts) after fn.
+  async function withTab<T>(l: Located, fn: (s: Tab) => Promise<T>): Promise<T> {
+    const s = tab(l);
+    try {
+      return await fn(s);
+    } finally {
+      if (tabs.get(s.tabId) === s) touch(s);
+    }
+  }
+
+  async function startWatch(s: Tab): Promise<void> {
+    if (s.watching) return;
+    s.watching = true; // before subscribing so early events are kept
+    try {
+      s.subscription = (await send('session.subscribe', { events: EVENTS, contexts: [s.context] })).subscription;
+      s.collector = (await send('network.addDataCollector', { dataTypes: ['response', 'request'], maxEncodedDataSize: COLLECTOR_BYTES, contexts: [s.context] })).collector;
+    } catch (e) {
+      await detach(s.tabId);
+      throw e;
+    }
+    touch(s);
+  }
+
+  async function scan(nonce: string): Promise<string> {
+    const { contexts } = await send('browsingContext.getTree', { maxDepth: 0 });
+    const hits = await Promise.all((Array.isArray(contexts) ? contexts : []).map(async (c: any) => {
+      try {
+        const r = await send('script.evaluate', { expression: LOCATE_EXPR, target: { context: c.context }, awaitPromise: false });
+        return r?.type === 'success' && r.result?.value === nonce ? String(c.context) : undefined;
+      } catch { return undefined; } // pages scripts cannot reach (about:, extension pages) never match
+    }));
+    const found = hits.filter((c): c is string => !!c);
+    if (found.length !== 1) throw new Error(`could not match tab to a browsing context; reload the tab and retry`);
+    return found[0]!;
+  }
+  const clearNonce = (context: string) => send('script.evaluate', { expression: CLEAR_EXPR, target: { context }, awaitPromise: false }).catch(() => {});
+
+  // Asks the extension (sets a nonce in the page), then finds the context holding it.
+  async function locate(tab: number | string, askExtension: (tab: number | string) => Promise<LocateResult>): Promise<Located> {
+    const r = await askExtension(tab);
+    const fail = () => new Error(`could not match tab ${r.tabId} to a browsing context; reload the tab and retry`);
+    let context: string | undefined;
+    const cached = cache.get(r.tabId);
+    if (cached) {
+      try {
+        const v = await send('script.evaluate', { expression: LOCATE_EXPR, target: { context: cached }, awaitPromise: false });
+        if (v?.type === 'success' && v.result?.value === r.nonce) context = cached;
+      } catch (e) {
+        if (!/no such frame/i.test(errMsg(e))) throw e;
+      }
+      if (!context) cache.delete(r.tabId);
+    }
+    if (!context) {
+      try { context = await scan(r.nonce); } catch { throw fail(); }
+      cache.set(r.tabId, context);
+    }
+    await clearNonce(context);
+    return { ...r, context };
+  }
+
+  return { locate, withTab, startWatch, detach, send, shutdown: end, tabs, cache };
+}
+export type Gecko = ReturnType<typeof createGecko>;
+
+export const geckoFor = (app: App): Gecko => createGecko(() => openSession(`ws://127.0.0.1:${portFor(app)}/session`, APPS[app].name));
