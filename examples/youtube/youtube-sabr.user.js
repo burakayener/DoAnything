@@ -522,7 +522,10 @@ window.fetch = hook;
 signal.addEventListener('abort', () => { if (window.fetch === hook) window.fetch = nativeFetch; });
 
 const ustOf = (pr) => b64u(pr.playerConfig.mediaCommonConfig.mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig);
-const capOf = (pr) => caps.get(key(ustOf(pr)));
+// A captured URL stops working at its `expire` (unix seconds); an old one is passed over, so ready() makes the player send a fresh one.
+const live = (c) => { const x = c && +new URL(c.url).searchParams.get('expire'); return c && (!x || x * 1000 > Date.now() + 60000) ? c : undefined; };
+console.assert(!live({ url: 'https://x/?expire=1' }) && live({ url: `https://x/?expire=${Date.now() / 1000 + 3600}` }) && live({ url: 'https://x/' }), 'youtube-sabr: live');
+const capOf = (pr) => live(caps.get(key(ustOf(pr))));
 
 // The page's player response of the video being watched (its formats carry no url).
 function player(short, id) {
@@ -586,35 +589,37 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
     if (!r.ok) throw new Error(r.status === 403 ? 'YouTube refused the request (403), reload the page and try again' : `YouTube answered HTTP ${r.status}`);
     const hd = new Map();
     let fresh = 0, backoff = 0, prot = 0, redirected = false, sought = false;
-    for await (const [t, p] of umpStream(r.body)) {
-      if (t === 20) { // MEDIA_HEADER; protobuf leaves out a header id of 0
-        const m = pb(p), fid = m[13] ? pb(m[13][0]) : {};
-        hd.set(m[1]?.[0] ?? 0, { itag: m[3]?.[0] ?? fid[1]?.[0], init: !!m[8]?.[0], n: m[9]?.[0] ?? 0, startMs: m[11]?.[0] ?? 0, durMs: m[12]?.[0] ?? 0, chunks: [] });
-      } else if (t === 21) { const [id, i] = uv(p, 0) || []; hd.get(id)?.chunks.push(p.subarray(i)); } // MEDIA: header id (UMP varint) + data
-      else if (t === 22) { // MEDIA_END
-        const h = hd.get(uv(p, 0)?.[0]), o = h && out.get(h.itag);
-        if (!o) continue;
-        const data = cat(...h.chunks);
-        bytes += data.length;
-        if (h.init) { if (!o.init) fresh++; o.init = data; } else if (!o.segs.some((s) => s.n === h.n)) { o.segs.push({ n: h.n, startMs: h.startMs, durMs: h.durMs, data }); o.segs.sort((a, b) => a.n - b.n); fresh++; }
-        if (fmts.every((f) => out.get(f.itag).init && end(f) >= toMs)) break; // the rest of the answer is not needed
-      } else if (t === 35) { const m = pb(p); if (m[7]) cookie = m[7][0]; backoff = m[4]?.[0] || 0; } // NEXT_REQUEST_POLICY
-      else if (t === 43) { const m = pb(p); if (m[1]) { url = new URL(new TextDecoder().decode(m[1][0])); ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k)); redirected = true; } } // SABR_REDIRECT
-      else if (t === 44) { const m = pb(p); throw new Error(`YouTube refused the download (${m[1] ? new TextDecoder().decode(m[1][0]) : 'error'} ${m[2]?.[0] ?? ''})`); }
-      else if (t === 46) throw new Error('YouTube asked for a fresh player response, reload the page and try again');
-      else if (t === 45) { const m = pb(p); if (m[3]?.[0] === 10) { seek = Math.floor(((m[1]?.[0] || 0) * 1000) / (m[2]?.[0] || 1000)); sought = true; } } // SABR_SEEK to head
-      else if (t === 57) { // SABR_CONTEXT_UPDATE: type, scope, value, send by default, write policy (2 = keep the existing one)
-        const m = pb(p), type = m[1]?.[0], value = m[3]?.[0];
-        if (type === undefined || !value?.length || (m[5]?.[0] === 2 && ctx.has(type))) continue;
-        ctx.set(type, { type, value });
-        if (m[4]?.[0]) active.add(type);
-      } else if (t === 59) { // SABR_CONTEXT_SENDING_POLICY: start, stop, discard
-        const m = pb(p);
-        ints(m[1]).forEach((x) => active.add(x));
-        ints(m[2]).forEach((x) => active.delete(x));
-        ints(m[3]).forEach((x) => ctx.delete(x));
-      } else if (t === 58) prot = pb(p)[1]?.[0] || 0; // STREAM_PROTECTION: 1 ok, 2 pending, 3 rejected
-    }
+    try {
+      for await (const [t, p] of umpStream(r.body)) {
+        if (t === 20) { // MEDIA_HEADER; protobuf leaves out a header id of 0
+          const m = pb(p), fid = m[13] ? pb(m[13][0]) : {};
+          hd.set(m[1]?.[0] ?? 0, { itag: m[3]?.[0] ?? fid[1]?.[0], init: !!m[8]?.[0], n: m[9]?.[0] ?? 0, startMs: m[11]?.[0] ?? 0, durMs: m[12]?.[0] ?? 0, chunks: [] });
+        } else if (t === 21) { const [id, i] = uv(p, 0) || []; hd.get(id)?.chunks.push(p.subarray(i)); } // MEDIA: header id (UMP varint) + data
+        else if (t === 22) { // MEDIA_END
+          const h = hd.get(uv(p, 0)?.[0]), o = h && out.get(h.itag);
+          if (!o) continue;
+          const data = cat(...h.chunks);
+          bytes += data.length;
+          if (h.init) { if (!o.init) fresh++; o.init = data; } else if (!o.segs.some((s) => s.n === h.n)) { o.segs.push({ n: h.n, startMs: h.startMs, durMs: h.durMs, data }); o.segs.sort((a, b) => a.n - b.n); fresh++; }
+          if (fmts.every((f) => out.get(f.itag).init && end(f) >= toMs)) break; // the rest of the answer is not needed
+        } else if (t === 35) { const m = pb(p); if (m[7]) cookie = m[7][0]; backoff = m[4]?.[0] || 0; } // NEXT_REQUEST_POLICY
+        else if (t === 43) { const m = pb(p); if (m[1]) { url = new URL(new TextDecoder().decode(m[1][0])); ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k)); redirected = true; } } // SABR_REDIRECT
+        else if (t === 44) { const m = pb(p); throw new Error(`YouTube refused the download (${m[1] ? new TextDecoder().decode(m[1][0]) : 'error'} ${m[2]?.[0] ?? ''})`); }
+        else if (t === 46) throw new Error('YouTube asked for a fresh player response, reload the page and try again');
+        else if (t === 45) { const m = pb(p); if (m[3]?.[0] === 10) { seek = Math.floor(((m[1]?.[0] || 0) * 1000) / (m[2]?.[0] || 1000)); sought = true; } } // SABR_SEEK to head
+        else if (t === 57) { // SABR_CONTEXT_UPDATE: type, scope, value, send by default, write policy (2 = keep the existing one)
+          const m = pb(p), type = m[1]?.[0], value = m[3]?.[0];
+          if (type === undefined || !value?.length || (m[5]?.[0] === 2 && ctx.has(type))) continue;
+          ctx.set(type, { type, value });
+          if (m[4]?.[0]) active.add(type);
+        } else if (t === 59) { // SABR_CONTEXT_SENDING_POLICY: start, stop, discard
+          const m = pb(p);
+          ints(m[1]).forEach((x) => active.add(x));
+          ints(m[2]).forEach((x) => active.delete(x));
+          ints(m[3]).forEach((x) => ctx.delete(x));
+        } else if (t === 58) prot = pb(p)[1]?.[0] || 0; // STREAM_PROTECTION: 1 ok, 2 pending, 3 rejected
+      }
+    } catch (e) { if (sig?.aborted || e.name !== 'TypeError' || ++fail > 2) throw e; } // the connection dropped mid-answer: what arrived is kept, the next request asks for the rest
     if (prot === 3) throw new Error(cap.po ? `${PROT}, and refused the page's own` : `${PROT}, which this page did not give`);
     head = sought ? seek : Math.max(fromMs, Math.min(...fmts.map(end)));
     const have = fmts.every((f) => out.get(f.itag).init);
