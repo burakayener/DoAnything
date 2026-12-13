@@ -315,7 +315,7 @@ export default defineBackground(() => {
   // Open value ports per script id; a port is stored only after the same id+token check as a GM call.
   const valuePorts = new Map<string, Set<chrome.runtime.Port>>();
   const VALUE_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener'];
-  chrome.runtime.onUserScriptConnect.addListener(async (port) => {
+  const onUserScriptConnect = async (port: chrome.runtime.Port) => {
     let gone = false;
     let id = '';
     port.onDisconnect.addListener(() => ((gone = true), valuePorts.get(id)?.delete(port)));
@@ -328,7 +328,7 @@ export default defineBackground(() => {
     } catch {
       port.disconnect();
     }
-  });
+  };
   // A port that died before its onDisconnect ran throws here; the value is already saved, so just drop it.
   const broadcast = (id: string, msg: unknown) =>
     valuePorts.get(id)?.forEach((p) => {
@@ -450,13 +450,24 @@ export default defineBackground(() => {
     }
     throw new Error(`unknown GM call: ${m.op}`);
   }
-  chrome.runtime.onUserScriptMessage.addListener((m, sender, reply) => {
+  const onUserScriptMessage = (m: any, sender: chrome.runtime.MessageSender, reply: (r: unknown) => void) => {
     gm(m, sender).then(
       (result) => reply({ result }),
       (e) => reply({ error: errMsg(e) }),
     );
     return true;
-  });
+  };
+  // Gecko has no onUserScript* events until the optional userScripts permission is granted.
+  let listening = false;
+  function listenUserScripts(): boolean {
+    if (!listening && chrome.runtime.onUserScriptMessage) {
+      chrome.runtime.onUserScriptConnect.addListener(onUserScriptConnect);
+      chrome.runtime.onUserScriptMessage.addListener(onUserScriptMessage);
+      listening = true;
+    }
+    return listening;
+  }
+  listenUserScripts();
 
   // Menu commands live in the script's own world; the popup reads and runs them there.
   async function inWorld(tabId: number, scriptId: string, code: string): Promise<unknown> {
@@ -476,7 +487,11 @@ export default defineBackground(() => {
     connect();
     return Promise.resolve(null);
   }
-  chrome.permissions.onAdded.addListener(() => void reconnect().catch((e) => log('reconnect', e)));
+  chrome.permissions.onAdded.addListener(() => {
+    // shortcut: if the API only shows up after a restart, reload once; unverified, a grant needs the browser's prompt.
+    if (!listenUserScripts() && import.meta.env.FIREFOX) return chrome.runtime.reload();
+    void reconnect().catch((e) => log('reconnect', e));
+  });
 
   // ---- UI bridge (own extension pages only) ----
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
