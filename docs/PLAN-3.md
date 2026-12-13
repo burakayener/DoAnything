@@ -36,9 +36,11 @@ Zen (or Firefox) user, from the repo:
 
 1. install.sh builds, registers the host for every detected browser, writes the profile prefs (Zen: asks
    "Allow unsigned add-ons in Zen? DoAnything is not signed by Mozilla [Y/n]").
-2. If Zen is running it asks "Restart Zen now? Your tabs come back [Y/n]" and restarts it with remote control on
-   (`da start --restart`), then opens the XPI in Zen → **click "Add"** (click 1).
-3. The extension opens its setup page on install → **click "Grant permissions"** (click 2).
+2. If Zen is running it asks the user to quit it (Cmd+Q; Zen's own session restore brings the tabs back) and waits;
+   then starts Zen with remote control on (`da start`) and installs the extension **permanently over BiDi**
+   (`webExtension.install`, `moz:permanent: true`; spike 0.8) — no click. Fallback when BiDi install fails:
+   `open -a Zen <xpi>` → **click "Add"**.
+3. The extension opens its setup page on install → **click "Grant permissions"** (the only click).
 4. Done. `da doctor` prints `all good`. Daily: open Zen from "Zen (DoAnything)" in Applications/Dock (or `da start`).
 
 Chrome stays: Load unpacked + "Allow User Scripts" toggle, but install now opens the extension's setup page,
@@ -247,8 +249,8 @@ AMO signing (Firefox release only) is not spiked: it needs the maintainer's AMO 
 - `profile.ts`: `defaultProfile(root)` from `profiles.ini` (`[Install*] Default=` first, else `[Profile*] Default=1`,
   relative/absolute paths); `writeUserJs(profile, prefs)` / `removeUserJs(profile)` between `// doanything:start` and
   `// doanything:end`, idempotent, keeps the rest of the file byte for byte.
-  Prefs: `remote.prefs.recommended=false`, `dom.webdriver.enabled=false`, Zen + consent: `xpinstall.signatures.required=false`,
-  per 0.9 `extensions.userScripts.mv3.enabled=true`.
+  Prefs: `remote.prefs.recommended=false`; Zen + consent: `xpinstall.signatures.required=false`.
+  (Spike: `dom.webdriver.enabled=false` has no effect, so it is not written; `extensions.userScripts.mv3.enabled` not needed.)
 - `config.ts`: `~/.doanything/gecko.json` read/write (mode 0600), default port 9333 (zen) / 9334 (firefox).
 - Tests: profiles.ini fixtures, user.js round trips, config defaults.
 
@@ -264,8 +266,9 @@ AMO signing (Firefox release only) is not spiked: it needs the maintainer's AMO 
   - Tests in `host/install.test.ts` (fake HOME with fake app dirs).
 - `install.sh`: builds both; zips Gecko to `firefox/dist/doanything-<version>-unsigned.xpi`; detects browsers and
   prints/does only the steps for those found:
-  - Zen (TTY): asks the unsigned question → `--allow-unsigned`; then the restart question → `da start --app zen --restart`;
-    then `open -a Zen <xpi>` (Linux `zen <xpi>`). Non-TTY: flags `--allow-unsigned`, `--restart`, else prints the commands.
+  - Zen (TTY): asks the unsigned question → `--allow-unsigned`; then `da start zen --restart --install <xpi>`
+    (asks to quit Zen if it runs, starts it with remote control, `webExtension.install` permanent; on failure
+    `open -a Zen <xpi>` / Linux `zen <xpi>`). Non-TTY: flags `--allow-unsigned`, `--restart`, else prints the commands.
   - Firefox release: downloads `https://github.com/kemalilketuna/DoAnything/releases/download/v<version>/doanything-<version>.xpi`
     (owner/repo from `git remote get-url origin`); missing → prints "no signed build for <version>; maintainers: pnpm firefox:sign".
   - Chrome: as today, plus the setup page opens itself after Load unpacked.
@@ -273,17 +276,20 @@ AMO signing (Firefox release only) is not spiked: it needs the maintainer's AMO 
 
 ### 6. `da start`
 
-- `da start [zen|firefox] [--restart] [--port n] [--bin path]` → `firefox/launch.ts`.
+- `da start [zen|firefox] [--restart] [--install <xpi>] [--port n] [--bin path]` → `firefox/launch.ts`.
   App: argument, else saved, else the only installed one; several and none saved → error listing them.
 - Port: saved, else default; busy → next free up to +10 (the browser quits on a busy port); saved after a successful start.
 - Not running → spawn detached `<bin> --remote-debugging-port <port>`; wait ≤ 10 s for `ws://127.0.0.1:<port>/session`.
 - Running without remote control: without `--restart` → error `Zen is running without remote control: run "da start --restart" (tabs come back)`.
-  With `--restart` (per 0.11): add `resume_session_once` to the user.js block, quit gracefully (macOS `osascript -e 'quit app "Zen"'`,
-  Linux SIGTERM to the app's main pid), wait ≤ 30 s for exit, start, then drop the line again.
+  With `--restart` (spike 0.11 "no"): prints `Quit Zen (Cmd+Q); your tabs come back through Zen's session restore.
+  Waiting…` and waits (no timeout while a TTY; 2 min otherwise) for the process to exit, then starts it.
+  Never quits the browser itself (BiDi `browser.close` does not quit Zen either, per spike).
 - Running with remote control already → print `already running with remote control on port N`.
 - Launcher app: macOS `~/Applications/Zen (DoAnything).app` via `osacompile` (runs `da start zen`, so it works whether Zen
   is open or not); Linux `~/.local/share/applications/doanything-zen.desktop`. Made by install, removed by uninstall.
-- Per 0.8 "no": after start, `webExtension.install({ extensionData: { type: 'path', path: <repo>/extension/.output/firefox-mv3 } })`.
+- `--install <xpi>`: after start, `webExtension.install({ extensionData: { type: 'archivePath', path }, 'moz:permanent': true })`
+  in a short BiDi session (`session.end` after). Requires `xpinstall.signatures.required=false` for an unsigned XPI.
+- Tests stop browsers they start with SIGTERM by pid (spike: `browser.close` leaves Zen running).
 - Tests: port selection with an occupied port, app choice, osascript/command lines built (spawn injected).
 
 ### 7. `firefox/bidi.ts`
@@ -388,6 +394,9 @@ per version, second port, connection prompt. Decide after this phase, with a 1-d
   (websites cannot: loopback + Origin check). Chrome's path has no such port.
 - `--allow-unsigned` lets Zen install any unsigned add-on, not only DoAnything.
 - The robot icon shows in the URL bar while remote control is on.
+- **Sites can see automation**: `navigator.webdriver` is `true` while remote control is on (spike 0.2; the pref
+  does not change it). Some sites (logins, bot checks) may challenge more. Userscripts are unaffected: start Zen
+  normally when remote control is not needed.
 - One automation client at a time: Playwright/Selenium against the same browser conflict with `da`.
 - Firefox release depends on the maintainer's AMO-signed XPI per version.
 
