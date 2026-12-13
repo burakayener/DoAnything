@@ -237,3 +237,19 @@ test('da file ops work without a host', async () => {
     fs.rmSync(process.env.DOANYTHING_HOME, { recursive: true, force: true });
   }
 });
+
+test('da net-diff compares two captures without a host', async () => {
+  const d = fs.mkdtempSync('/tmp/da-');
+  try {
+    const e = (url: string, status: number) => ({ method: 'GET', url, status, type: 'Fetch' });
+    fs.writeFileSync(path.join(d, 'a.json'), JSON.stringify([e('https://a.com/x?t=1', 200), e('https://a.com/gone', 200)]));
+    fs.writeFileSync(path.join(d, 'b.json'), JSON.stringify([e('https://a.com/x?t=2', 500), e('https://a.com/new', 200)]));
+    const r = await da('net-diff', path.join(d, 'a.json'), path.join(d, 'b.json'));
+    assert.equal(r.code, 0);
+    assert.match(r.out, /\+ GET https:\/\/a.com\/new/);
+    assert.match(r.out, /- GET https:\/\/a.com\/gone/);
+    assert.match(r.out, /~ GET https:\/\/a.com\/x\?t {2}200 Fetch -> 500 Fetch/);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});

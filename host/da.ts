@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import net from 'node:net';
+import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
 
@@ -16,6 +17,7 @@ const HELP = `da - DoAnything CLI
                                requests: n METHOD status type ms size url <- initiator (API traffic unless --all)
   da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (secrets redacted)
   da har <tab> <out.har> [--raw]  export the log as HAR 1.2
+  da net-diff <a.json> <b.json>  compare two `da net --json` captures: + added, - removed, ~ changed (no host needed)
   da console <tab> [--clear]   console output and uncaught errors since watch
   da inspect <tab>             page summary: frames, scripts, storage keys, cookie names, service workers, resources
   da listeners <tab> <selector> [--ancestors]  event listeners of an element (and ancestors, window)
@@ -194,6 +196,14 @@ async function main(a: string[]): Promise<void> {
       if (cmd === 'nav') console.log(`${r.url}\t${r.title}`);
       else if (cmd === 'wait') console.log(r.found ? `found ${r.ms} ms` : `timeout ${r.ms} ms`);
       else if (r != null) console.log(r);
+      return;
+    }
+    case 'net-diff': {
+      const load = (f: string): any[] => {
+        const v = JSON.parse(fs.readFileSync(f, 'utf8'));
+        return Array.isArray(v) ? v : fail(`${f}: not a \`da net --json\` array`);
+      };
+      console.log(formatDiff(diffCaptures(load(arg(a, 1, 'net-diff <a.json> <b.json>')), load(arg(a, 2, 'net-diff <a.json> <b.json>')))));
       return;
     }
     case 'ls':
