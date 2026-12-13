@@ -54,6 +54,28 @@ test('a wrong sha256 or a missing file becomes the script error', async () => {
   assert.match(withAssets(gone, () => {}, f, pub).error!, /HTTP 404/);
 });
 
+test('lib/ requires are read fresh from ~/.doanything/lib, never from outside it', () => {
+  const lib = path.join(process.env.DOANYTHING_HOME!, 'lib');
+  fs.mkdirSync(path.join(lib, 'ui'), { recursive: true });
+  fs.writeFileSync(path.join(lib, 'a.js'), 'A1');
+  fs.writeFileSync(path.join(lib, 'ui', 'b.js'), 'B');
+  const s = script('// @require lib/a.js', '// @require https://x/r.js', '// @require lib/ui/b.js');
+  const { f } = served({ 'https://x/r.js': 'R' });
+  const none = (() => assert.fail('no fetch for lib files')) as never;
+  return (async () => {
+    withAssets(s, () => {}, f, pub);
+    await settle();
+    assert.deepEqual(withAssets(s, () => {}, none, pub).requires, ['A1', 'R', 'B']);
+    fs.writeFileSync(path.join(lib, 'a.js'), 'A2');
+    assert.deepEqual(withAssets(s, () => {}, none, pub).requires, ['A2', 'R', 'B']); // not pinned
+    assert.match(withAssets(script('// @require lib/gone.js'), () => {}, none, pub).error!, /could not read lib\/gone.js/);
+    assert.match(withAssets(script('// @downloadURL https://x/s.user.js', '// @require lib/a.js'), () => {}, none, pub).error!, /only scripts without @downloadURL/);
+    fs.writeFileSync(path.join(home, 'secret'), 'S');
+    fs.symlinkSync(path.join(home, 'secret'), path.join(lib, 'link.js'));
+    assert.match(withAssets(script('// @require lib/link.js'), () => {}, none, pub).error!, /outside the lib folder/);
+  })();
+});
+
 test('scripts without files pass through untouched', () => {
   const s = script('// @name plain');
   assert.equal(withAssets(s, () => assert.fail(), (() => assert.fail()) as never, pub), s);

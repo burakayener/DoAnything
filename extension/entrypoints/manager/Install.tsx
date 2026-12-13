@@ -3,7 +3,7 @@ import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, Sites } from '~/components/ui';
 import { shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
-import { EXT_GRANTS, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
+import { EXT_GRANTS, isLocalRequire, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import type { Meta } from '../../../shared/userscript.ts';
 import { readUpdates, writeUpdates } from '../../lib/status.ts';
 import { errMsg } from '../../../shared/error.ts';
@@ -49,6 +49,8 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
       if (code.length > MAX) throw new Error('The file is over 2 MB.');
       const p = parseHeader(code);
       if (!p.ok) throw new Error(`This is not a userscript DoAnything can run: ${p.error}.`);
+      // Files in ~/.doanything/lib are for scripts the user writes; one from a link must not read them.
+      if (p.meta.requires.some(isLocalRequire)) throw new Error('This script loads files from your lib folder (@require lib/...). Only scripts you write yourself can do that.');
       setGot({ code, meta: p.meta });
     })().catch((e) => setGot({ error: errMsg(e) }));
   }, [url]);

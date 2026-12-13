@@ -150,6 +150,10 @@ test('unsafe or unsupported headers are refused', () => {
   assert.match(bad('// @world main', '// @grant GM_xmlhttpRequest'), /needs the user world/);
   assert.match(bad('// @require http://cdn.x/lib.js'), /https/);
   assert.match(bad('// @resource onlyname'), /name and a URL/);
+  for (const u of ['lib/../x.js', 'lib/a/../../x.js', 'lib/./x.js', '/etc/passwd', 'file:///x.js', 'lib/', 'libx/a.js', 'lib/a b.js'])
+    assert.match(bad(`// @require ${u}`), /https URL or a lib\/ path/, u);
+  assert.match(bad('// @resource css lib/a.css'), /https/);
+  assert.ok(parseHeader(hdr('// @match https://a.com/*', '// @require lib/util.js', '// @require lib/ui/panel.v2.js')).ok);
 });
 
 test('isNewer, headerVersion, writeHeader downloadURL', async () => {

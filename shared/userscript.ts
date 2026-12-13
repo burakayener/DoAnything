@@ -42,6 +42,9 @@ export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 
 export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
 const grantName = (g: string) => g.replace(/^GM[._]/, '');
 
+// `@require lib/<path>`: a file of the user's own in ~/.doanything/lib, read fresh on every change (host/assets.ts).
+export const isLocalRequire = (u: string) => /^lib(\/[\w.-]+)+$/.test(u) && !u.split('/').some((p) => p === '.' || p === '..');
+
 export function parseHeader(code: string): ParseResult {
   const m = /^\s*\/\/ ==UserScript==[ \t]*\r?\n([\s\S]*?)^[ \t]*\/\/ ==\/UserScript==/m.exec(code);
   if (!m) return { ok: false, error: 'missing // ==UserScript== header' };
@@ -109,8 +112,11 @@ export function parseHeader(code: string): ParseResult {
     const g = meta.grants.find((x) => EXT_GRANTS.includes(x));
     return { ok: false, error: `GM_${g} needs the user world: a script in the page cannot reach the extension safely (remove @world main)` };
   }
-  for (const u of [...meta.requires, ...meta.resources.map((r) => r.url)]) {
-    if (!/^https:\/\//.test(u)) return { ok: false, error: `@require and @resource need an https URL: ${u}` };
+  for (const u of meta.requires) {
+    if (!/^https:\/\//.test(u) && !isLocalRequire(u)) return { ok: false, error: `@require needs an https URL or a lib/ path: ${u}` };
+  }
+  for (const r of meta.resources) {
+    if (!/^https:\/\//.test(r.url)) return { ok: false, error: `@resource needs an https URL: ${r.url}` };
   }
   return { ok: true, meta };
 }

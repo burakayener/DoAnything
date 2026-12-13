@@ -91,6 +91,13 @@ const watcher = fs.watch(store.scriptsDir(), () => {
   }, 100);
 });
 watcher.on('error', (e) => log('watch error', e));
+// `@require lib/...` files: an edit there pushes again, which rereads them.
+let libDebounce: NodeJS.Timeout | undefined;
+const libWatcher = fs.watch(store.libDir(), { recursive: true }, () => {
+  clearTimeout(libDebounce);
+  libDebounce = setTimeout(safePush, 100);
+});
+libWatcher.on('error', (e) => log('lib watch error', e));
 
 // ---- requests from the extension ----
 function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number }): void {
@@ -214,6 +221,8 @@ function shutdown(): void {
   clearTimeout(debounce);
   clearInterval(syncTimer);
   watcher.close();
+  clearTimeout(libDebounce);
+  libWatcher.close();
   for (const p of pending.values()) clearTimeout(p.timer);
   pending.clear();
   for (const s of sockets) s.destroy();

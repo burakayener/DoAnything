@@ -1,5 +1,6 @@
 // @require and @resource files: downloaded once over https into ~/.doanything/cache and pinned there by URL,
 // so a page load never fetches code. A `#sha256=<hex|base64>` suffix on the URL is checked, as in Tampermonkey.
+// `@require lib/<path>` is read from ~/.doanything/lib on every push instead, so splitting a script into files stays live.
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -8,7 +9,8 @@ import type { LookupFunction } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { isLocalHost } from '../shared/gm.ts';
-import { parseHeader } from '../shared/userscript.ts';
+import { isLocalRequire, parseHeader } from '../shared/userscript.ts';
+import { libDir } from './store.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
 import { homeDir } from '../shared/home.ts';
 import { errMsg } from '../shared/error.ts';
@@ -102,6 +104,19 @@ export async function download(url: string, fetchImpl: typeof fetch = pinnedFetc
   fs.renameSync(tmp, file);
 }
 
+// Only from inside the lib folder: symlinks are resolved first, so one pointing elsewhere is refused.
+function readLocal(name: string): Buffer {
+  try {
+    const dir = fs.realpathSync(libDir());
+    const f = fs.realpathSync(path.join(libDir(), name.slice('lib/'.length)));
+    if (!f.startsWith(dir + path.sep)) throw new Error('it is outside the lib folder');
+    if (fs.statSync(f).size > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
+    return fs.readFileSync(f);
+  } catch (e) {
+    throw new Error(`could not read ${name}: ${errMsg(e)}`);
+  }
+}
+
 // Adds a script's files from the cache. Missing ones start downloading and `onReady` fires when each settles;
 // until then the script carries an error and is not registered.
 export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof fetch = pinnedFetch, lookup = resolveAll): ScriptFile {
@@ -126,7 +141,9 @@ export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof
     const resources: NonNullable<ScriptFile['resources']> = {};
     let waiting = false;
     for (const url of p.meta.requires) {
-      const b = read(url);
+      // The install page stamps @downloadURL on every script from a link: such a script never reads lib/.
+      if (isLocalRequire(url) && (p.meta.downloadURL || p.meta.updateURL)) throw new Error(`${url}: only scripts without @downloadURL/@updateURL can load lib/ files`);
+      const b = isLocalRequire(url) ? readLocal(url) : read(url);
       b ? requires.push(b.toString('utf8')) : (waiting = true);
     }
     for (const r of p.meta.resources) {

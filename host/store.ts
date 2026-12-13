@@ -11,6 +11,7 @@ const EXT = '.user.js';
 const OFF = '.disabled';
 
 export const scriptsDir = () => path.join(homeDir(), 'scripts');
+export const libDir = () => path.join(homeDir(), 'lib');
 export const BROWSERS = ['chrome', 'zen', 'firefox'] as const;
 export type Browser = (typeof BROWSERS)[number];
 // What `./install.sh` writes and `da doctor` checks: the native host launchers and Firefox's manifest folder.
@@ -45,6 +46,7 @@ export function hostBrowser(env = process.env, comm: () => string = parentComm):
 
 export function ensureDirs(): void {
   fs.mkdirSync(scriptsDir(), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(libDir(), { recursive: true, mode: 0o700 });
   fs.chmodSync(homeDir(), 0o700);
   fs.chmodSync(scriptsDir(), 0o700);
 }
