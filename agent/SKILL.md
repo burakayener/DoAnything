@@ -1,6 +1,6 @@
 ---
 name: doanything
-description: Change how a website looks or behaves in the user's own Chrome by writing a persistent userscript. Use when the user wants to hide or close a popup/modal/banner, change a font or style, auto-click something, remove elements, or tweak any page on a specific site ("on site X I want Y", "bu sayfada", "şu sitede", "popup çıkmasın", "fontu değiştir", "şu reklamı kaldır", "otomatik tıkla").
+description: Change how a website looks or behaves in the user's own Chrome by writing a persistent userscript, and understand what a site does (network requests, API calls, event listeners, page code). Use when the user wants to hide or close a popup/modal/banner, change a font or style, auto-click something, remove elements, or tweak any page on a specific site ("on site X I want Y", "bu sayfada", "şu sitede", "popup çıkmasın", "fontu değiştir", "şu reklamı kaldır", "otomatik tıkla"); or to observe a site ("hangi istek gidiyor", "network'e bak", "HAR", "bu buton ne yapıyor", "event listener", "which API does this call").
 ---
 
 # DoAnything
@@ -15,6 +15,61 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 4. Verify with `da eval`: element gone / style applied, and `da eval <tab> 'globalThis.__da?.errors'` is empty.
 5. For `@run-at document-start` behavior, verify after `da eval <tab> 'location.reload()'` (wait a moment, then probe again).
 6. Report briefly: what changed and the script id (`da disable|rm <id>` undoes it).
+
+## Commands
+
+- page: `da tabs | open <url> | close <tab> | eval <tab> <js> | shot <tab> <out.png> | inspect <tab> | ax <tab> [selector]`
+- network: `da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] | req <tab> <n> [--raw] | har <tab> <out.har> | console <tab> [--clear] | net-diff <a.json> <b.json>`
+- code: `da listeners <tab> <selector> [--ancestors] | sources <tab> | source <tab> <id|url> [--grep re] [--lines a:b] | coverage start|stop <tab>`
+- actions (trusted input): `da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]`
+- scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>`
+
+## Investigate loop
+
+1. `da watch <tab> --reload` (or without `--reload` to capture only what follows).
+2. Perform the action yourself with `da click` / `type` / `key`. Ask the user only when it truly needs them (login, captcha, payment).
+3. `da net <tab> --grep <re>` then `da req <tab> <n>` for the interesting call.
+4. Find the code: `da listeners`, `da coverage start|stop`, `da source <tab> <id> --grep <re>`.
+5. Write the script, verify it.
+6. ALWAYS `da unwatch <tab>` when done: while attached the user sees a yellow "debugging" infobar.
+
+## Recipe: patch an API response (`@world main`)
+
+Wrap `window.fetch` and `XMLHttpRequest` at `@run-at document-start`, change only the matching URL's JSON, restore the originals on `signal` abort. Page code may capture `fetch` before us, so document-start is required.
+
+```js
+// ==UserScript==
+// @name        Patch /api/items
+// @match       https://example.com/*
+// @run-at      document-start
+// @world       main
+// ==/UserScript==
+const hit = (u) => /\/api\/items/.test(String(u));
+const patch = (j) => { j.items = j.items.filter((i) => !i.promoted); return j; };
+const of = window.fetch;
+window.fetch = async function (...a) {
+  const r = await of.apply(this, a);
+  const u = a[0] instanceof Request ? a[0].url : a[0];
+  if (!hit(u)) return r;
+  return new Response(JSON.stringify(patch(await r.clone().json())), { status: r.status, statusText: r.statusText, headers: r.headers });
+};
+const ox = XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open = function (m, u, ...r) {
+  if (hit(u)) this.addEventListener('readystatechange', () => {
+    if (this.readyState !== 4) return;
+    const t = JSON.stringify(patch(JSON.parse(this.responseText)));
+    Object.defineProperty(this, 'responseText', { value: t });
+    Object.defineProperty(this, 'response', { value: t });
+  });
+  return ox.call(this, m, u, ...r);
+};
+signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.prototype.open = ox; });
+```
+
+## Privacy and output
+
+- Credential headers are redacted by default. Use `--raw` only when the value itself is needed; never paste tokens or cookies into scripts or chat.
+- Prefer `da net --grep` and `da source --grep` over dumping whole bodies or bundles.
 
 ## Script format
 

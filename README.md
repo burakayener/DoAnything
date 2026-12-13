@@ -19,10 +19,17 @@ Just ask your agent, e.g. "on youtube.com make titles use a serif font". The ins
 ## `da` commands
 
 ```
-da tabs | open <url> | close <tab>
-da eval <tab> <code|-> | shot <tab> <out.png>
-da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
+page:     da tabs | open <url> | close <tab> | eval <tab> <code|-> | shot <tab> <out.png> | inspect <tab> | ax <tab> [selector]
+network:  da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] | req <tab> <n> [--raw]
+          da har <tab> <out.har> | console <tab> | net-diff <a.json> <b.json>
+code:     da listeners <tab> <selector> | sources <tab> | source <tab> <id|url> [--grep re] | coverage start|stop <tab>
+actions:  da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]
+scripts:  da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
 ```
+
+### Debugging infobar
+
+`watch`, `inspect`, `listeners`, `coverage` and the actions use the Chrome debugger API, so Chrome shows a yellow "DoAnything started debugging this browser" bar while attached. Run `da unwatch <tab>` when done; sessions also detach automatically after idle. If you launch Chrome with `--silent-debugger-extension-api`, the bar is hidden.
 
 ## Security
 
