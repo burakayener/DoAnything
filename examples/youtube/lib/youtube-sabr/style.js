@@ -1,0 +1,107 @@
+const NS = 'http://www.w3.org/2000/svg';
+const ICON = 'M12 2a1 1 0 00-1 1v11.586l-4.293-4.293a1 1 0 10-1.414 1.414L12 18.414l6.707-6.707a1 1 0 10-1.414-1.414L13 14.586V3a1 1 0 00-1-1Zm7 18H5a1 1 0 000 2h14a1 1 0 000-2Z';
+const CLOSE = 'm12.71 12 8.15 8.15-.71.71L12 12.71l-8.15 8.15-.71-.71L11.29 12 3.15 3.85l.71-.71L12 11.29l8.15-8.15.71.71L12.71 12z';
+
+const css = document.createElement('style');
+css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (locked: the host page's tokens, light and dark) · states: 8 · contrast: pass · v2.0.0 */
+/* waive 48 on .da-ring: the ring is kept as the owner asked, untouched */
+/* waive 7b on .shot span: YouTube's own time badge is pure white on a dark scrim */
+/* critique: one idea, the part picker drawn like YouTube's clip selection; everything else stays quiet YouTube chrome */
+.da-dl { position: relative; margin-left: 8px; display: block; }
+.da-dl .da-ring { position: absolute; inset: -2px; width: 44px; height: 44px; pointer-events: none; transform: rotate(-90deg); display: none; }
+.da-dl.busy .da-ring { display: block; }
+.da-dl.short { margin: 0; }
+.da-dl.short .da-ring { inset: -2px auto auto calc(50% - 26px); width: 52px; height: 52px; } /* Shorts buttons are 48px */
+.da-ring circle { fill: none; stroke: var(--yt-spec-call-to-action, #3ea6ff); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray .3s; }
+/* YouTube defines --yt-sys-color-baseline-* on html and swaps them with html[dark]; the fallbacks are its dark values */
+:root {
+  --da-bg: var(--yt-sys-color-baseline--raised-background, #212121);
+  --da-fg: var(--yt-sys-color-baseline--text-primary, #f1f1f1);
+  --da-fg2: var(--yt-sys-color-baseline--text-secondary, #aaa);
+  --da-inv-bg: var(--yt-sys-color-baseline--inverted-background, #f1f1f1);
+  --da-inv-fg: var(--yt-sys-color-baseline--text-primary-inverse, #0f0f0f);
+  --da-cta: var(--yt-sys-color-baseline--call-to-action, #3ea6ff);
+  --da-cta-hover: var(--yt-sys-color-baseline--call-to-action-hover, #65b8ff);
+  --da-chip: var(--yt-sys-color-baseline--additive-background, rgba(255,255,255,.1));
+  --da-hover: var(--yt-sys-color-baseline--button-chip-background-hover, rgba(255,255,255,.2));
+  --da-line: var(--yt-sys-color-baseline--outline, rgba(255,255,255,.2));
+  --da-tint: color-mix(in srgb, var(--da-cta) 16%, transparent);
+  --da-menu: var(--yt-sys-color-baseline--menu-background, #282828);
+  --da-scrim: rgba(0,0,0,.5);
+  --da-dim: rgba(0,0,0,.6);
+  --da-on-dim: #fff;
+  --da-shadow: rgba(0,0,0,.3);
+  --da-font: Roboto, Arial, sans-serif;
+}
+.da-dlg { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 24px 24px; border: 0; border-radius: 12px;
+  background: var(--da-bg); color: var(--da-fg); font: 400 14px/20px var(--da-font); box-shadow: 0 4px 32px var(--da-shadow); }
+.da-dlg::backdrop { background: var(--da-scrim); }
+.da-dlg .head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
+.da-dlg h2 { flex: 1; margin: 0; font: 500 20px/28px var(--da-font); text-wrap: balance; }
+.da-dlg .sub { color: var(--da-fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.da-dlg .lbl { margin: 24px 0 12px; font-size: 16px; line-height: 22px; font-weight: 500; }
+.da-dlg .quality { display: flex; flex-wrap: wrap; gap: 8px; }
+.da-dlg .pick, .da-dlg .pick::picker(select) { appearance: base-select; }
+.da-dlg .pick { box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 32px; min-width: 112px; padding: 0 8px 0 12px; border: 0; border-radius: 8px;
+  background: var(--da-inv-bg); color: var(--da-inv-fg); font: 500 14px/20px var(--da-font); cursor: pointer; transition: background-color .1s; }
+.da-dlg .quality[data-audio] .pick { background: var(--da-chip); color: var(--da-fg); }
+.da-dlg .quality[data-audio] .pick:hover { background: var(--da-hover); }
+.da-dlg .pick::picker-icon { content: ''; margin-left: auto; width: 20px; height: 20px; background: currentColor; transition: transform .1s;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18.707 8.793a1 1 0 00-1.414 0L12 14.086 6.707 8.793a1 1 0 10-1.414 1.414L12 16.914l6.707-6.707a1 1 0 000-1.414Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.da-dlg .pick:open::picker-icon { transform: rotate(180deg); }
+.da-dlg .pick:focus-visible { outline: 2px solid var(--da-cta); outline-offset: 2px; }
+.da-dlg .pick::picker(select) { margin-top: 4px; padding: 8px 0; border: 0; border-radius: 12px; min-width: 160px;
+  background: var(--da-menu); color: var(--da-fg); box-shadow: 0 4px 32px var(--da-shadow); }
+.da-dlg .pick option { display: flex; align-items: center; gap: 16px; min-height: 36px; padding: 0 16px; font: 400 14px/20px var(--da-font); cursor: pointer; }
+.da-dlg .pick option:hover, .da-dlg .pick option:focus-visible { background: var(--da-chip); outline: 0; }
+.da-dlg .pick option:checked { font-weight: 500; }
+.da-dlg .pick option::checkmark { order: 1; margin-left: auto; }
+.da-dlg .chip { all: unset; box-sizing: border-box; cursor: pointer; height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 500; line-height: 32px;
+  background: var(--da-chip); transition: background-color .1s; }
+.da-dlg .chip:hover { background: var(--da-hover); }
+.da-dlg .chip[aria-pressed=true] { background: var(--da-inv-bg); color: var(--da-inv-fg); }
+.da-dlg .pill { all: unset; box-sizing: border-box; cursor: pointer; height: 36px; padding: 0 16px; border-radius: 18px; font-weight: 500; line-height: 36px; white-space: nowrap; transition: background-color .1s; }
+.da-dlg .pill.ghost { height: 32px; padding: 0 12px; line-height: 30px; border: 1px solid var(--da-line); }
+.da-dlg .pill.ghost:hover, .da-dlg .icon:hover { background: var(--da-chip); }
+.da-dlg .pill.main { background: var(--da-cta); color: var(--da-inv-fg); }
+.da-dlg .pill.main:hover { background: var(--da-cta-hover); }
+.da-dlg .icon { all: unset; cursor: pointer; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; transition: background-color .1s; }
+.da-dlg .chip:active, .da-dlg .pill:active, .da-dlg .icon:active { background: var(--da-hover); }
+.da-dlg .pill.main:active { background: var(--da-cta); opacity: .8; }
+.da-dlg .chip:focus-visible, .da-dlg .pill:focus-visible, .da-dlg .icon:focus-visible { outline: 2px solid var(--da-cta); outline-offset: 2px; }
+.da-dlg .range { position: relative; height: 40px; }
+.da-dlg .range .track { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--da-chip); }
+.da-dlg .shot { position: relative; margin: 0 auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
+.da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s; }
+.da-dlg .shot video.on { opacity: 1; }
+.da-dlg .shot span { position: absolute; right: 8px; bottom: 8px; padding: 1px 4px; border-radius: 4px; background: var(--da-dim); color: var(--da-on-dim);
+  font-size: 12px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.da-dlg .film { display: flex; height: 100%; }
+.da-dlg .film i { flex: none; height: 100%; background-repeat: no-repeat; }
+.da-dlg .film + .sel { background: none; box-shadow: 0 0 0 100vmax var(--da-dim); } /* frames outside the part are dimmed */
+/* thumb edges sit at value * (width - thumb), so the frame spans from the start thumb's left edge to the end thumb's right edge */
+.da-dlg .range .sel { position: absolute; top: 0; bottom: 0; left: calc(var(--a, 0) * (100% - 12px)); right: calc((1 - var(--b, 1)) * (100% - 12px));
+  box-sizing: border-box; border: 2px solid var(--da-cta); border-radius: 6px; background: var(--da-tint); }
+.da-dlg .range input { all: unset; position: absolute; inset: 0; width: 100%; height: 40px; margin: 0; -webkit-appearance: none; appearance: none; background: none; pointer-events: none; }
+.da-dlg .range input::-webkit-slider-runnable-track { height: 40px; background: none; }
+.da-dlg .range input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; cursor: ew-resize; width: 12px; height: 40px; border-radius: 4px;
+  background: linear-gradient(var(--da-inv-fg), var(--da-inv-fg)) center / 2px 14px no-repeat, var(--da-cta); }
+.da-dlg .range input::-moz-range-thumb { pointer-events: auto; cursor: ew-resize; width: 12px; height: 40px; border: 0; border-radius: 4px;
+  background: linear-gradient(var(--da-inv-fg), var(--da-inv-fg)) center / 2px 14px no-repeat, var(--da-cta); }
+.da-dlg .range input:hover::-webkit-slider-thumb { background-color: var(--da-cta-hover); }
+.da-dlg .range input:hover::-moz-range-thumb { background-color: var(--da-cta-hover); }
+.da-dlg .range input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--da-bg), 0 0 0 4px var(--da-fg); }
+.da-dlg .range input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--da-bg), 0 0 0 4px var(--da-fg); }
+.da-dlg .times { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.da-dlg .times .t { min-width: 40px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.da-dlg .times .t:last-child { text-align: right; }
+.da-dlg .times .len { flex: 1; text-align: center; color: var(--da-fg2); }
+.da-dlg hr { margin: 24px 0 16px; border: 0; border-top: 1px solid var(--da-line); }
+.da-dlg .foot { display: flex; align-items: center; gap: 16px; }
+.da-dlg .note { flex: 1; color: var(--da-fg2); font-variant-numeric: tabular-nums; }
+.da-dlg .bar { height: 4px; margin: 24px 0 16px; border-radius: 2px; background: var(--da-chip); overflow: hidden; }
+.da-dlg .bar i { display: block; height: 100%; background: var(--da-cta); transform: scaleX(0); transform-origin: left; transition: transform .3s; }
+@media (prefers-reduced-motion: reduce) { .da-dlg *, .da-dlg *::-webkit-slider-thumb { transition: none; } }
+.da-toast { position: fixed; z-index: 2300; left: 24px; bottom: 24px; padding: 12px 16px; border-radius: 8px; max-width: 480px;
+  background: var(--da-inv-bg); color: var(--da-inv-fg); font: 400 14px/20px var(--da-font); }`;
+document.documentElement.append(css);

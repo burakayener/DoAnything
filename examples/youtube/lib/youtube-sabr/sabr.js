@@ -1,0 +1,253 @@
+// ---------- data: SABR, YouTube's own streaming protocol ----------
+// The googlevideo URL in the player response is useless on its own (403): the player rewrites its `n` parameter. So the page's own
+// first SABR request is recorded and its URL reused. Protobuf and UMP are hand-rolled, only the fields SABR needs.
+const vi = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
+const cat = (...a) => { const r = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { r.set(x, o); o += x.length; } return r; };
+const F = {
+  v: (f, n) => Uint8Array.from([...vi(f * 8), ...vi(n)]),
+  b: (f, b) => cat(Uint8Array.from([...vi(f * 8 + 2), ...vi(b.length)]), b),
+  s: (f, s) => F.b(f, new TextEncoder().encode(s)),
+};
+const fmtId = (f) => cat(F.v(1, f.itag), F.v(2, +f.lastModified), ...(f.xtags ? [F.s(3, f.xtags)] : []));
+function pb(u) { // -> { field: [value...] }; varint -> Number, everything else -> Uint8Array
+  const m = {};
+  let i = 0;
+  const rv = () => { let r = 0, s = 1; for (;;) { const c = u[i++]; if (c === undefined) throw new Error('bad protobuf'); r += (c & 127) * s; s *= 128; if (c < 128) return r; } };
+  while (i < u.length) {
+    const k = rv(), f = Math.floor(k / 8), w = k & 7;
+    let v;
+    if (w === 0) v = rv(); else if (w === 2) { const n = rv(); v = u.subarray(i, (i += n)); } else if (w === 5) v = u.subarray(i, (i += 4)); else if (w === 1) v = u.subarray(i, (i += 8)); else throw new Error('bad protobuf');
+    (m[f] ||= []).push(v);
+  }
+  return m;
+}
+const pbPacked = (u) => { const r = []; for (let i = 0, v = 0, s = 1; i < u.length; i++) { v += (u[i] & 127) * s; s *= 128; if (u[i] < 128) { r.push(v); v = 0; s = 1; } } return r; };
+const ints = (xs = []) => xs.flatMap((x) => (typeof x === 'number' ? [x] : pbPacked(x))); // repeated int32: packed or not
+console.assert(pb(cat(F.v(1, 300), F.s(2, 'hi')))[1][0] === 300 && pb(F.s(2, 'hi'))[2][0].length === 2, 'youtube-sabr: pb');
+
+// UMP varint at u[i] -> [value, index after it], or null past the end. It is 1..5 bytes, its length is the number of leading 1 bits of the first byte.
+const uv = (u, i) => {
+  const c = u[i], n = c < 128 ? 1 : c < 192 ? 2 : c < 224 ? 3 : c < 240 ? 4 : 5;
+  if (c === undefined || i + n > u.length) return null;
+  const b = u.subarray(i, i + n);
+  const v = n === 1 ? b[0] : n === 2 ? (b[0] & 63) | (b[1] << 6) : n === 3 ? (b[0] & 31) | (b[1] << 5) | (b[2] << 13)
+    : n === 4 ? (b[0] & 15) | (b[1] << 4) | (b[2] << 12) | (b[3] << 20) : (b[1] | (b[2] << 8) | (b[3] << 16) | (b[4] << 24)) >>> 0;
+  return [v, i + n];
+};
+console.assert(uv(Uint8Array.of(5), 0)[0] === 5 && uv(Uint8Array.of(0x88, 3, 9), 0).join() === '200,2' && !uv(Uint8Array.of(0x88), 0), 'youtube-sabr: uv');
+function* ump(u) { // UMP parts: varint type, varint size, payload
+  for (let i = 0; ;) {
+    const t = uv(u, i), n = t && uv(u, t[1]);
+    if (!n || n[1] + n[0] > u.length) return;
+    i = n[1] + n[0];
+    yield [t[0], u.subarray(n[1], i)];
+  }
+}
+async function* umpStream(body) { // ump() over a response as it arrives; leaving the loop early cancels the download
+  const rd = body.getReader();
+  let q = [], have = 0, need = 1;
+  try {
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) return;
+      q.push(value);
+      if ((have += value.length) < need) continue;
+      const u = cat(...q);
+      let end = 0;
+      for (const x of ump(u)) { end = x[1].byteOffset + x[1].length - u.byteOffset; yield x; }
+      const left = u.subarray(end), t = uv(left, 0), n = t && uv(left, t[1]);
+      q = [left];
+      have = left.length;
+      need = n ? n[1] + n[0] : have + 1; // bytes the part at the front needs before it can be read
+    }
+  } finally { rd.cancel().catch(() => {}); }
+}
+(async () => { // one byte per chunk
+  const m = cat(Uint8Array.of(1, 2, 7, 8), Uint8Array.of(3, 1, 9)), got = [];
+  for await (const [t, p] of umpStream(new Response(new ReadableStream({ start(c) { for (let i = 0; i < m.length; i++) c.enqueue(m.subarray(i, i + 1)); c.close(); } })).body)) got.push(`${t}:${p.join()}`);
+  console.assert(got.join(' ') === '1:7,8 3:9', 'youtube-sabr: umpStream');
+})();
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[x & 63]).join('');
+const key = (u) => String.fromCharCode(...u);
+const sleep = (ms, sig) => new Promise((ok, no) => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); no(sig.reason); }, { once: true }); });
+
+// Capture: the player's own SABR requests (hover previews on other pages send them too), keyed by the video's ustreamer config
+// (body field 5), which the player response carries as well. Bounded, newest last.
+const caps = new Map(), mine = new WeakSet(), nativeFetch = window.fetch;
+const hook = function (input, init) { // fetch(Request) or fetch(url, { method, body })
+  try {
+    const rq = input instanceof Request, href = rq ? input.url : String(input);
+    // read the body only for SABR posts; a stream body can be read only once, so it stays the page's
+    const src = /^post$/i.test(init?.method || (rq ? input.method : '')) && href.includes('sabr=1') && !mine.has(input)
+      && (init && 'body' in init ? init.body : rq ? input.clone() : null);
+    if (src && !(src instanceof ReadableStream)) {
+      const url = new URL(href, location.href), t = Date.now();
+      ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k));
+      (src instanceof Request ? src : new Response(src)).arrayBuffer().then((buf) => {
+        const m = pb(new Uint8Array(buf)), k = m[5] && key(m[5][0]);
+        if (!k) return;
+        caps.delete(k);
+        caps.set(k, { url: url.href, po: m[19] && pb(m[19][0])[2]?.[0], t });
+        if (caps.size > 8) caps.delete(caps.keys().next().value);
+      }).catch(() => {});
+    }
+  } catch { /* the page's own request must never fail because of us */ }
+  return nativeFetch.apply(this, arguments);
+};
+window.fetch = hook;
+signal.addEventListener('abort', () => { if (window.fetch === hook) window.fetch = nativeFetch; });
+
+const ustOf = (pr) => b64u(pr.playerConfig.mediaCommonConfig.mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig);
+// A captured URL stops working at its `expire` (unix seconds); an old one is passed over, so ready() makes the player send a fresh one.
+const live = (c) => { const x = c && +new URL(c.url).searchParams.get('expire'); return c && (!x || x * 1000 > Date.now() + 60000) ? c : undefined; };
+console.assert(!live({ url: 'https://x/?expire=1' }) && live({ url: `https://x/?expire=${Date.now() / 1000 + 3600}` }) && live({ url: 'https://x/' }), 'youtube-sabr: live');
+const capOf = (pr) => live(caps.get(key(ustOf(pr))));
+
+// The page's player response of the video being watched (its formats carry no url).
+function player(short, id) {
+  const p = document.querySelector(short ? '#shorts-player' : '#movie_player'), pr = p?.getPlayerResponse?.();
+  if (!pr?.streamingData?.adaptiveFormats || pr.videoDetails?.videoId !== id) throw new Error('the player is still loading, try again in a moment');
+  return [p, pr];
+}
+
+// Wait for the player's own SABR request for this video; if it has not made one, make it start.
+async function ready(p, pr) {
+  const until = async (ms) => { for (let t = 0; t < ms && !capOf(pr); t += 250) await sleep(250, signal); return !!capOf(pr); };
+  if (await until(1500)) return;
+  const st = p.getPlayerState?.();
+  p.playVideo?.();
+  const ok = await until(6000);
+  if (st !== 1) p.pauseVideo?.();
+  if (!ok) throw new Error('the player has not requested the video yet, press play once and try again');
+}
+
+function body(c) {
+  const abr = cat(F.v(21, c.height), F.v(28, c.timeMs), F.v(34, 2), F.v(29, 0), F.v(36, 0), F.v(40, c.audioOnly ? 1 : 0), F.v(18, c.width), F.v(19, c.height));
+  const ci = cat(F.s(1, c.hl), F.v(16, 1), F.s(17, c.client), F.s(18, 'Macintosh'), F.s(19, '10_15_7'));
+  const sc = cat(F.b(1, ci), ...(c.po ? [F.b(2, c.po)] : []), ...(c.cookie ? [F.b(3, c.cookie)] : []),
+    ...c.sent.map((x) => F.b(5, cat(F.v(1, x.type), F.b(2, x.value)))), ...c.unsent.map((t) => F.v(6, t)));
+  return cat(F.b(1, abr), ...c.buffered.map((r) => F.b(3, r)), F.b(5, c.ustreamer), ...c.fmts.map((f) => F.b(/^video/.test(f.mimeType) ? 17 : 16, fmtId(f))), F.b(19, sc));
+}
+
+const PROT = 'YouTube would not give out this video without a proof-of-origin token';
+// Download from..to seconds of fmts (a video and/or an audio format) -> Map itag -> { init, segs: [{ n, startMs, durMs, data }] }.
+// Like a player that drains its buffer: the play head sits at the end of what is held, and the held ranges are reported back.
+async function sabr({ pr, fmts, from, to, sig, tick }) {
+  const cap = capOf(pr);
+  if (!cap) throw new Error('the player has not requested this video yet');
+  const ci = window.ytcfg.get('INNERTUBE_CONTEXT').client, ust = ustOf(pr), vid = fmts.find((f) => /^video/.test(f.mimeType));
+  const fromMs = Math.round(from * 1000), toMs = Math.round(to * 1000), cpn = rnd(16);
+  const out = new Map(fmts.map((f) => [f.itag, { init: null, segs: [] }]));
+  const ctx = new Map(), active = new Set(); // SABR_CONTEXT_UPDATE values, and which of them the server wants echoed
+  const end = (f) => { const s = out.get(f.itag).segs.at(-1); return s ? s.startMs + s.durMs : 0; };
+  let url = new URL(cap.url), cookie = null, rn = 1, head = fromMs, seek = null, stall = 0, bytes = 0, fail = 0;
+  for (;;) {
+    const buffered = fmts.flatMap((f) => {
+      const s = out.get(f.itag).segs;
+      if (!s.length) return [];
+      const st = s[0].startMs, du = end(f) - st;
+      return [cat(F.b(1, fmtId(f)), F.v(2, st), F.v(3, du), F.v(4, s[0].n), F.v(5, s.at(-1).n), F.b(6, cat(F.v(1, st), F.v(2, du), F.v(3, 1000))))];
+    });
+    const sent = [], unsent = [];
+    for (const [t, x] of ctx) (active.has(t) ? sent : unsent).push(x);
+    const u = new URL(url);
+    u.searchParams.set('cpn', cpn);
+    u.searchParams.set('cver', ci.clientVersion);
+    u.searchParams.set('rn', rn++);
+    u.searchParams.set('alr', 'yes');
+    const req = new Request(u, { method: 'POST', credentials: 'include', cache: 'no-store', signal: sig,
+      body: body({ ustreamer: ust, fmts, timeMs: head - (buffered.length ? 1 : 0), buffered, cookie, po: cap.po, sent, unsent, audioOnly: !vid,
+        client: ci.clientVersion, hl: ci.hl || 'en', width: vid?.width || 256, height: vid?.height || 144 }) });
+    mine.add(req);
+    let r;
+    try { r = await window.fetch(req); } catch (e) { if (sig?.aborted || ++fail > 2) throw e; await sleep(500 * fail, sig); continue; } // a network blip: ask again
+    if (r.status >= 500 && ++fail <= 2) { r.body?.cancel(); await sleep(500 * fail, sig); continue; }
+    if (!r.ok) throw new Error(r.status === 403 ? 'YouTube refused the request (403), reload the page and try again' : `YouTube answered HTTP ${r.status}`);
+    const hd = new Map();
+    let fresh = 0, backoff = 0, prot = 0, redirected = false, sought = false;
+    try {
+      for await (const [t, p] of umpStream(r.body)) {
+        if (t === 20) { // MEDIA_HEADER; protobuf leaves out a header id of 0
+          const m = pb(p), fid = m[13] ? pb(m[13][0]) : {};
+          hd.set(m[1]?.[0] ?? 0, { itag: m[3]?.[0] ?? fid[1]?.[0], init: !!m[8]?.[0], n: m[9]?.[0] ?? 0, startMs: m[11]?.[0] ?? 0, durMs: m[12]?.[0] ?? 0, chunks: [] });
+        } else if (t === 21) { const [id, i] = uv(p, 0) || []; hd.get(id)?.chunks.push(p.subarray(i)); } // MEDIA: header id (UMP varint) + data
+        else if (t === 22) { // MEDIA_END
+          const h = hd.get(uv(p, 0)?.[0]), o = h && out.get(h.itag);
+          if (!o) continue;
+          const data = cat(...h.chunks);
+          bytes += data.length;
+          if (h.init) { if (!o.init) fresh++; o.init = data; } else if (!o.segs.some((s) => s.n === h.n)) { o.segs.push({ n: h.n, startMs: h.startMs, durMs: h.durMs, data }); o.segs.sort((a, b) => a.n - b.n); fresh++; }
+          if (fmts.every((f) => out.get(f.itag).init && end(f) >= toMs)) break; // the rest of the answer is not needed
+        } else if (t === 35) { const m = pb(p); if (m[7]) cookie = m[7][0]; backoff = m[4]?.[0] || 0; } // NEXT_REQUEST_POLICY
+        else if (t === 43) { const m = pb(p); if (m[1]) { url = new URL(new TextDecoder().decode(m[1][0])); ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k)); redirected = true; } } // SABR_REDIRECT
+        else if (t === 44) { const m = pb(p); throw new Error(`YouTube refused the download (${m[1] ? new TextDecoder().decode(m[1][0]) : 'error'} ${m[2]?.[0] ?? ''})`); }
+        else if (t === 46) throw new Error('YouTube asked for a fresh player response, reload the page and try again');
+        else if (t === 45) { const m = pb(p); if (m[3]?.[0] === 10) { seek = Math.floor(((m[1]?.[0] || 0) * 1000) / (m[2]?.[0] || 1000)); sought = true; } } // SABR_SEEK to head
+        else if (t === 57) { // SABR_CONTEXT_UPDATE: type, scope, value, send by default, write policy (2 = keep the existing one)
+          const m = pb(p), type = m[1]?.[0], value = m[3]?.[0];
+          if (type === undefined || !value?.length || (m[5]?.[0] === 2 && ctx.has(type))) continue;
+          ctx.set(type, { type, value });
+          if (m[4]?.[0]) active.add(type);
+        } else if (t === 59) { // SABR_CONTEXT_SENDING_POLICY: start, stop, discard
+          const m = pb(p);
+          ints(m[1]).forEach((x) => active.add(x));
+          ints(m[2]).forEach((x) => active.delete(x));
+          ints(m[3]).forEach((x) => ctx.delete(x));
+        } else if (t === 58) prot = pb(p)[1]?.[0] || 0; // STREAM_PROTECTION: 1 ok, 2 pending, 3 rejected
+      }
+    } catch (e) { if (sig?.aborted || e.name !== 'TypeError' || ++fail > 2) throw e; } // the connection dropped mid-answer: what arrived is kept, the next request asks for the rest
+    if (prot === 3) throw new Error(cap.po ? `${PROT}, and refused the page's own` : `${PROT}, which this page did not give`);
+    head = sought ? seek : Math.max(fromMs, Math.min(...fmts.map(end)));
+    const have = fmts.every((f) => out.get(f.itag).init);
+    tick?.(Math.min(1, ...fmts.map((f) => Math.max(0, end(f) - fromMs) / Math.max(1, toMs - fromMs))), bytes);
+    if (have && fmts.every((f) => end(f) >= toMs)) return out;
+    if (fresh || sought || redirected) stall = 0;
+    else {
+      if (have && fmts.every((f) => end(f) >= toMs - 1500)) return out; // lengthSeconds is rounded up: the stream ended a little earlier
+      if (++stall < 3) { await sleep(Math.min(backoff || 500, 5000), sig); continue; }
+      throw new Error(prot > 1 ? `${PROT}` : `YouTube stopped sending data at ${clock(Math.min(...fmts.map(end)) / 1000)}`);
+    }
+    if (backoff || stall) await sleep(Math.min(backoff || 500, 5000), sig);
+  }
+}
+
+// One format's segments from several windows, in order and each once (a window's last answer runs on into the next window).
+const joined = (os) => [...new Map(os.flatMap((o) => o.segs).map((s) => [s.n, s])).values()].sort((a, b) => a.n - b.n);
+console.assert(joined([{ segs: [{ n: 1 }, { n: 2 }] }, { segs: [{ n: 3 }, { n: 2 }] }]).map((s) => s.n).join() === '1,2,3', 'youtube-sabr: joined');
+
+async function run(title, pr, fmts, from, to, filename, size) {
+  const ctl = new AbortController(), sig = ctl.signal;
+  const stop = () => ctl.abort();
+  signal.addEventListener('abort', stop);
+  job = { ctl, pct: 0, title, got: 0, total: size };
+  paint();
+  try {
+    // SABR is one round trip after another, so a long part goes as up to 4 sessions side by side, one per window of at least 60 s.
+    // Windows meet with at most one segment fetched twice: each stops reading as soon as it has reached its end.
+    const n = Math.min(4, Math.ceil((to - from) / 60)), w = (to - from) / n, fr = Array(n).fill(0), by = Array(n).fill(0);
+    const got = await Promise.all(fr.map((_, k) => sabr({ pr, fmts, from: from + k * w, to: k === n - 1 ? to : from + (k + 1) * w, sig,
+      tick: (frac, bytes) => {
+        fr[k] = frac;
+        by[k] = bytes;
+        job.pct = Math.floor((fr.reduce((s, x) => s + x) / n) * 100);
+        job.got = by.reduce((s, x) => s + x);
+        job.total = Math.max(size, job.got);
+        paint();
+      } })));
+    const files = fmts.map((f) => { const os = got.map((g) => g.get(f.itag)); return cat(os[0].init, ...joined(os).map((s) => s.data)); });
+    const blob = new Blob(mux(files, from, to), { type: files.length > 1 ? 'video/mp4' : 'audio/mp4' });
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) {
+    if (e.name !== 'AbortError') { console.error('[youtube-sabr]', e); toast(`Download failed: ${e.message}`); }
+  } finally {
+    ctl.abort(); // a failed window stops the others
+    signal.removeEventListener('abort', stop);
+    job = null;
+    paint();
+  }
+}

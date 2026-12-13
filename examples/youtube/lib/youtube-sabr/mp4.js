@@ -1,0 +1,159 @@
+// ---------- MP4 ----------
+const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+const w32 = (b, o, x) => { b[o] = x >>> 24; b[o + 1] = (x >>> 16) & 255; b[o + 2] = (x >>> 8) & 255; b[o + 3] = x & 255; };
+const rN = (b, o, wide) => (wide ? u32(b, o) * 2 ** 32 + u32(b, o + 4) : u32(b, o));
+const wN = (b, o, wide, x) => (wide ? (w32(b, o, Math.floor(x / 2 ** 32)), w32(b, o + 4, x % 2 ** 32)) : w32(b, o, x));
+const scaleOf = (b, x) => u32(b, x.o + (b[x.o + 8] ? 28 : 20)); // mvhd/mdhd timescale
+function boxes(b, s = 0, e = b.length) {
+  const out = [];
+  for (let o = s; o + 8 <= e;) {
+    let n = u32(b, o);
+    if (n === 1) n = rN(b, o + 8, true);
+    if (n === 0) n = e - o;
+    if (n < 8) throw new Error('bad MP4');
+    out.push({ t: String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]), o, n });
+    o += n;
+  }
+  return out;
+}
+const kid = (b, box, t) => boxes(b, box.o + 8, box.o + box.n).find((x) => x.t === t);
+const path = (b, box, ...ts) => ts.reduce((x, t) => x && kid(b, x, t), box);
+const sub = (b, x) => b.subarray(x.o, x.o + x.n);
+const wrapBox = (t, parts) => {
+  parts = parts.flat(Infinity);
+  const h = new Uint8Array(8);
+  w32(h, 0, 8 + parts.reduce((s, p) => s + p.length, 0));
+  for (let i = 0; i < 4; i++) h[4 + i] = t.charCodeAt(i);
+  return [h, ...parts];
+};
+
+function segments(b, s) { // sidx box at offset s -> [{ t, end (seconds), off, size (bytes) }]
+  const v = b[s + 8], scale = u32(b, s + 16);
+  let p = s + 20;
+  const read = () => { const x = rN(b, p, v); p += v ? 8 : 4; return x; };
+  let t = read(), off = s + u32(b, s) + read(); // first_offset counts from the end of the sidx box
+  const n = (b[p + 2] << 8) | b[p + 3];
+  p += 4;
+  const out = [];
+  for (let i = 0; i < n; i++, p += 12) {
+    const size = u32(b, p) & 0x7fffffff, d = u32(b, p + 4);
+    out.push({ t: t / scale, end: (t + d) / scale, off, size });
+    t += d;
+    off += size;
+  }
+  return out;
+}
+
+// Every sample of a fragmented single-track MP4: { dts, dur, size, pos (byte offset in b), sync, cto }.
+function samples(b) {
+  const top = boxes(b), moov = top.find((x) => x.t === 'moov');
+  if (!moov) throw new Error('no moov');
+  const trak = kid(b, moov, 'trak'), mdhd = path(b, trak, 'mdia', 'mdhd'), trex = path(b, moov, 'mvex', 'trex');
+  const old = path(b, trak, 'edts', 'elst'); // its media_time is the composition offset (B-frame delay)
+  let lead = old ? (b[old.o + 8] ? rN(b, old.o + 24, true) : u32(b, old.o + 20) | 0) : 0;
+  if (!(lead >= 0 && lead < 2 ** 40)) lead = 0;
+  const s = [];
+  let o;
+  const rd = () => { o += 4; return u32(b, o - 4); };
+  for (const m of top.filter((x) => x.t === 'moof')) {
+    for (const traf of boxes(b, m.o + 8, m.o + m.n).filter((x) => x.t === 'traf')) {
+      const tfhd = kid(b, traf, 'tfhd'), tfdt = kid(b, traf, 'tfdt'), tf = u32(b, tfhd.o + 8) & 0xffffff;
+      o = tfhd.o + 16;
+      let base = m.o;
+      if (tf & 1) { base = rN(b, o, true); o += 8; }
+      if (tf & 2) o += 4;
+      const dDur = tf & 8 ? rd() : u32(b, trex.o + 20), dSize = tf & 0x10 ? rd() : u32(b, trex.o + 24), dFlags = tf & 0x20 ? rd() : u32(b, trex.o + 28);
+      let dts = rN(b, tfdt.o + 12, b[tfdt.o + 8] === 1), pos = base;
+      for (const r of boxes(b, traf.o + 8, traf.o + traf.n).filter((x) => x.t === 'trun')) {
+        const v = b[r.o + 8], fl = u32(b, r.o + 8) & 0xffffff, n = u32(b, r.o + 12);
+        o = r.o + 16;
+        if (fl & 1) pos = base + (rd() | 0);
+        const first = fl & 4 ? rd() : null;
+        for (let i = 0; i < n; i++) {
+          const dur = fl & 0x100 ? rd() : dDur, size = fl & 0x200 ? rd() : dSize;
+          let flags = fl & 0x400 ? rd() : dFlags;
+          if (i === 0 && first !== null) flags = first;
+          const cto = fl & 0x800 ? (v ? rd() | 0 : rd()) : 0;
+          s.push({ dts, dur, size, pos, sync: !(flags & 0x10000), cto });
+          dts += dur;
+          pos += size;
+        }
+      }
+    }
+  }
+  if (!s.length) throw new Error('no samples');
+  return { b, moov, trak, mdhd, scale: scaleOf(b, mdhd), lead, s };
+}
+
+const fullBox = (t, ver, words) => {
+  const b = new Uint8Array(12 + words.length * 4);
+  w32(b, 0, b.length);
+  for (let i = 0; i < 4; i++) b[4 + i] = t.charCodeAt(i);
+  b[8] = ver;
+  words.forEach((x, i) => w32(b, 12 + i * 4, x));
+  return b;
+};
+const runs = (xs) => { const r = []; for (const x of xs) r.length && r.at(-1)[1] === x ? r.at(-1)[0]++ : r.push([1, x]); return r; };
+
+// Fragmented tracks -> one plain MP4 (moov first, then one mdat), cut to from..to. A plain file seeks fast everywhere, and
+// its edit lists are honored by every player (in fragmented files ffmpeg/VLC drop the audio one and QuickTime the end).
+// Video starts on the keyframe before `from`; the edit list hides the lead-in so playback starts exactly at `from`.
+function mux(bufs, from, to) {
+  const ts = bufs.map(samples), v = ts[0], mvhd = kid(v.b, v.moov, 'mvhd'), M = scaleOf(v.b, mvhd);
+  to = Math.min(to, Math.max(...ts.map((t) => (t.s.at(-1).dts + t.s.at(-1).dur) / t.scale))); // lengthSeconds is rounded
+  const D = Math.round((to - from) * M);
+  const traks = ts.map((t, id) => {
+    const a = Math.round(from * t.scale), e = Math.round(to * t.scale);
+    let k = t.s.findIndex((x) => x.dts + x.dur > a);
+    if (k < 0) throw new Error('nothing in that range');
+    while (k > 0 && !t.s[k].sync) k--;
+    let j = t.s.findIndex((x) => x.dts >= e);
+    if (j < 0) j = t.s.length;
+    const s = t.s.slice(k, j), b = t.b;
+    t.chunks = []; // runs of samples that sit back to back in the file
+    for (const x of s) {
+      const c = t.chunks.at(-1);
+      if (c && c.end === x.pos) { c.n++; c.end += x.size; } else t.chunks.push({ b, pos: x.pos, end: x.pos + x.size, n: 1, t: x.dts / t.scale });
+    }
+    const ctts = s.some((x) => x.cto) && runs(s.map((x) => x.cto));
+    const stss = s.some((x) => !x.sync) && s.flatMap((x, i) => (x.sync ? [i + 1] : []));
+    const stsc = [];
+    t.chunks.forEach((c, i) => { if (stsc.at(-1)?.[1] !== c.n) stsc.push([i + 1, c.n, 1]); });
+    t.co64 = fullBox('co64', 0, [t.chunks.length, ...t.chunks.flatMap(() => [0, 0])]); // offsets filled in once moov's size is known
+    const stbl = wrapBox('stbl', [
+      sub(b, path(b, t.trak, 'mdia', 'minf', 'stbl', 'stsd')),
+      fullBox('stts', 0, [runs(s.map((x) => x.dur)).length, ...runs(s.map((x) => x.dur)).flat()]),
+      ctts ? fullBox('ctts', s.some((x) => x.cto < 0) ? 1 : 0, [ctts.length, ...ctts.flat()]) : [],
+      stss ? fullBox('stss', 0, [stss.length, ...stss]) : [],
+      fullBox('stsc', 0, [stsc.length, ...stsc.flat()]),
+      fullBox('stsz', 0, [0, s.length, ...s.map((x) => x.size)]),
+      t.co64,
+    ]);
+    const mdia = kid(b, t.trak, 'mdia'), minf = kid(b, mdia, 'minf'), tkhd = kid(b, t.trak, 'tkhd');
+    const m1 = b[t.mdhd.o + 8] === 1, k1 = b[tkhd.o + 8] === 1;
+    wN(b, t.mdhd.o + (m1 ? 32 : 24), m1, s.reduce((n, x) => n + x.dur, 0));
+    w32(b, tkhd.o + (k1 ? 28 : 20), id + 1);
+    wN(b, tkhd.o + (k1 ? 36 : 28), k1, D);
+    const elst = new Uint8Array(36); // version 1, one entry: play D from media_time
+    elst.set([0, 0, 0, 36, 101, 108, 115, 116, 1, 0, 0, 0, 0, 0, 0, 1]);
+    wN(elst, 16, true, D);
+    wN(elst, 24, true, t.lead + Math.max(0, a - s[0].dts));
+    w32(elst, 32, 0x10000); // rate 1.0
+    const keep = (box, swap) => boxes(b, box.o + 8, box.o + box.n).map((x) => swap[x.t] ?? sub(b, x));
+    return wrapBox('trak', [sub(b, tkhd), wrapBox('edts', [elst]), wrapBox('mdia', keep(mdia, { minf: wrapBox('minf', keep(minf, { stbl })) }))]);
+  });
+  const w = v.b[mvhd.o + 8] === 1;
+  wN(v.b, mvhd.o + (w ? 32 : 24), w, D);
+  w32(v.b, mvhd.o + mvhd.n - 4, ts.length + 1); // next_track_ID
+  const ftyp = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 2, 0, 105, 115, 111, 109, 109, 112, 52, 49]); // isom, compat isom mp41
+  const moov = wrapBox('moov', [sub(v.b, mvhd), traks]);
+  const all = ts.flatMap((t) => t.chunks).sort((x, y) => x.t - y.t); // interleave tracks by time
+  const size = all.reduce((n, c) => n + c.end - c.pos, 0);
+  let off = ftyp.length + moov.reduce((n, p) => n + p.length, 0) + 16;
+  for (const c of all) { c.off = off; off += c.end - c.pos; }
+  for (const t of ts) t.chunks.forEach((c, i) => wN(t.co64, 16 + i * 8, true, c.off));
+  const mdat = new Uint8Array(16); // 64-bit size: may pass 4 GB
+  mdat.set([0, 0, 0, 1, 109, 100, 97, 116]);
+  wN(mdat, 8, true, size + 16);
+  return [ftyp, ...moov, mdat, ...all.map((c) => c.b.subarray(c.pos, c.end))];
+}
