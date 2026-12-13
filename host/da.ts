@@ -17,6 +17,12 @@ const HELP = `da - DoAnything CLI
   da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (secrets redacted)
   da har <tab> <out.har> [--raw]  export the log as HAR 1.2
   da console <tab> [--clear]   console output and uncaught errors since watch
+  da inspect <tab>             page summary: frames, scripts, storage keys, cookie names, service workers, resources
+  da listeners <tab> <selector> [--ancestors]  event listeners of an element (and ancestors, window)
+  da ax <tab> [selector]       accessibility tree (compact)
+  da sources <tab>             scripts: id url length sourceMap
+  da source <tab> <id|url> [--grep <re>] [--lines a:b]  script text (default first 200 lines) or grep hits
+  da coverage start|stop <tab> functions that ran between start and stop
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
@@ -136,6 +142,25 @@ async function main(a: string[]): Promise<void> {
         fs.writeFileSync(out, JSON.stringify(har));
         console.log(`${out}  ${har.log.entries.length} entries`);
       }
+      return;
+    }
+    case 'inspect':
+    case 'listeners':
+    case 'ax':
+    case 'sources':
+    case 'source':
+    case 'coverage': {
+      const { pos, f } = flags(a, ['--ancestors'], ['--grep', '--lines']);
+      const i = cmd === 'coverage' ? 1 : 0; // coverage <start|stop> <tab>
+      const t = tab(arg(pos, i, `${cmd} <tab>`));
+      const r = await call(
+        cmd === 'listeners' ? { op: cmd, tab: t, selector: arg(pos, 1, 'listeners <tab> <selector>'), ancestors: f['--ancestors'] }
+        : cmd === 'ax' ? { op: cmd, tab: t, selector: pos[1] }
+        : cmd === 'source' ? { op: cmd, tab: t, query: arg(pos, 1, 'source <tab> <id|url>'), grep: f['--grep'], lines: f['--lines'] }
+        : cmd === 'coverage' ? { op: cmd, tab: t, action: ['start', 'stop'].includes(pos[0]!) ? pos[0] : fail('usage: da coverage start|stop <tab>') }
+        : { op: cmd, tab: t },
+      );
+      if (r) console.log(r);
       return;
     }
     case 'ls':

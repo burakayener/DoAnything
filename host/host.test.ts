@@ -132,6 +132,31 @@ test('da watch/net/req/har/console forward and format', async () => {
   assert.equal((await u).code, 0);
 });
 
+test('da inspection commands forward and print', async () => {
+  const answer = async (op: string, result: unknown) => {
+    const q = await next((m) => m.op === op);
+    toHost({ id: q.id, ok: true, result });
+    return q;
+  };
+  const run = async (args: string[], op: string, result: unknown) => {
+    const p = da(...args);
+    const q = await answer(op, result);
+    return { q, out: (await p).out.trim() };
+  };
+  let r = await run(['inspect', '5'], 'inspect', 'url: https://a.com/');
+  assert.deepEqual([r.q.tab, r.out], [5, 'url: https://a.com/']);
+  r = await run(['listeners', 'a.com', '#b', '--ancestors'], 'listeners', 'button  click');
+  assert.deepEqual([r.q.tab, r.q.selector, r.q.ancestors], ['a.com', '#b', true]);
+  r = await run(['ax', '5', 'main'], 'ax', 'button "Go"');
+  assert.equal(r.q.selector, 'main');
+  r = await run(['sources', '5'], 'sources', '1  https://a.com/x.js  10');
+  r = await run(['source', '5', 'x.js', '--grep', 'foo', '--lines', '1:5'], 'source', '3: foo');
+  assert.deepEqual([r.q.query, r.q.grep, r.q.lines], ['x.js', 'foo', '1:5']);
+  r = await run(['coverage', 'stop', '5'], 'coverage', 'f u:1 2');
+  assert.deepEqual([r.q.tab, r.q.action], [5, 'stop']);
+  assert.equal((await da('coverage', 'pause', '5')).code, 1);
+});
+
 test('extension error and request timeout', async () => {
   const p = da('eval', '1', 'boom');
   const q = await next((m) => m.op === 'eval');
