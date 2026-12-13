@@ -2,23 +2,32 @@
 
 Tell your coding agent (Claude Code, Codex, ...) "on site X I want Y". It inspects the live page in your own Chrome through the `da` CLI, writes a userscript, and the extension applies it immediately and on every later visit.
 
-## Quick start
+## Setup
 
-Requires Node 22.18+ and Chrome (macOS or Linux). pnpm is fetched automatically if missing.
+Requires Node 22.18+ and macOS or Linux, with Chrome, Zen or Firefox. pnpm is fetched automatically if missing.
 
 ```sh
 git clone <this repo> && cd DoAnything
 ./install.sh
+da doctor
 ```
 
-Then, once, in Chrome (the script opens `chrome://extensions` and shows the folder on macOS):
+`./install.sh` builds, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
+
+**Chrome.** Once, in Chrome (the script opens `chrome://extensions` and shows the folder on macOS):
 
 1. Turn on "Developer mode".
 2. "Load unpacked" and pick `extension/.output/chrome-mv3`.
 3. In the extension's details, turn on "Allow User Scripts".
 
-Update: `git pull && ./install.sh`, then reload the extension. Uninstall: `./install.sh --uninstall`.
+**Zen.** Zen is built without add-on signature enforcement, so install.sh asks "Allow unsigned add-ons in Zen? [Y/n]" (it sets `xpinstall.signatures.required=false` in your Zen profile; DoAnything is not signed by Mozilla). Then it runs `da start zen --restart --install <xpi>`: it asks you to quit Zen (Cmd+Q; your tabs come back), starts it with remote control on and installs the extension. Click "Grant permissions" on the page the extension opens, then run `da doctor`. Daily use: open "Zen (DoAnything)" from Applications, or run `da start zen`.
+
+**Firefox.** Needs a signed build: install.sh downloads the signed XPI from this repo's GitHub release for your version and prints the `open -a Firefox <xpi>` command. Click "Grant permissions" in the extension's page, then `da doctor`. For devtools commands start it with `da start firefox`.
+
+Update: `git pull && ./install.sh`, then reload the extension in Chrome. Uninstall: `./install.sh --uninstall`.
 Options (passed through): `--user-data-dir <dir>` to also register the host for a custom Chrome profile dir, `--home <dir>` to install into another home. `NO_OPEN=1` skips opening Chrome/Finder.
+
+Maintainers: `pnpm firefox:sign` builds and signs the Firefox XPI (needs `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from addons.mozilla.org in the environment); attach `firefox/dist/doanything-<version>.xpi` to the GitHub release `v<version>`.
 
 ## Usage
 
@@ -36,6 +45,16 @@ code:     da listeners <tab> <selector> | sources <tab> | source <tab> <id|url> 
 actions:  da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]
 scripts:  da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
 ```
+
+### Zen/Firefox differences
+
+Userscripts work the same. The devtools commands (`watch`, `net`, `shot`, `inspect`, actions, ...) need the browser started with remote control (`da start`), and differ a little:
+
+- `listeners`, `ax` and `coverage` are not available (Firefox exposes no API for them); `sources` and `source` are partial (script elements and loaded script files, no eval or worker scripts).
+- `net` has no initiator column, and WebSocket frames are not captured.
+- While remote control is on, Firefox shows a robot icon and `navigator.webdriver` is `true` in pages; some sites treat that as a bot.
+- One automation client at a time: close other WebDriver/Marionette tools first.
+- `da start --restart` asks you to quit the browser yourself and waits; your tabs come back through session restore.
 
 ### Debugging infobar
 
