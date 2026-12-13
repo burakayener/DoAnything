@@ -234,6 +234,10 @@ try {
   const env = { ...process.env, DOANYTHING_HOME: path.join(home, '.doanything') };
   await execP(process.execPath, [path.join(repo, 'host/install.ts'), '--home', home, '--user-data-dir', udd]);
 
+  // Downloads go to a temp dir, never the real ~/Downloads.
+  const dlDir = path.join(tmp, 'downloads');
+  fs.mkdirSync(path.join(udd, 'Default'), { recursive: true });
+  fs.writeFileSync(path.join(udd, 'Default/Preferences'), JSON.stringify({ download: { default_directory: dlDir, prompt_for_download: false } }));
   const bin = await chromeBinary();
   chrome = spawn(
     bin,
@@ -471,24 +475,16 @@ GM_download({ url: '/redir', name: 'e2e-redir.json', onload: () => (document.bod
     await until('download saved', async () => (await ds('dlOk')) === 'saved');
     await until('redirect refused', async () => /redirects are not followed/.test(String(await ds('dlRedir'))));
     await until('named by the server', async () => (await ds('dlNamed')) === 'saved');
-    // Chrome saves into the real Downloads folder; take the files back out.
-    for (const [re, name] of [['e2e-dl', 'e2e-dl.json'], ['port', 'réport.csv']]) {
-      const done = await until(`${name} complete`, async () => {
-        const [d] = (await mgr.eval(`chrome.downloads.search({ filenameRegex: '${re}' })`)) as { id: number; state: string; filename: string }[];
-        return d?.state === 'complete' && d;
-      });
-      await mgr.eval(`chrome.downloads.removeFile(${done.id}).then(() => chrome.downloads.erase({ id: ${done.id} }))`);
-      eq(path.basename(done.filename), name, 'file name');
-    }
+    for (const name of ['e2e-dl.json', 'réport.csv']) await until(`${name} saved`, async () => fs.existsSync(path.join(dlDir, name)));
     await da('rm', 'e2e-dl');
   });
 
   await check('7. manager UI renders list, saves through UI, screenshots', async () => {
     await put('e2e-ui', CSS.replace('e2e css', 'e2e ui'));
     await until('list renders', async () => mgr.eval(`document.body.innerText.includes('e2e-ui')`));
-    await mgr.eval(`[...document.querySelectorAll('nav button')].find(b => b.textContent.includes('e2e-ui')).click()`);
-    await until('editor', async () => mgr.eval(`!!document.querySelector('textarea')`));
-    await mgr.eval(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, t.value + '// saved-from-ui\\n'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await mgr.eval(`[...document.querySelectorAll('tbody a')].find(a => a.href.includes('e2e-ui')).click()`);
+    await until('editor', async () => mgr.eval(`!!document.querySelector('textarea[aria-label="Script code"]')`));
+    await mgr.eval(`(() => { const t = document.querySelector('textarea[aria-label="Script code"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, t.value + '// saved-from-ui\\n'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await until('save enabled', async () => mgr.eval(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Save' && !b.disabled) ? true : false`));
     await mgr.eval(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Save').click()`);
     await until('file written', async () => fs.readFileSync(path.join(home, '.doanything/scripts/e2e-ui.user.js'), 'utf8').includes('saved-from-ui'));
