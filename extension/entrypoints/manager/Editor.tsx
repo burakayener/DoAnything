@@ -20,7 +20,8 @@ document.documentElement.append(style);
 signal.addEventListener('abort', () => style.remove());
 `;
 
-const nameOf = (code: string) => /^[ \t]*\/\/[ \t]*@name[ \t]+(.*?)[ \t]*$/m.exec(code)?.[1] ?? '';
+// Untrimmed, so a space typed at the end of the field survives the round trip through the header.
+const field = (code: string, k: string) => new RegExp(`^[ \\t]*//[ \\t]*@${k}[ \\t]+(.*?)\\r?$`, 'm').exec(code)?.[1] ?? '';
 const hasHeader = (code: string) => /^\s*\/\/ ==UserScript==/m.test(code);
 
 type Props = {
@@ -45,7 +46,8 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   const [typedId, setTypedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const name = nameOf(code);
+  const name = field(code, 'name');
+  const description = field(code, 'description');
   const id = script?.id ?? typedId ?? slugify(name);
   const dirty = isNew ? code !== start || typedId !== null : code !== script.code;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -159,6 +161,24 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             </p>
           )}
         </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="script-description" className="text-sm text-muted">
+          Description
+        </label>
+        {/* One header line: Enter is refused and the box grows with the text instead of scrolling. */}
+        <textarea
+          id="script-description"
+          name="description"
+          rows={2}
+          placeholder="What this script does, in one sentence"
+          value={description}
+          disabled={!hasHeader(code)}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.preventDefault()}
+          onChange={(e) => setCode(writeHeader(code, { description: e.target.value }))}
+          className="input min-h-[calc(2lh+1.25rem)] w-full resize-none py-2.5 [field-sizing:content]"
+        />
       </div>
 
       <RunsOn code={code} setCode={setCode} selfId={script?.id ?? null} scripts={scripts} />

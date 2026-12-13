@@ -84,6 +84,10 @@ test('readSites and writeHeader', () => {
   assert.deepEqual(readSites(none), { matches: [], excludes: [] });
   assert.deepEqual(readSites(writeHeader(none, { matches: ['*://b.com/*'] })), { matches: ['*://b.com/*'], excludes: [] });
   assert.equal(writeHeader('no header', { name: 'x' }), 'no header');
+  const d = writeHeader(src, { description: 'Does a\nthing' });
+  assert.match(d, /@name        A\n\/\/ @description Does a thing\n\/\/ @match/);
+  assert.equal(writeHeader(d, { description: 'Other' }), d.replace('Does a thing', 'Other'));
+  assert.equal(writeHeader(d, { description: '' }), src);
   assert.equal(readSites('no header'), null);
   const crlf = src.replace(/\n/g, '\r\n');
   assert.equal(writeHeader(crlf, { name: 'B' }), crlf.replace('@name        A', '@name        B'));

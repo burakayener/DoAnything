@@ -183,7 +183,6 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                     <a href={scriptHref(s)} className={`link block font-medium ${s.enabled ? '' : 'text-muted'}`}>
                       {s.name}
                     </a>
-                    {s.description && <span className="block text-sm text-muted">{s.description}</span>}
                     <span className="measured block truncate text-sm text-muted">{s.id}.user.js</span>
                     <span className="mt-1 block md:hidden">
                       <Sites matches={s.matches} excludes={s.excludeMatches} />

@@ -87,7 +87,7 @@ signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.proto
 // ==/UserScript==
 ```
 
-Always write `@description`: one sentence, in the user's language, saying what the script does for them (not how), e.g. `Bilet adımında patlamış mısır menüsü popup'ını açtırmaz`. The extension shows it under the name.
+Always write `@description`: one sentence in English, saying what the script does for the user (not how), e.g. `Stops the popcorn menu popup on the ticket step`. The extension shows it on the script's page.
 
 Id = file name without `.user.js`: `[a-z0-9-]+`, not starting with `_`. One file per site+feature, e.g. `youtube-title-font`. The body runs in a wrapper that provides `signal` (an AbortSignal, aborted when the script is updated, disabled or removed).
 

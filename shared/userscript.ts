@@ -78,8 +78,8 @@ export function readSites(code: string): { matches: string[]; excludes: string[]
   return { matches: get('match'), excludes: get('exclude-match') };
 }
 
-// Rewrites @name and/or the site lines in place; the rest of the header and the body are untouched.
-export function writeHeader(code: string, patch: { name?: string; matches?: string[]; excludes?: string[] }): string {
+// Rewrites @name, @description and/or the site lines in place (an empty description drops its line); the rest of the header and the body are untouched.
+export function writeHeader(code: string, patch: { name?: string; description?: string; matches?: string[]; excludes?: string[] }): string {
   const h = HEADER.exec(code);
   if (!h) return code;
   const nl = h[1]!.endsWith('\r\n') ? '\r\n' : '\n';
@@ -90,6 +90,12 @@ export function writeHeader(code: string, patch: { name?: string; matches?: stri
     const i = lines.findIndex(is('name'));
     if (i >= 0) lines[i] = line('name', patch.name);
     else lines.unshift(line('name', patch.name));
+  }
+  if (patch.description !== undefined) {
+    const i = lines.findIndex(is('description'));
+    const d = patch.description.replace(/[\r\n]+/g, ' ');
+    if (i >= 0) d ? (lines[i] = line('description', d)) : lines.splice(i, 1);
+    else if (d) lines.splice(lines.findIndex(is('name')) + 1, 0, line('description', d));
   }
   if (patch.matches || patch.excludes) {
     const cur = readSites(code)!;
