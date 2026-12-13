@@ -19,7 +19,7 @@ Install one with `da write <id> <file>`. Run only one of the two downloaders at 
 
 - No spoofed client: these are the web player's own formats and URL.
 - Needs the player to have sent at least one SABR request for the video (it does as soon as a visible video loads).
-- On 2026-12-13 SABR answered without a PO token, with or without cookies (stream protection status 1). If YouTube enforces the token, the player's own token, which sits in its request body, would have to be added. That path is written but has not run against a real response, and neither have the handlers for SABR errors, redirects, seeks and context updates.
+- On 2026-12-13 SABR answered without a PO token, with or without cookies (stream protection status 1). The script sends the player's own token, taken from its request body, with every request (on 2026-12-13 it was 10 bytes). Whether that is enough once YouTube enforces the token has not been seen, and the handlers for SABR errors, redirects, seeks and context updates have not run against a real response either.
 
 ## Performance
 
@@ -36,8 +36,11 @@ Time to first media byte: VISIONOS 150 to 310 ms (the player API call plus the i
 What the numbers say:
 
 - **Short parts: SABR is about 4 times faster.** One SABR request returns both formats' init segments and roughly the first 10 to 20 s of media. VISIONOS first needs the player API call, then the index, then the data.
-- **Long parts: VISIONOS is faster.** It fetches 4 byte ranges in parallel. SABR is one request after another, and each answer has to arrive before the next can be asked (the playback cookie and buffered ranges), so 6 minutes took 21 round trips.
+- **Long parts: VISIONOS is faster.** It fetches 4 byte ranges in parallel. SABR is one request after another, and each answer has to arrive before the next can be asked (the playback cookie and buffered ranges), so 6 minutes took 21 round trips. The script therefore splits a part longer than 60 s into up to 4 windows fetched side by side. On 2026-12-13 that took the whole video at 144p from 1473 to 848 ms (same file, byte for byte); 4 minutes at 1080p stayed at 3.5 s, where the connection itself was the limit.
 - **SABR fetches more than asked.** The server sends whole segments and keeps going past the end: for 60 s at 1080p it delivered 81 s of video and 90 s of audio, about 20 % more bytes. The total for the whole video is identical.
+- **Streaming and cancelling (2026-12-13).** The script reads the answer as it arrives and cancels it once every format reaches the end of the part. Bytes read by the script, before / after (same output file, byte for byte): 144p + audio 60 to 70 s 0.71 / 0.56 MB, whole video 11.70 / 11.36 MB, 1080p 120 to 180 s 16.09 / 13.20 MB (time 1171, 1094 / 978, 976 ms; the file is 12.26 MB), 1080p 0 to 240 s 59.2 / 52.2 MB (time 4082, 3480 / 3737, 3210 ms). The sharp preview frame fetches one segment now: 2.3 MB and 170 to 560 ms became 0.6 MB and 60 to 115 ms.
+- Merging is not the bottleneck: joining the segments and `mux()` took 5 to 56 ms for the whole video at 144p (under 7 % of the run) and about 25 ms for 4 minutes at 1080p (under 1 %), so WebAssembly would gain nothing there.
+- A network error or HTTP 5xx is retried up to twice per window (0.5 s, then 1 s apart); checked by injecting a failed and a 503 answer, the file came out identical.
 - The large sharp preview frame in the part picker shows the same pattern: SABR 0.4 to 0.8 s for a new position and 50 ms for one already fetched. VISIONOS took 0.1 to 0.8 s and 15 to 40 ms, with the 4-way parallel ranges (0.9 to 2.5 s with a plain `<video src>`).
 
 These are single-session numbers on one connection; googlevideo's speed varies by node and time. A server near the user and a short part favour SABR; a long, high-resolution part favours VISIONOS.
