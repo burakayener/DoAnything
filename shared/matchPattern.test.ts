@@ -89,3 +89,21 @@ test('globs and runsAt', async () => {
   assert.ok(!runsAt(s, 'https://b.com/x'));
   assert.ok(!runsAt(s, 'https://a.com/private/1'));
 });
+
+test('regex includes: anyOf runs on a match or an include, excludes win', async () => {
+  const { runsAt, runsOn, shownSites } = await import('./matchPattern.ts');
+  const s = { matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: ['https://g.com/*'], includeRegexes: ['/^https:\\/\\/r\\.com\\/x/i'], excludeRegexes: ['/\\/no/'], anyOf: true };
+  assert.ok(runsAt(s, 'https://a.com/'));
+  assert.ok(runsAt(s, 'https://g.com/p'));
+  assert.ok(runsAt(s, 'https://R.com/x/1'));
+  assert.ok(!runsAt(s, 'https://r.com/y'));
+  assert.ok(!runsAt(s, 'https://a.com/no'));
+  assert.ok(runsOn(s, '*://r.com/x*'));
+  assert.ok(!runsOn(s, '*://other.com/*'));
+  assert.deepEqual(shownSites(s).matches, ['https://a.com/*', 'https://g.com/*', '/^https:\\/\\/r\\.com\\/x/i']);
+  // regex-only script has no match entries and is not "every site"
+  const r = { matches: [], excludeMatches: [], includeRegexes: ['/foo/'], anyOf: true };
+  assert.ok(runsOn(r, '*://foo.com/foo*'));
+  assert.ok(!runsOn(r, '*://x.com/*'));
+  assert.deepEqual(shownSites(r).matches, ['/foo/']);
+});

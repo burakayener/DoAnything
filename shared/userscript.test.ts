@@ -9,7 +9,7 @@ test('defaults', () => {
   assert.deepEqual(r, {
     ok: true,
     meta: {
-      name: 'X y', description: '', matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: [], excludeGlobs: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
+      name: 'X y', description: '', matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: [], excludeGlobs: [], includeRegexes: [], excludeRegexes: [], anyOf: false, runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
       version: '', namespace: '', grants: [], connects: [], requires: [], resources: [], updateURL: '', downloadURL: '',
     },
   });
@@ -44,7 +44,7 @@ test('isValidId', () => {
 });
 
 function run(g: object, code: string) {
-  new Function('globalThis', 'console', `return ${code}`)(g, { error() {} });
+  new Function('globalThis', 'console', 'location', `return ${code}`)(g, { error() {} }, (g as any).location);
 }
 
 test('wrapper runs, aborts previous copy, records errors', () => {
@@ -149,7 +149,6 @@ test('unsafe or unsupported headers are refused', () => {
   const bad = (...l: string[]) => { const r = parseHeader(hdr('// @match https://a.com/*', ...l)); assert.equal(r.ok, false); return (r as { error: string }).error; };
   assert.match(bad('// @world main', '// @grant GM_xmlhttpRequest'), /needs the user world/);
   assert.match(bad('// @require http://cdn.x/lib.js'), /https/);
-  assert.match(bad('// @include /^https:\/\/a/'), /regex/);
   assert.match(bad('// @resource onlyname'), /name and a URL/);
 });
 
@@ -162,4 +161,36 @@ test('isNewer, headerVersion, writeHeader downloadURL', async () => {
   assert.equal(headerVersion(hdr('// @version 3.1')), '3.1');
   const c = writeHeader(hdr('// @match https://a.com/*'), { downloadURL: 'https://x/y.user.js' });
   assert.ok(parseHeader(c).ok && (parseHeader(c) as any).meta.downloadURL === 'https://x/y.user.js');
+});
+
+test('regex @include/@exclude are parsed; an invalid one is named', () => {
+  const r = parseHeader(hdr('// @include /^https:\\/\\/a\\.com\\/x/i', '// @exclude /private/', '// @include https://b.com/*'));
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.deepEqual(r.meta.includeRegexes, ['/^https:\\/\\/a\\.com\\/x/i']);
+    assert.deepEqual(r.meta.excludeRegexes, ['/private/']);
+    assert.deepEqual(r.meta.includeGlobs, ['https://b.com/*']);
+    assert.deepEqual(r.meta.matches, []);
+    assert.equal(r.meta.anyOf, true);
+  }
+  const bad = parseHeader(hdr('// @include /(/'));
+  assert.ok(!bad.ok && bad.error.includes('invalid regex in @include: /(/'));
+  // glob-only keeps today's behaviour; @match plus @include is Tampermonkey's OR.
+  const g = parseHeader(hdr('// @include https://b.com/*'));
+  assert.ok(g.ok && !g.meta.anyOf && g.meta.matches[0] === '*://*/*');
+  const both = parseHeader(hdr('// @match https://a.com/*', '// @include https://b.com/*'));
+  assert.ok(both.ok && both.meta.anyOf);
+});
+
+test('the wrapper gate runs the script only where Tampermonkey would', () => {
+  const where = { matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: [], excludeGlobs: [], includeRegexes: ['/^https:\\/\\/b\\.com\\/x/'], excludeRegexes: ['/secret/'], anyOf: true };
+  const at = (href: string) => {
+    const g: any = { location: { href }, ran: 0 };
+    run(g, wrapScript('s1', 'globalThis.ran++', undefined, where));
+    return g.ran === 1;
+  };
+  assert.ok(at('https://a.com/'), 'match');
+  assert.ok(at('https://b.com/x/1'), 'regex include');
+  assert.ok(!at('https://b.com/y'), 'neither');
+  assert.ok(!at('https://a.com/secret'), 'exclude wins');
 });

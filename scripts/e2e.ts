@@ -371,6 +371,26 @@ document.body.dataset.gmN = String(n);
     await until('values dropped with the script', async () => (await mgr.eval(`chrome.storage.local.get('gm:e2e-gm').then(r => Object.keys(r).length)`)) === 0);
   });
 
+  await check('6d. regex @include runs on a matching page only', async () => {
+    const other = base.replace('127.0.0.1', 'localhost');
+    await put('e2e-re', `// ==UserScript==
+// @name        e2e regex
+// @include     /^http:\\/\\/127\\.0\\.0\\.1:\\d+\\//
+// @grant       GM_getValue
+// @noframes
+// ==/UserScript==
+document.body.dataset.re = 'ran';
+`);
+    await sleep(500);
+    const here = await cdp.open_(base);
+    const away = await cdp.open_(other);
+    await until('runs on the matching page', async () => (await here.eval(`document.body.dataset.re ?? ''`)) === 'ran');
+    await sleep(500);
+    eq(await away.eval(`document.body.dataset.re ?? ''`), '', 'non-matching page');
+    for (const t of [here, away]) await cdp.send('Target.closeTarget', { targetId: t.targetId });
+    await da('rm', 'e2e-re');
+  });
+
   await check('6c. GM_download saves from an allowed host and follows no redirect', async () => {
     await put('e2e-dl', `// ==UserScript==
 // @name        e2e dl

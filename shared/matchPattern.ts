@@ -1,21 +1,23 @@
 // Chrome match patterns -> URL test. Used to find open tabs for a script and to filter excludes.
-const cache = new Map<string, ((url: string) => boolean) | null>();
+export type Rules = {
+  matches: string[]; excludeMatches?: string[]; includeGlobs?: string[]; excludeGlobs?: string[];
+  includeRegexes?: string[]; excludeRegexes?: string[];
+  anyOf?: boolean; // Tampermonkey: a match OR an include runs it; otherwise Chrome's rule: a match AND the include globs
+};
 
-function compile(pattern: string): ((url: string) => boolean) | null {
-  if (pattern === '<all_urls>') {
-    return (url) => /^(https?|file|ftp|wss?):/i.test(url);
-  }
-  const m = /^(\*|https?|file|ftp|wss?):\/\/([^/]*)(\/.*)$/.exec(pattern);
-  if (!m) return null;
-  const [, scheme, host, path] = m as unknown as [string, string, string, string];
-  const pathRe = new RegExp('^' + path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
-  return (url) => {
+// Does a script run on this URL? Self-contained: wrapScript stringifies it into the page's wrapper.
+export function runsHere(r: Rules, url: string): boolean {
+  const pat = (pattern: string): boolean => {
+    if (pattern === '<all_urls>') return /^(https?|file|ftp|wss?):/i.test(url);
+    const m = /^(\*|https?|file|ftp|wss?):\/\/([^/]*)(\/.*)$/.exec(pattern);
+    if (!m) return false;
     let u: URL;
     try {
       u = new URL(url);
     } catch {
       return false;
     }
+    const [, scheme, host, path] = m as unknown as [string, string, string, string];
     const s = u.protocol.slice(0, -1);
     if (scheme === '*' ? s !== 'http' && s !== 'https' : s !== scheme) return false;
     if (scheme !== 'file' && host !== '*') {
@@ -25,38 +27,40 @@ function compile(pattern: string): ((url: string) => boolean) | null {
         if (h !== base && !h.endsWith('.' + base)) return false;
       } else if (h !== host) return false;
     }
-    return pathRe.test(u.pathname + u.search);
+    return new RegExp('^' + path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$').test(u.pathname + u.search);
   };
+  // Chrome's include/exclude globs: `*` is any run of characters, `?` one, against the whole URL.
+  const glob = (g: string) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$').test(url);
+  const re = (x: string) => {
+    const i = x.lastIndexOf('/');
+    try {
+      return new RegExp(x.slice(1, i), x.slice(i + 1).replace(/[gy]/g, '')).test(url);
+    } catch {
+      return false;
+    }
+  };
+  if (r.excludeMatches?.some(pat) || r.excludeGlobs?.some(glob) || r.excludeRegexes?.some(re)) return false;
+  if (r.anyOf) return r.matches.some(pat) || !!r.includeGlobs?.some(glob) || !!r.includeRegexes?.some(re);
+  return r.matches.some(pat) && (!r.includeGlobs?.length || r.includeGlobs.some(glob));
 }
 
-export function matchPattern(pattern: string, url: string): boolean {
-  let f = cache.get(pattern);
-  if (f === undefined) cache.set(pattern, (f = compile(pattern)));
-  return f ? f(url) : false;
-}
+export const matchPattern = (pattern: string, url: string): boolean => runsHere({ matches: [pattern] }, url);
 
 export function matchesAny(patterns: string[], url: string): boolean {
   return patterns.some((p) => matchPattern(p, url));
 }
 
-// Chrome's include/exclude globs: `*` is any run of characters, `?` one, against the whole URL.
-export function globMatch(glob: string, url: string): boolean {
-  return new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$').test(url);
-}
+export const globMatch = (glob: string, url: string): boolean => runsHere({ matches: [], anyOf: true, includeGlobs: [glob] }, url);
 
-type Where = { matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[] };
-// Does a script run on this URL? The same rule Chrome applies: a match, the include globs if any, and no exclude.
-export function runsAt(s: Where, url: string): boolean {
-  if (!matchesAny(s.matches, url) || matchesAny(s.excludeMatches, url)) return false;
-  if (s.includeGlobs?.length && !s.includeGlobs.some((g) => globMatch(g, url))) return false;
-  return !s.excludeGlobs?.some((g) => globMatch(g, url));
-}
+type Where = Rules & { excludeMatches: string[] };
+export const runsAt = (s: Where, url: string): boolean => runsHere(s, url);
 
 // ---- site scoping (manager and popup) ----
-// The sites a person reads: a script narrowed by @include globs shows the globs, not "every site".
-export const shownSites = <T extends Where>(s: T): T => (s.includeGlobs?.length ? { ...s, matches: s.includeGlobs } : s);
+// The sites a person reads: a script narrowed by @include globs shows the globs, not "every site"; regexes show verbatim.
+export const shownSites = <T extends Where>(s: T): T =>
+  s.anyOf ? { ...s, matches: [...s.matches, ...(s.includeGlobs ?? []), ...(s.includeRegexes ?? [])] } : s.includeGlobs?.length ? { ...s, matches: s.includeGlobs } : s;
 export const ALL_SITES = '*://*/*';
-export const isValidPattern = (p: string) => compile(p) !== null;
+export const isValidPattern = (p: string) => parts(p) !== null;
 
 type Parts = { scheme: string; host: string; path: string };
 function parts(p: string): Parts | null {
@@ -109,18 +113,21 @@ export function patternsOverlap(a: string, b: string): boolean {
 }
 
 // Would a script with these rules run somewhere inside `pattern`? An exclude only counts when it covers the whole site.
-export function runsOn(s: { matches: string[]; excludeMatches: string[] }, pattern: string): boolean {
+// shortcut: include regexes/globs of an anyOf script are tried on one sample URL of the site, upgrade if a regex splits a site by path.
+export function runsOn(s: Where, pattern: string): boolean {
   const p = parts(pattern);
-  if (!p || !s.matches.some((m) => patternsOverlap(m, pattern))) return false;
+  if (!p) return false;
+  const sample = `${p.scheme === '*' || p.scheme === '<all>' ? 'https' : p.scheme}://${p.host.replace(/^\*\.?/, 'www.').replace(/^www\.$/, 'example.com')}${p.path.replace(/\*/g, '')}`;
+  const incl = s.matches.some((m) => patternsOverlap(m, pattern)) || (!!s.anyOf && runsHere({ matches: [], anyOf: true, includeGlobs: s.includeGlobs, includeRegexes: s.includeRegexes }, sample));
+  if (!incl) return false;
   return !s.excludeMatches.some((e) => {
     const x = parts(e);
     return !!x && x.path === '/*' && hostCovers(x.host, p.host) && schemesMeet(x.scheme, p.scheme);
   });
 }
 
-type Rules = { matches: string[]; excludeMatches: string[] };
 // The sites two scripts both run on: for each overlapping pair, the narrower pattern.
-export function sharedSites(a: Rules, b: Rules): string[] {
+export function sharedSites(a: Where, b: Where): string[] {
   const out = new Set<string>();
   for (const x of a.matches)
     for (const y of b.matches) {

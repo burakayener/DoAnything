@@ -1,3 +1,4 @@
+import { runsHere, type Rules } from './matchPattern.ts';
 export type RunAt = 'document_start' | 'document_end' | 'document_idle';
 export type World = 'USER_SCRIPT' | 'MAIN';
 export type Meta = {
@@ -7,6 +8,9 @@ export type Meta = {
   excludeMatches: string[];
   includeGlobs: string[];
   excludeGlobs: string[];
+  includeRegexes: string[]; // `/source/flags` as written
+  excludeRegexes: string[];
+  anyOf: boolean; // Tampermonkey rule: a match or an include runs it (regexes, or @match with @include)
   runAt: RunAt;
   world: World;
   allFrames: boolean;
@@ -42,7 +46,7 @@ export function parseHeader(code: string): ParseResult {
   const m = /^\s*\/\/ ==UserScript==[ \t]*\r?\n([\s\S]*?)^[ \t]*\/\/ ==\/UserScript==/m.exec(code);
   if (!m) return { ok: false, error: 'missing // ==UserScript== header' };
   const meta: Meta = {
-    name: '', description: '', matches: [], excludeMatches: [], includeGlobs: [], excludeGlobs: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
+    name: '', description: '', matches: [], excludeMatches: [], includeGlobs: [], excludeGlobs: [], includeRegexes: [], excludeRegexes: [], anyOf: false, runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false,
     version: '', namespace: '', grants: [], connects: [], requires: [], resources: [], updateURL: '', downloadURL: '',
   };
   let world: World | null = null;
@@ -58,9 +62,15 @@ export function parseHeader(code: string): ParseResult {
     else if (key === 'exclude-match') val && meta.excludeMatches.push(val);
     else if (key === 'include' || key === 'exclude') {
       if (!val) continue;
-      // Chrome takes globs only; a Tampermonkey regex include cannot be registered.
-      if (/^\/.*\/[a-z]*$/.test(val)) return { ok: false, error: `regex @${key} is not supported, use @match: ${val}` };
-      (key === 'include' ? meta.includeGlobs : meta.excludeGlobs).push(val);
+      const re = /^\/(.*)\/([a-z]*)$/.exec(val);
+      if (re) {
+        try {
+          new RegExp(re[1]!, re[2]);
+        } catch {
+          return { ok: false, error: `invalid regex in @${key}: ${val}` };
+        }
+      }
+      (re ? (key === 'include' ? meta.includeRegexes : meta.excludeRegexes) : key === 'include' ? meta.includeGlobs : meta.excludeGlobs).push(val);
     } else if (key === 'all-frames') frames = val !== 'false';
     else if (key === 'noframes') frames = false;
     else if (key === 'run-at') {
@@ -84,9 +94,11 @@ export function parseHeader(code: string): ParseResult {
     else if (key === 'updateURL') meta.updateURL = val;
     else if (key === 'downloadURL') meta.downloadURL = val;
   }
-  // @include without @match: every page, narrowed by the globs.
-  if (!meta.matches.length && meta.includeGlobs.length) meta.matches.push('*://*/*');
-  if (!meta.matches.length) return { ok: false, error: 'no @match given' };
+  // Regexes cannot be registered with Chrome: such scripts are registered broadly and decide in the wrapper.
+  meta.anyOf = meta.includeRegexes.length > 0 || (meta.matches.length > 0 && meta.includeGlobs.length > 0);
+  // @include globs without @match: every page, narrowed by the globs.
+  if (!meta.matches.length && meta.includeGlobs.length && !meta.anyOf) meta.matches.push('*://*/*');
+  if (!meta.matches.length && !meta.anyOf) return { ok: false, error: 'no @match given' };
   // A script with @grant is written for Tampermonkey: there it runs in every frame unless @noframes,
   // and in the page itself when it needs nothing from the extension.
   const tm = meta.grants.length > 0;
@@ -108,9 +120,11 @@ export function isValidId(id: string): boolean {
 }
 
 // `gm`: an expression giving the script's GM_* names (see shared/gm.ts); scripts without @grant keep the plain, synchronous wrapper.
-export function wrapScript(id: string, body: string, gm?: { runtime: string; names: string[] }): string {
+export function wrapScript(id: string, body: string, gm?: { runtime: string; names: string[] }, where?: Rules): string {
   const ID = JSON.stringify(id);
-  const head = `(() => { const g = (globalThis.__da ??= { ac: {}, errors: {} });
+  // Before anything else, so a page it does not run on sees no GM call and no token use.
+  const gate = where ? `if (!(${runsHere})(${JSON.stringify(where)}, location.href)) return;\n  ` : '';
+  const head = `(() => { ${gate}const g = (globalThis.__da ??= { ac: {}, errors: {} });
   g.ac[${ID}]?.abort(); const signal = (g.ac[${ID}] = new AbortController()).signal;
   delete g.errors[${ID}];
   const fail = (e) => { g.errors[${ID}] = String(e?.stack ?? e); console.error('[da]', ${ID}, e); };`;
