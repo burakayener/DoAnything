@@ -56,7 +56,7 @@ test('sources: note line, ids d1..dN, inline map, external size', async () => {
     '(Zen/Firefox: <script> elements and loaded script files only; eval and worker scripts are not listed)',
     'd1  (inline)  38  map a.js.map',
     'd2  http://a/x.js  40',
-    'd3  http://cdn/y.js  1 lines',
+    'd3  http://cdn/y.js  ?',
   ].join('\n'));
 });
 
@@ -87,4 +87,16 @@ test('source: external body comes from getData when watched', async () => {
   assert.equal(await run(g, { op: 'source', query: 'd3' }), '1: from-cache');
   assert.ok(!calls.some((c) => c[0] === 'script.evaluate' && String(c[1].expression).includes('fetch(')));
   await g.shutdown();
+});
+
+test('sources/source: child frame scripts follow the top frame, fetched from their own context', async () => {
+  const FR = [{ text: 'var f=1;' }, { url: 'http://a/fr.js', length: 9 }];
+  const { g, calls } = fake({
+    'browsingContext.getTree': () => ({ contexts: [{ context: 'c1', children: [{ context: 'c2', children: [] }, { context: 'c3', children: [] }] }] }),
+    'script.evaluate': (p) => (p.expression.includes('document.scripts') ? ok(p.target.context === 'c1' ? LIST : p.target.context === 'c2' ? FR : ok([]).result) : p.expression.includes('fetch(') ? ok('x\nfoo()') : ok(INFO)),
+  });
+  assert.equal(String(await run(g, { op: 'sources' })).split('\n').slice(4).join('\n'), 'd4  (inline)  8\nd5  http://a/fr.js  9');
+  assert.equal(await run(g, { op: 'source', query: 'fr.js', lines: '2:2' }), '2: foo()');
+  const f = calls.findLast((c) => String(c[1].expression).includes('fetch('))!;
+  assert.equal(f[1].target.context, 'c2');
 });

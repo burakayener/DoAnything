@@ -4,7 +4,7 @@ import type { Gecko, Located, Tab } from './session.ts';
 import { decode, getData } from './watch.ts';
 
 type Req = Extract<ExtensionRequest, { op: (typeof INSPECT_OPS)[number] }>;
-type Script = { id: string; url: string; text?: string; length?: number; endLine: number; sourceMapURL?: string };
+type Script = { context: string; id: string; url: string; text?: string; length?: number; endLine: number; sourceMapURL?: string };
 
 const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
 const NOTE = '(Zen/Firefox: <script> elements and loaded script files only; eval and worker scripts are not listed)';
@@ -31,13 +31,23 @@ const SCRIPTS = `(() => {
   return els.map((e) => (e.url ? { ...e, length: size.get(e.url) || undefined } : e));
 })()`;
 
-async function scripts(g: Gecko, context: string): Promise<Script[]> {
+async function pageScripts(g: Gecko, context: string): Promise<Omit<Script, 'id'>[]> {
   const list: { url?: string; text?: string; length?: number }[] = await json(g, context, SCRIPTS);
-  return list.map((e, i) => {
+  return list.map((e) => {
     const text = e.text ?? '';
     const map = e.url ? undefined : /[#@]\s*sourceMappingURL=(\S+)\s*$/.exec(text.slice(-500))?.[1];
-    return { id: `d${i + 1}`, url: e.url ?? '', text: e.url ? undefined : text, length: e.url ? e.length : text.length, endLine: text.split('\n').length - 1, sourceMapURL: map };
+    return { context, url: e.url ?? '', text: e.url ? undefined : text, length: e.url ? e.length : text.length, endLine: text.split('\n').length - 1, sourceMapURL: map };
   });
+}
+
+// Top frame first, then child frames depth-first (Chrome lists scripts in parse order, so no frame grouping to copy); ids d1..dN across all.
+async function scripts(g: Gecko, context: string): Promise<Script[]> {
+  const { contexts } = await g.send('browsingContext.getTree', { root: context });
+  const ids: string[] = [];
+  (function walk(c: any) { if (typeof c?.context === 'string') ids.push(c.context); for (const k of Array.isArray(c?.children) ? c.children : []) walk(k); })(contexts?.[0]);
+  if (ids[0] !== context) ids.unshift(context);
+  const per = await Promise.all(ids.map((id) => pageScripts(g, id).catch((e) => { if (id === context) throw e; return []; }))); // a child that cannot run scripts is skipped
+  return per.flat().map((x, i) => ({ ...x, id: `d${i + 1}` }));
 }
 
 async function inspect(g: Gecko, context: string): Promise<string> {
@@ -71,7 +81,7 @@ async function body(g: Gecko, s: Tab, sc: Script): Promise<string> {
   const data = hit && (await getData(g, s, hit.requestId, 'response'));
   if (data) return data.base64Encoded ? decode(data.body) : data.body;
   try {
-    return await evaluate(g, s.context, `${FETCH}(${JSON.stringify(sc.url)})`);
+    return await evaluate(g, sc.context, `${FETCH}(${JSON.stringify(sc.url)})`);
   } catch (e) {
     throw new Error(`could not fetch ${sc.url} (${e instanceof Error ? e.message : e}); run "da watch ${s.tabId} --reload" first`);
   }

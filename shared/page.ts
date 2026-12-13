@@ -21,7 +21,7 @@ export function frameUrls(t: any): string[] {
 export const keyList = (name: string, k: string[] | null) => `${name}: ${k === null ? '(blocked)' : `${k.length}${k.length ? ` ${k.slice(0, 100).join(', ')}${k.length > 100 ? ', …' : ''}` : ''}`}`;
 
 type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
-export const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? `${sc.endLine + 1} lines`}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
+export const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? (sc.url ? '?' : `${sc.endLine + 1} lines`)}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
 
 export function grepSource(src: string, re: RegExp): string {
   const lines = src.split('\n');

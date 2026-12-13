@@ -88,3 +88,30 @@ test('console: levels, Uncaught prefix, location', () => {
   c.handle('log.entryAdded', null);
   assert.deepEqual(c.entries().map(formatConsoleEntry), ['log  hello  (http://a/:7)', 'warn  careful', 'error  Uncaught Error: boom  (http://a/:7)']);
 });
+
+test('console: RemoteValue args format like the Chrome preview', () => {
+  const n = (value: number) => ({ type: 'number', value });
+  const c = createBidiConsole();
+  const log = (args: any[], text = 'Object(1)') => c.handle('log.entryAdded', { type: 'console', method: 'log', level: 'info', text, args });
+  log([{ type: 'object', value: [['a', n(1)]] }, { type: 'array', value: [n(1), n(2)] }, { type: 'string', value: 's' }, { type: 'null' }, { type: 'undefined' }, { type: 'function' }]);
+  log([{ type: 'object', value: [['n', { type: 'object', value: [] }], ['l', { type: 'array', value: [n(1)] }], ['s', { type: 'string', value: 'x'.repeat(150) }], ['f', { type: 'function' }]] }]);
+  log([{ type: 'object', value: [1, 2, 3, 4, 5, 6].map((i) => [`k${i}`, n(i)]) }, { type: 'array', value: Array.from({ length: 101 }, (_, i) => n(i)) }]);
+  log([{ type: 'map', value: [[n(1), { type: 'string', value: 'v' }]] }, { type: 'set', value: [n(1)] }, { type: 'bigint', value: '5' }, { type: 'number', value: 'NaN' }]);
+  log([{ type: 'error', value: {} }], 'Error: boom');
+  log([null, 7, { type: 'object', value: 'bad' }]);
+  const t = c.entries().map((e) => e.text);
+  assert.equal(t[0], '{a: 1} Array(2) [1, 2] s null undefined ƒ');
+  assert.equal(t[1], `{n: Object, l: Array(1), s: "${'x'.repeat(100)}…", f: ƒ}`);
+  assert.equal(t[2], `{k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, …} Array(101) [${Array.from({ length: 100 }, (_, i) => i).join(', ')}, …]`);
+  assert.equal(t[3], 'Map(1) {1 => "v"} Set(1) {1} 5n NaN');
+  assert.equal(t[4], 'Error: boom');
+  assert.equal(t[5], '  {}');
+});
+
+test('console: only javascript logs with a stack get Uncaught (CORS errors do not)', () => {
+  const c = createBidiConsole();
+  const frame = [{ url: 'http://a/', functionName: '', lineNumber: 0, columnNumber: 0 }];
+  c.handle('log.entryAdded', { type: 'javascript', level: 'error', text: 'Error: x', stackTrace: { callFrames: frame } });
+  c.handle('log.entryAdded', { type: 'javascript', level: 'error', text: 'Cross-Origin Request Blocked: nope' });
+  assert.deepEqual(c.entries().map((e) => e.text), ['Uncaught Error: x', 'Cross-Origin Request Blocked: nope']);
+});
