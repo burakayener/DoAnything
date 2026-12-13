@@ -1,10 +1,11 @@
-import { consoleText, createConsoleLog } from '../../shared/consolelog.ts';
+import { createConsoleLog } from '../../shared/consolelog.ts';
 import { errMsg } from '../../shared/error.ts';
 import { buildHar, harBodies } from '../../shared/har.ts';
-import { createNetLog, describeBody, formatDetail, netJson, netLines } from '../../shared/netlog.ts';
+import { createNetLog, describeBody, formatDetail } from '../../shared/netlog.ts';
 import type { BodyData } from '../../shared/netlog.ts';
 import { CDP_OPS, ONE_SHOT_MS, WATCH_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
+import { notWatched, readLog, requestEntry } from '../../shared/watchlog.ts';
 
 const CDP_TIMEOUT_MS = 8000;
 
@@ -116,7 +117,7 @@ export async function withSession<T>(tabId: number, fn: (s: CdpSession) => Promi
 
 async function watched(tabId: number): Promise<CdpSession> {
   const s = sessions.get(tabId);
-  if (!s?.watching) throw new Error(`tab ${tabId} is not watched: run "da watch ${tabId}" first`);
+  if (!s?.watching) throw notWatched(tabId);
   await touch(s);
   return s;
 }
@@ -169,13 +170,9 @@ export async function handleCdp(req: CdpReq, tabId: number): Promise<unknown> {
     return { tabId, watching: false };
   }
   const s = await watched(tabId);
-  if (req.op === 'net') return req.json ? netJson(s.net.entries(), req) : netLines(s.net.entries(), req);
-  if (req.op === 'console') {
-    return consoleText(s.con, req.clear);
-  }
+  if (req.op === 'net' || req.op === 'console') return readLog(req, s);
   if (req.op === 'req') {
-    const e = s.net.get(req.n);
-    if (!e) throw new Error(`no request #${req.n} in the log (run "da net ${tabId} --all")`);
+    const e = requestEntry(s.net, req.n, tabId);
     const view = { ...e };
     if (e.hasPostData && !e.postData) {
       try {

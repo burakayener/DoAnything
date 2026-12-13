@@ -1,4 +1,4 @@
-import { ACTION_OPS, CDP_OPS, DEVTOOLS_OPS, INSPECT_OPS, type ExtensionRequest, type LocateRequest, type LocateResult } from '../shared/protocol.ts';
+import { ACTION_OPS, CDP_OPS, INSPECT_OPS, type ExtensionRequest, type LocateRequest, type LocateResult } from '../shared/protocol.ts';
 import type { App } from './apps.ts';
 import { handleActions } from './actions.ts';
 import { handleInspect } from './inspect.ts';
@@ -11,7 +11,6 @@ const has = (ops: readonly string[], op: string) => ops.includes(op);
 // Devtools ops of the Gecko host: locate the tab through the extension, then run them over BiDi.
 export function createDriver({ app, askExtension, gecko = geckoFor(app) }: { app: App; askExtension: Ask; gecko?: Gecko }) {
   return {
-    handles: (op: string) => has(DEVTOOLS_OPS, op),
     // Throws on failure; the host turns that into { ok: false, error }.
     async handle(req: ExtensionRequest): Promise<unknown> {
       const loc = await gecko.locate(('tab' in req ? req.tab : 0), (tab) => askExtension({ op: 'locate', tab }));

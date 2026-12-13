@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Button, Icon, ICON } from '~/components/ui';
 import { ALL_SITES, isEverySite, sharedSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
-import type { ScriptInfo } from '../../../shared/sync.ts';
+import type { ScriptInfo } from '../../../shared/registry.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
 type Props = { code: string; setCode: (c: string) => void; selfId: string | null; scripts: ScriptInfo[]; disabled?: boolean };

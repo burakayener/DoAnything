@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, Sites } from '~/components/ui';
 import { shownSites } from '../../../shared/matchPattern.ts';
-import type { ScriptInfo } from '../../../shared/sync.ts';
+import type { ScriptInfo } from '../../../shared/registry.ts';
 import { EXT_GRANTS, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import type { Meta } from '../../../shared/userscript.ts';
 import { readUpdates, writeUpdates } from '../../lib/status.ts';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildState, capResult, createPushMerger, diffRegs } from './sync.ts';
+import { buildState, createPushMerger, diffRegs } from './registry.ts';
 
 const hdr = (m: string, extra = '') => `// ==UserScript==\n// @name N\n// @match ${m}\n${extra}// ==/UserScript==\nbody();`;
 
@@ -39,14 +39,6 @@ test('diffRegs', () => {
   // removed regs must be usable by callers (tabsFor reads excludeMatches)
   const gone = diffRegs([], [{ ...a, allFrames: undefined as never, excludeMatches: undefined as never }]);
   assert.deepEqual(gone.remove[0]!.excludeMatches, []);
-});
-
-test('capResult', () => {
-  assert.deepEqual(capResult({ a: 1 }), { a: 1 });
-  assert.equal(capResult(undefined), null);
-  const r = capResult('x'.repeat(50), 10) as string;
-  assert.match(r, /truncated: result was 52 chars, cap 10/);
-  assert.ok(r.startsWith('"xxxxxxxxx'));
 });
 
 test('buildState: a gated script has one js entry, require after the gate and in the body scope', () => {

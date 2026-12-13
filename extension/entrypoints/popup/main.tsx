@@ -4,7 +4,7 @@ import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
 import { runsHere, shownSites } from '../../../shared/matchPattern.ts';
-import type { ScriptInfo } from '../../../shared/sync.ts';
+import type { ScriptInfo } from '../../../shared/registry.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
 function Action({ icon, label, hint, busy, ...p }: { icon: string; label: string; hint?: string; busy?: boolean; disabled?: boolean; onClick: () => void }) {

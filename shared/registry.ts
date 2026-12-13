@@ -1,4 +1,3 @@
-import { EVAL_RESULT_CAP } from './protocol.ts';
 import type { ScriptFile } from './protocol.ts';
 import { GM_NAMES, gmRuntime } from './gm.ts';
 import { needsExtension, parseHeader, wrapScript } from './userscript.ts';
@@ -110,11 +109,4 @@ export function diffRegs(desired: Reg[], rawCurrent: Reg[]) {
   }
   const remove = current.filter((r) => !want.has(r.id));
   return { add, update, remove };
-}
-
-export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
-  const s = JSON.stringify(value);
-  if (s === undefined) return null;
-  if (s.length <= cap) return value;
-  return `${s.slice(0, cap)}...[truncated: result was ${s.length} chars, cap ${cap}]`;
 }

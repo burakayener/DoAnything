@@ -1,4 +1,4 @@
-import type { Status } from '../../shared/sync.ts';
+import type { Status } from '../../shared/registry.ts';
 
 // The status the background keeps in chrome.storage.session for the UI.
 export const STATUS_KEY = 'status';

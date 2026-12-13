@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { resolvedTheme, setTheme } from './theme.ts';
 import { send } from './api.ts';
-import type { Status } from '../../shared/sync.ts';
+import type { Status } from '../../shared/registry.ts';
 import { siteLabel } from '../../shared/matchPattern.ts';
 import { fromLink, readReview } from '../../shared/userscript.ts';
 

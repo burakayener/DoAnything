@@ -1,6 +1,6 @@
 import { connectAllows } from '../../shared/gm.ts';
 import { errMsg } from '../../shared/error.ts';
-import type { Status } from '../../shared/sync.ts';
+import type { Status } from '../../shared/registry.ts';
 import { isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
 import { fetchBlobUrl } from './gmfetch.ts';

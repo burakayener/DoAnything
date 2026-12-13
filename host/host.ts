@@ -19,7 +19,7 @@ const BROWSER = store.hostBrowser();
 const SOCK = store.sockPath(BROWSER);
 
 // Gecko only: devtools ops run over BiDi in this process; the Chrome host never loads the driver.
-type Driver = { handles(op: string): boolean; handle(req: any): Promise<unknown>; shutdown(): Promise<void> };
+type Driver = { handle(req: any): Promise<unknown>; shutdown(): Promise<void> };
 const driver: Promise<Driver | undefined> =
   BROWSER === 'chrome'
     ? Promise.resolve(undefined)

@@ -4,10 +4,10 @@ import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
 import { handleInspect } from '../lib/inspect.ts';
-import { ACTION_OPS, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
-import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
-import type { Reg, Status } from '../../shared/sync.ts';
+import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts';
+import type { Reg, Status } from '../../shared/registry.ts';
 import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
 import { errMsg } from '../../shared/error.ts';
 import { NAV_TIMEOUT_MS } from '../../shared/page.ts';
@@ -103,22 +103,21 @@ export default defineBackground(() => {
     });
   }
 
+  function answer(id: number, job: Promise<unknown>): void {
+    job.then(
+      (result) => port?.postMessage({ id, ok: true, result }),
+      (e) => port?.postMessage({ id, ok: false, error: errMsg(e) }),
+    );
+  }
+
   function onNative(m: any): void {
     if (m?.op === 'scripts') {
       const all = merge(m);
       if (all) syncQueue = syncQueue.then(() => sync(all)).catch((e) => log('sync', e));
     } else if (import.meta.env.FIREFOX && m?.op === 'locate') {
-      const req = m as LocateRequest;
-      locate(req).then(
-        (result) => port?.postMessage({ id: req.id, ok: true, result }),
-        (e) => port?.postMessage({ id: req.id, ok: false, error: errMsg(e) }),
-      );
+      answer(m.id, locate(m as LocateRequest));
     } else if ((EXTENSION_OPS as readonly string[]).includes(m?.op)) {
-      const req = m as ExtensionRequest;
-      handle(req).then(
-        (result) => port?.postMessage({ id: req.id, ok: true, result }),
-        (e) => port?.postMessage({ id: req.id, ok: false, error: errMsg(e) }),
-      );
+      answer(m.id, handle(m as ExtensionRequest));
     } else if (typeof m?.id === 'number') {
       const p = pending.get(m.id);
       if (!p) return;

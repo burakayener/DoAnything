@@ -104,6 +104,7 @@ async function call(req: Record<string, unknown>): Promise<unknown> {
 
 const readInput = (src: string) => fs.readFileSync(src === '-' ? 0 : src, 'utf8');
 const tab = (s: string) => (/^\d+$/.test(s) ? Number(s) : s);
+const tabLine = (t: { id: number; url: string; title: string }) => `${t.id}\t${t.url}\t${String(t.title).replace(/\s+/g, ' ')}`;
 const arg = (a: string[], i: number, usage: string) => a[i] ?? fail(`usage: da ${usage}`);
 
 // Minimal flag parser: bool flags and value flags are listed; everything else is positional.
@@ -227,7 +228,7 @@ async function main(a: string[]): Promise<void> {
       return;
     case 'tabs': {
       const tabs = (await call({ op: 'tabs' })) as { id: number; url: string; title: string }[];
-      for (const t of tabs) console.log(`${t.id}\t${t.url}\t${String(t.title).replace(/\s+/g, ' ')}`);
+      for (const t of tabs) console.log(tabLine(t));
       return;
     }
     case 'eval': {
@@ -248,7 +249,7 @@ async function main(a: string[]): Promise<void> {
     }
     case 'open': {
       const t = (await call({ op: 'open', url: arg(a, 1, 'open <url>') })) as { id: number; url: string; title: string };
-      console.log(`${t.id}\t${t.url}\t${String(t.title).replace(/\s+/g, ' ')}`);
+      console.log(tabLine(t));
       return;
     }
     case 'close':

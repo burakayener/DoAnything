@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Status } from '../../shared/sync.ts';
+import type { Status } from '../../shared/registry.ts';
 import { errMsg } from '../../shared/error.ts';
 import { readStatus, readUpdates, STATUS_KEY, UPDATES_KEY } from '../lib/status.ts';
 import type { Updates } from '../lib/status.ts';

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, ReviewChip, Toggle } from '~/components/ui';
 import { toPattern } from '../../../shared/matchPattern.ts';
-import type { ScriptInfo } from '../../../shared/sync.ts';
+import type { ScriptInfo } from '../../../shared/registry.ts';
 import { isValidId, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import { RunsOn } from './RunsOn';
 

@@ -29,12 +29,6 @@ function setup(askErr?: string) {
   return { d, calls, asked };
 }
 
-test('handles only devtools ops', () => {
-  const { d } = setup();
-  for (const op of ['watch', 'net', 'click', 'nav', 'inspect', 'shot', 'coverage']) assert.ok(d.handles(op), op);
-  for (const op of ['tabs', 'eval', 'open', 'close', 'status', 'locate']) assert.ok(!d.handles(op), op);
-});
-
 test('locates through the extension, then dispatches to BiDi', async () => {
   const { d, calls, asked } = setup();
   await d.handle({ id: 1, op: 'nav', tab: 'a.com', url: 'http://b/' });

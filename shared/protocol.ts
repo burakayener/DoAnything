@@ -1,4 +1,11 @@
 export const EVAL_RESULT_CAP = 100_000;
+// An eval result as sent back: JSON-able values over the cap become a truncated string.
+export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
+  const s = JSON.stringify(value);
+  if (s === undefined) return null;
+  if (s.length <= cap) return value;
+  return `${s.slice(0, cap)}...[truncated: result was ${s.length} chars, cap ${cap}]`;
+}
 export const REQUEST_TIMEOUT_MS = 10_000;
 // How long a debugger/session stays attached when idle: after a one-shot command, and while watching (net, console).
 export const ONE_SHOT_MS = 2 * 60_000;
