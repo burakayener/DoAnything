@@ -15,7 +15,8 @@ export type CdpSession = {
   tabId: number;
   watching: boolean;
   covering?: boolean; // precise coverage running: keep the session as long as a watch
-  onEvent?: (method: string, params: any) => void; // temporary hook for one-shot calls
+  listeners: Set<(method: string, params: any) => void>; // temporary hooks for one-shot calls
+  listen(fn: (method: string, params: any) => void): () => void; // returns the remover
   net: ReturnType<typeof createNetLog>;
   con: ReturnType<typeof createConsoleLog>;
   timer?: ReturnType<typeof setTimeout>;
@@ -58,6 +59,7 @@ export async function detach(tabId: number, alreadyDetached = false): Promise<vo
   sessions.delete(tabId);
   clearTimeout(s.timer);
   s.watching = false;
+  s.listeners.clear();
   s.net.clear();
   s.con.clear();
   if (!alreadyDetached) await chrome.debugger.detach({ tabId }).catch(() => {});
@@ -65,7 +67,11 @@ export async function detach(tabId: number, alreadyDetached = false): Promise<vo
 
 function make(tabId: number): CdpSession {
   return {
-    tabId, watching: false, net: createNetLog(), con: createConsoleLog(),
+    tabId, watching: false, net: createNetLog(), con: createConsoleLog(), listeners: new Set(),
+    listen(fn) {
+      this.listeners.add(fn);
+      return () => void this.listeners.delete(fn);
+    },
     send(method, params) {
       let t: ReturnType<typeof setTimeout>;
       const timeout = new Promise<never>((_, rej) => (t = setTimeout(() => rej(new Error(`CDP ${method} timed out`)), CDP_TIMEOUT_MS)));
@@ -120,7 +126,7 @@ async function watched(tabId: number): Promise<CdpSession> {
 export function initCdp(): void {
   chrome.debugger.onEvent.addListener((src, method, params) => {
     const s = src.tabId !== undefined ? sessions.get(src.tabId) : undefined;
-    s?.onEvent?.(method, params);
+    if (s) for (const fn of [...s.listeners]) fn(method, params);
     if (!s?.watching) return;
     s.net.handle(method, params);
     s.con.handle(method, params);

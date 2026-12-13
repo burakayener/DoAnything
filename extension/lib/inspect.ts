@@ -21,19 +21,19 @@ async function evaluate(s: CdpSession, expression: string): Promise<any> {
 // Debugger.enable replays scriptParsed for existing scripts; the hook is removed and the Debugger disabled right after.
 async function withDebugger<T>(s: CdpSession, fn: (scripts: Script[]) => Promise<T>): Promise<T> {
   const scripts: Script[] = [];
-  s.onEvent = (m, p) => {
+  const stop = s.listen((m, p) => {
     if (m === 'Debugger.paused') void s.send('Debugger.resume').catch(() => {}); // never leave the user's tab frozen
     if (m === 'Debugger.scriptParsed') scripts.push({ id: p.scriptId, url: p.url, length: p.length, endLine: p.endLine, sourceMapURL: p.sourceMapURL });
-  };
+  });
   try {
     await s.send('Debugger.enable');
     await s.send('Debugger.setSkipAllPauses', { skip: true }); // ignores `debugger;` statements and pause-on-exception
   } catch (e) {
-    s.onEvent = undefined;
+    stop();
     await s.send('Debugger.disable').catch(() => {});
     throw e;
   }
-  s.onEvent = undefined;
+  stop();
   try {
     return await fn(scripts);
   } finally {
