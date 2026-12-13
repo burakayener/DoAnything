@@ -1,0 +1,48 @@
+# Decisions and roadmap
+
+Only the decisions taken and why. The details are in PLAN.md (phase 1), PLAN-2.md (phase 2) and PLAN-3.md (phase 3).
+
+## Decisions
+
+### Core (phase 1)
+- **The agent writes userscripts with no approval step.** They run right away in open tabs and on every later visit.
+- **The scripts directory is the single source of truth** (`~/.doanything/scripts`). `*.user.js` means enabled, `*.user.js.disabled` means disabled. The browser UI also writes through the host, so every change takes one path.
+- **The `da` CLI talks to a Node host over a unix socket, and the host talks to the extension over native messaging.** There is no `externally_connectable`, no `web_accessible_resources` and no remote code.
+- **A wrapper `AbortController` runs each script.** Re-running a script aborts the old copy, so listeners do not pile up.
+- **Node runs `.ts` directly**, so the host and CLI need no build step. The extension uses WXT, React and Tailwind.
+
+### Inspection (phase 2)
+- **Chrome uses `chrome.debugger` (CDP), attached per tab for a short time.** Attachment ends after 2 min idle, or 15 min while watching.
+- **Every buffer has a limit.** Bodies are not copied; they are fetched from Chrome on demand.
+- **Secret headers are redacted by default** (`--raw` turns this off). `inspect` never shows storage or cookie values.
+
+### Zen / Firefox (phase 3)
+- **Zen is the first target, Firefox release the second.**
+- **Gecko has no CDP, so devtools ops go through WebDriver BiDi from the native host** (the `firefox/` package). The extension cannot reach BiDi.
+- **There is one WXT extension, built twice** (`chrome-mv3`, `firefox-mv3`), rather than a second extension package.
+- **Setup is easy:** `./install.sh` plus one click, `da start` for remote control, and `da doctor` to say what is broken.
+- **Zen uses an unsigned XPI** (Zen honors `xpinstall.signatures.required=false`). Firefox release uses an AMO-signed XPI.
+- **Ops Gecko cannot do fail with a clear error**, never a fake result: `listeners`, `ax`, `coverage`. `sources`/`source` are partial.
+- **`da start --restart` does not quit the user's browser itself:** the user quits it (Cmd+Q). `browser.close` does not quit Zen.
+- **Known risks are accepted and written down:** the remote port has no password, `navigator.webdriver` is `true`, and only one automation client can run at a time.
+
+### Sync
+- **The host syncs, not the extension.** Each user runs their own Cloudflare Worker + D1 (`server/`); there is no shared service.
+- **Writes are compare-and-swap by `rev`.** Only a tombstone deletes a local script. On a conflict the local edit is kept as a disabled `<id>-conflict` script.
+- **Cloudflare work uses the `cf` CLI**, not wrangler.
+
+### Tampermonkey compatibility
+- **When compatibility and security conflict, security wins (aim for the sweet spot).** A compat feature is added only if it costs no security and little code: regex `@include`, `GM_addValueChangeListener`, xhr abort, `responseType: document`.
+- **Skipped on purpose:** the `@connect` permission prompt, following redirects, streaming xhr, and downloads over 4 min.
+
+### Release
+- **A `v*` tag triggers CI**, which builds, signs (AMO) and publishes. The AMO keys live only in GitHub secrets.
+- **With a release, `install.sh` downloads the prebuilt build**, so users need no pnpm.
+
+## Roadmap
+
+| Status | Item |
+|---|---|
+| Next | First release: push the `v0.1.0` tag. This is the first CI run and the first AMO signing. |
+| Later, if needed | Firefox DevTools protocol (RDP) for the Gecko gaps (`listeners`, `ax`, `coverage`, full `sources`, initiator, WS frames). Decide with a 1-day spike per op. |
+| Only on request | The skipped Tampermonkey items (`@connect`, redirects, streaming/long downloads). |
