@@ -7,13 +7,13 @@ import type { Gecko, Located, Tab } from './session.ts';
 const HAR_BODY_BUDGET = 20_000_000; // total body chars in one HAR, keeps the native message small
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const TEXTY = /text|json|xml|javascript|html|x-www-form|svg/i;
-const decode = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+export const decode = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 const GONE = /no such network data|no such request|not found/i;
 
 type Req = Extract<ExtensionRequest, { op: (typeof CDP_OPS)[number] }>;
 type Data = { body: string; base64Encoded: boolean };
 
-async function getData(g: Gecko, s: Tab, requestId: string, dataType: 'response' | 'request'): Promise<Data | null> {
+export async function getData(g: Gecko, s: Tab, requestId: string, dataType: 'response' | 'request'): Promise<Data | null> {
   if (!s.collector) return null;
   try {
     const r = await g.send('network.getData', { dataType, request: requestId, collector: s.collector });

@@ -1,0 +1,106 @@
+import { frameUrls, grepSource, keyList, PAGE_INFO, sourceLine } from '../shared/page.ts';
+import { EVAL_RESULT_CAP, type INSPECT_OPS, type ExtensionRequest } from '../shared/protocol.ts';
+import type { Gecko, Located, Tab } from './session.ts';
+import { decode, getData } from './watch.ts';
+
+type Req = Extract<ExtensionRequest, { op: (typeof INSPECT_OPS)[number] }>;
+type Script = { id: string; url: string; text?: string; length?: number; endLine: number; sourceMapURL?: string };
+
+const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
+const NOTE = '(Zen/Firefox: <script> elements and loaded script files only; eval and worker scripts are not listed)';
+const NO = {
+  listeners: 'no API exposes event listeners); try: da source <tab> <url> --grep addEventListener',
+  ax: 'WebDriver BiDi has no accessibility tree)',
+  coverage: 'no debugger API)',
+} as const;
+
+function unwrap(r: any): any {
+  if (r?.type === 'exception') throw new Error(r.exceptionDetails?.exception?.value ?? r.exceptionDetails?.text ?? 'script error');
+  return r?.result?.value;
+}
+const evaluate = (g: Gecko, context: string, expression: string) =>
+  g.send('script.evaluate', { expression, target: { context }, awaitPromise: true, resultOwnership: 'none' }).then(unwrap);
+const json = async (g: Gecko, context: string, expression: string) => JSON.parse(await evaluate(g, context, `Promise.resolve(${expression}).then((r) => JSON.stringify(r))`));
+
+// <script> elements in document order, then resource-timing scripts no element names (dynamic ones removed after load).
+const SCRIPTS = `(() => {
+  const els = [...document.scripts].map((s) => (s.src ? { url: s.src } : { text: s.text }));
+  const seen = new Set(els.map((e) => e.url));
+  const size = new Map(performance.getEntriesByType('resource').map((e) => [e.name, e.decodedBodySize]));
+  for (const e of performance.getEntriesByType('resource')) if (e.initiatorType === 'script' && !seen.has(e.name)) { seen.add(e.name); els.push({ url: e.name }); }
+  return els.map((e) => (e.url ? { ...e, length: size.get(e.url) || undefined } : e));
+})()`;
+
+async function scripts(g: Gecko, context: string): Promise<Script[]> {
+  const list: { url?: string; text?: string; length?: number }[] = await json(g, context, SCRIPTS);
+  return list.map((e, i) => {
+    const text = e.text ?? '';
+    const map = e.url ? undefined : /[#@]\s*sourceMappingURL=(\S+)\s*$/.exec(text.slice(-500))?.[1];
+    return { id: `d${i + 1}`, url: e.url ?? '', text: e.url ? undefined : text, length: e.url ? e.length : text.length, endLine: text.split('\n').length - 1, sourceMapURL: map };
+  });
+}
+
+async function inspect(g: Gecko, context: string): Promise<string> {
+  const info = await json(g, context, PAGE_INFO);
+  const { contexts } = await g.send('browsingContext.getTree', { root: context });
+  const urls = frameUrls({ frame: { url: '' }, childFrames: contexts.map(function f(c: any): any { return { frame: c, childFrames: (c.children ?? []).map(f) }; }) }).slice(1);
+  const hosts = new Set(urls.flatMap((u) => { try { return [new URL(u).hostname]; } catch { return []; } }));
+  const { cookies: all } = await g.send('storage.getCookies', { partition: { type: 'context', context } });
+  const cookies = (all as any[]).filter((c) => [...hosts].some((h) => h === c.domain.replace(/^\./, '') || h.endsWith(`.${c.domain.replace(/^\./, '')}`)));
+  const out = [
+    `url: ${info.url}`,
+    `title: ${info.title}`,
+    `frames: ${urls.length}`,
+    `scripts: ${(await scripts(g, context)).length}`,
+    keyList('localStorage', info.local),
+    keyList('sessionStorage', info.session),
+    `cookies: ${cookies.length}`,
+    ...cookies.slice(0, 100).map((c) => `  ${c.name}  ${c.domain}${c.httpOnly ? '  httpOnly' : ''}`),
+    `serviceWorkers: ${info.sw.length ? info.sw.join(', ') : 0}`,
+    `resources: ${Object.entries(info.res).map(([k, v]) => `${k} ${v}`).join(', ') || 0}`,
+  ];
+  if (info.mcp) out.push(`webmcp tools: ${info.mcp.length ? info.mcp.join(', ') : 0}`);
+  return out.join('\n');
+}
+
+const FETCH = `(async (u) => { const r = await fetch(u, { cache: 'force-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })`;
+
+async function body(g: Gecko, s: Tab, sc: Script): Promise<string> {
+  if (sc.text !== undefined) return sc.text;
+  const hit = s.watching ? s.net.entries().findLast((e) => e.url === sc.url && !e.error && e.status !== undefined) : undefined;
+  const data = hit && (await getData(g, s, hit.requestId, 'response'));
+  if (data) return data.base64Encoded ? decode(data.body) : data.body;
+  try {
+    return await evaluate(g, s.context, `${FETCH}(${JSON.stringify(sc.url)})`);
+  } catch (e) {
+    throw new Error(`could not fetch ${sc.url} (${e instanceof Error ? e.message : e}); run "da watch ${s.tabId} --reload" first`);
+  }
+}
+
+async function source(g: Gecko, s: Tab, query: string, grep?: string, range?: string): Promise<string> {
+  const all = await scripts(g, s.context);
+  const hits = all.filter((x) => x.id === query);
+  if (!hits.length) hits.push(...all.filter((x) => x.url.includes(query)));
+  if (!hits.length) throw new Error(`no script matches "${query}" (run "da sources")`);
+  if (hits.length > 1 && !hits.every((h) => h.url === hits[0]!.url)) throw new Error(`"${query}" is ambiguous:\n${hits.slice(0, 20).map(sourceLine).join('\n')}`);
+  const src = await body(g, s, hits[0]!);
+  if (grep) return cap(grepSource(src, new RegExp(grep)));
+  const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
+  if (range && !m) throw new Error('--lines must look like a:b');
+  const [a, b] = m ? [Number(m[1]), Number(m[2])] : [1, 200];
+  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n'));
+}
+
+export function handleInspect(g: Gecko, req: Req, loc: Located): Promise<unknown> {
+  if (req.op === 'listeners' || req.op === 'ax' || req.op === 'coverage') {
+    return Promise.reject(new Error(`${req.op} is not available in Firefox/Zen (${NO[req.op]}`));
+  }
+  return g.withTab(loc, async (s) => {
+    switch (req.op) {
+      case 'inspect': return inspect(g, s.context);
+      case 'shot': return `data:image/png;base64,${(await g.send('browsingContext.captureScreenshot', { context: s.context })).data}`;
+      case 'sources': return cap([NOTE, ...(await scripts(g, s.context)).map(sourceLine)].join('\n'));
+      default: return source(g, s, req.query, req.grep, req.lines);
+    }
+  });
+}
