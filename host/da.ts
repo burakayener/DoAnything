@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
@@ -43,6 +45,7 @@ const HELP = `da - DoAnything CLI
   da sync                      sync scripts with your server once: pushed/pulled/conflicts
   da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
   da sync status               last sync time/result/error and open <id>-conflict scripts
+  da doctor [--home <dir>]     check every link (read-only): ✓/✗ per browser, with the fix command
   --browser chrome|zen|firefox  (anywhere, or env DA_BROWSER) pick the browser when several are connected`;
 
 class Fail extends Error {}
@@ -300,6 +303,31 @@ async function main(a: string[]): Promise<void> {
       const port = o.port === undefined ? undefined : Number(o.port);
       if (port !== undefined && !(port > 0 && port < 65536)) fail('--port must be 1-65535');
       return (await import('../firefox/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
+    }
+    case 'doctor': {
+      const hi = a.indexOf('--home');
+      const home = path.resolve(hi > 0 ? (a[hi + 1] ?? fail('--home needs a value')) : os.homedir());
+      const { doctor } = await import('./doctor.ts');
+      const { installed } = await import('../firefox/apps.ts');
+      const { readConfig } = await import('../firefox/config.ts');
+      const { defaultProfile } = await import('../firefox/profile.ts');
+      const cfg = readConfig();
+      const r = await doctor({
+        home,
+        platform: process.platform,
+        geckoApps: installed({ home, platform: process.platform, exists: fs.existsSync, onPath: (b) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, b)).find((p) => fs.existsSync(p)) }),
+        ports: Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, v.port])),
+        exists: fs.existsSync,
+        read: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
+        profile: defaultProfile,
+        sock: alive,
+        status: async (b) => { wanted = b; try { return (await call({ op: 'status' })) as never; } catch { return undefined; } },
+        remote: (await import('../firefox/launch.ts')).defaultDeps().remote,
+      });
+      console.log(r.lines.join('\n'));
+      console.log(r.ok ? 'all good' : 'some checks failed; run the FIX commands above');
+      if (!r.ok) process.exitCode = 1;
+      return;
     }
     case 'sync':
       return sync(a);

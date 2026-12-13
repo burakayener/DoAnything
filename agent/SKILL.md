@@ -153,6 +153,6 @@ signal.addEventListener('abort', () => mo.disconnect());
 
 ## Troubleshooting
 
-- "host is not running": Chrome is closed or the extension is not installed/enabled.
+- "DoAnything is not connected to a browser", or any connection error: run `da doctor` and follow its FIX lines (it checks every link and changes nothing).
 - Script written but not applying: the extension's "Allow User Scripts" toggle is off (chrome://extensions, extension details). Check the popup status.
 - `da shot <tab> <out.png>` only works for the visible (active) tab of a window.
