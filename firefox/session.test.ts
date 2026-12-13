@@ -70,6 +70,15 @@ test('locate: contexts scripts cannot reach never match; cache skips the scan; n
   await g.shutdown();
 });
 
+test('session open subscribes once, globally, to contextDestroyed', async () => {
+  const { g, calls } = fake({ a: 'n' });
+  await g.locate(5, ask(5, 'n'));
+  const subs = calls.filter((c) => c[0] === 'session.subscribe');
+  assert.equal(subs.length, 1);
+  assert.deepEqual(subs[0]![1], { events: ['browsingContext.contextDestroyed'] });
+  await g.shutdown();
+});
+
 test('contextDestroyed drops the cache entry and the tab state', async () => {
   const { g, emit } = fake({ a: 'n' });
   const l = await g.locate(5, ask(5, 'n'));

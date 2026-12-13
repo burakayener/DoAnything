@@ -73,9 +73,14 @@ export function createGecko(open: () => Promise<Opened>) {
 
   async function bidi(): Promise<Bidi> {
     if (!sess) {
-      const p = open();
+      // one global subscription so closed tabs drop their cache and state
+      const p = open().then(async (s) => {
+        s.bidi.on(dispatch);
+        await s.bidi.send('session.subscribe', { events: ['browsingContext.contextDestroyed'] }).catch(() => {});
+        return s;
+      });
       sess = p;
-      p.then((s) => s.bidi.on(dispatch), () => void (sess === p && (sess = undefined)));
+      p.catch(() => void (sess === p && (sess = undefined)));
     }
     return (await sess).bidi;
   }
