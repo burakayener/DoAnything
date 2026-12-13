@@ -24,6 +24,8 @@ Options (passed through): `--user-data-dir <dir>` to also register the host for 
 
 Just ask your agent, e.g. "on youtube.com make titles use a serif font". The installed skill (`agent/SKILL.md`) does the rest. Scripts are plain files in `~/.doanything/scripts`; the popup and manager page also edit them.
 
+Tampermonkey scripts run too: open a script's https `.user.js` link (for example the install button on greasyfork.org) and DoAnything shows what it can do before you install it. Most `GM_*` functions, `@require`, `@resource`, `@include` and `@connect` are supported; see the skill for the list.
+
 ## `da` commands
 
 ```
@@ -45,6 +47,10 @@ scripts:  da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
 - The data dir is 0700, the `da` socket 0600; only your user can use it.
 - No page-to-extension channel (no `externally_connectable`, no web-accessible resources, no page-facing content script).
 - Scripts run in the isolated USER_SCRIPT world by default; `@world main` is opt-in per script.
+- Tampermonkey scripts: a script whose `@grant` needs the extension (storage, requests, tabs, notifications, menu, downloads) runs in its own user-script world and proves which script it is with an HMAC token only that world holds; each call is checked against its `@grant` list. Such grants are refused for `@world main`, where the page could reach them.
+- `GM_xmlhttpRequest` and `GM_download` reach only the page's own host and the hosts in `@connect`, checked again after redirects.
+- `@require` and `@resource` are https only on every redirect hop, never local addresses, capped at 2 MB, downloaded once and pinned (`#sha256=` checked); nothing is fetched for a script that is off.
+- Opening an https `.user.js` link shows an install page listing what the script can do; it can be installed turned off for review. Updates are found daily and never applied without that page.
 
 ## Uninstall
 
