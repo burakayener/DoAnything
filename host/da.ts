@@ -17,7 +17,7 @@ const HELP = `da - DoAnything CLI
                                requests: n METHOD status type ms size url <- initiator (API traffic unless --all)
   da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (secrets redacted)
   da har <tab> <out.har> [--raw]  export the log as HAR 1.2
-  da net-diff <a.json> <b.json>  compare two `da net --json` captures: + added, - removed, ~ changed (no host needed)
+  da net-diff <a.json> <b.json>  compare two "da net --json" captures: + added, - removed, ~ changed (no host needed)
   da console <tab> [--clear]   console output and uncaught errors since watch
   da inspect <tab>             page summary: frames, scripts, storage keys, cookie names, service workers, resources
   da listeners <tab> <selector> [--ancestors]  event listeners of an element (and ancestors, window)
