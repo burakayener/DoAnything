@@ -128,7 +128,7 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
       </div>
       {!old && (
         <p className="text-sm text-muted">
-          Not sure about it? Install it turned off, then ask your coding agent to review the script <span className="measured">{id}</span> before you turn it on.
+          Not sure about it? Install it turned off, then ask your coding agent to review the script <span className="measured whitespace-nowrap">{id}</span> before you turn it on.
         </p>
       )}
     </section>
