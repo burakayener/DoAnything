@@ -3,13 +3,38 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 
 export type ScriptFile = { id: string; code: string; enabled: boolean };
 
-// da -> host -> extension
+type Tab = number | string;
+
+// da -> host -> extension. The host forwards exactly these ops.
 export type ExtensionRequest =
   | { id: number; op: 'tabs' }
-  | { id: number; op: 'eval'; tab: number | string; code: string }
-  | { id: number; op: 'shot'; tab: number | string }
+  | { id: number; op: 'eval'; tab: Tab; code: string }
+  | { id: number; op: 'shot'; tab: Tab }
   | { id: number; op: 'open'; url: string }
-  | { id: number; op: 'close'; tab: number | string };
+  | { id: number; op: 'close'; tab: Tab }
+  | { id: number; op: 'watch'; tab: Tab; reload?: boolean }
+  | { id: number; op: 'unwatch'; tab: Tab }
+  | { id: number; op: 'net'; tab: Tab; all?: boolean; grep?: string; json?: boolean }
+  | { id: number; op: 'req'; tab: Tab; n: number; raw?: boolean }
+  | { id: number; op: 'har'; tab: Tab; raw?: boolean }
+  | { id: number; op: 'console'; tab: Tab; clear?: boolean }
+  | { id: number; op: 'inspect'; tab: Tab }
+  | { id: number; op: 'listeners'; tab: Tab; selector: string; ancestors?: boolean }
+  | { id: number; op: 'ax'; tab: Tab; selector?: string }
+  | { id: number; op: 'sources'; tab: Tab }
+  | { id: number; op: 'source'; tab: Tab; query: string; grep?: string; lines?: string }
+  | { id: number; op: 'coverage'; tab: Tab; action: 'start' | 'stop' }
+  | { id: number; op: 'click'; tab: Tab; selector: string }
+  | { id: number; op: 'type'; tab: Tab; selector: string; text: string }
+  | { id: number; op: 'key'; tab: Tab; key: string }
+  | { id: number; op: 'nav'; tab: Tab; url: string }
+  | { id: number; op: 'wait'; tab: Tab; selector: string; ms?: number };
+
+export const EXTENSION_OPS = [
+  'tabs', 'eval', 'shot', 'open', 'close',
+  'watch', 'unwatch', 'net', 'req', 'har', 'console', 'inspect', 'listeners', 'ax', 'sources', 'source', 'coverage',
+  'click', 'type', 'key', 'nav', 'wait',
+] as const satisfies readonly ExtensionRequest['op'][];
 
 // extension -> host
 export type HostRequest =
