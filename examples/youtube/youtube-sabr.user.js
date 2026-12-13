@@ -282,7 +282,7 @@ function dialog(title, sub, view) {
   x.setAttribute('aria-label', 'Close');
   x.append(svg(CLOSE));
   x.addEventListener('click', () => dlg.close());
-  dlg.addEventListener('click', (e) => e.target === dlg && dlg.close()); // backdrop
+  dlg.closedBy = 'any'; // the browser's light dismiss: closes only when pressed and released outside the box, not on its padding
   dlg.addEventListener('close', () => { dlg?.remove(); dlg = null; });
   const head = el('div', 'head');
   head.append(el('h2', '', title), x);
