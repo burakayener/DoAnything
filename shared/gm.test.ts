@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { connectAllows } from './gm.ts';
+import { buildState } from './sync.ts';
+
+const hdr = (...l: string[]) => ['// ==UserScript==', '// @name G', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n');
+
+// Runs a registration's code in a fake page whose chrome.runtime answers like background.ts would.
+async function run(code: string, answer: (m: any) => unknown) {
+  const sent: any[] = [];
+  const ctx: any = {
+    console, URL, TextDecoder, Uint8Array, ArrayBuffer, Blob, URLSearchParams, atob, btoa, AbortController, JSON, Object, Promise, Error, String, Number,
+    location: { href: 'https://a.com/p' },
+    window: {},
+    chrome: { runtime: { sendMessage: async (m: any) => (sent.push(m), { result: answer(m) }) } },
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const js of code) vm.runInContext(js, ctx);
+  await new Promise((r) => setTimeout(r, 10));
+  return { ctx, sent };
+}
+
+test('GM runtime: values preload, set, xhr, and only granted names exist', async () => {
+  const body = `globalThis.out = { v: GM_getValue('k', 'dflt'), missing: GM_getValue('nope', 7), download: typeof GM_download, info: GM_info.script.name };
+GM_setValue('n', { a: 1 });
+GM_xmlhttpRequest({ url: '/api', responseType: 'json', onload: (r) => (globalThis.out.xhr = r.response) });`;
+  const { regs } = buildState([{ id: 's', code: hdr('// @grant GM_getValue', '// @grant GM_setValue', '// @grant GM_xmlhttpRequest') + '\n' + body, enabled: true }], () => 'tok');
+  const r = regs[0]!;
+  assert.equal(r.worldId, 's');
+  const { ctx, sent } = await run(r.js.map((j) => j.code) as never, (m) =>
+    m.op === 'values' ? { k: 'stored' } : m.op === 'xhr' ? { status: 200, statusText: 'OK', finalUrl: m.req.url, headers: '', mime: 'application/json', b64: btoa('{"ok":true}') } : null,
+  );
+  assert.equal(ctx.__da.errors.s, undefined);
+  assert.deepEqual({ ...ctx.out, xhr: { ...ctx.out.xhr } }, { v: 'stored', missing: 7, download: 'undefined', info: 'G', xhr: { ok: true } });
+  assert.ok(sent.every((m) => m.id === 's' && m.token === 'tok'));
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.find((m) => m.op === 'set'))), { id: 's', token: 'tok', op: 'set', key: 'n', value: { a: 1 } });
+  assert.equal(sent.find((m) => m.op === 'xhr').req.url, 'https://a.com/api');
+});
+
+test('GM runtime: @grant none runs in the page with no token and no messaging', async () => {
+  const { regs } = buildState([{ id: 'p', code: hdr('// @grant none') + '\nglobalThis.out = [typeof GM_setValue, unsafeWindow === window];', enabled: true }], () => 'tok');
+  assert.equal(regs[0]!.world, 'MAIN');
+  assert.equal(regs[0]!.worldId, undefined);
+  assert.ok(!regs[0]!.js.at(-1)!.code.includes('"tok"'));
+  const { ctx, sent } = await run(regs[0]!.js.map((j) => j.code) as never, () => null);
+  assert.deepEqual([...ctx.out], ['undefined', true]);
+  assert.equal(sent.length, 0);
+});
+
+test('requires run first, in order', async () => {
+  const { regs } = buildState([{ id: 'r', code: hdr('// @grant none') + '\nglobalThis.out = globalThis.lib;', enabled: true, requires: ['globalThis.lib = 1', 'globalThis.lib += 1'] }]);
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, () => null);
+  assert.equal(ctx.out, 2);
+});
+
+test('a download error keeps the script unregistered and shows the error', () => {
+  const { regs, infos } = buildState([{ id: 'e', code: hdr('// @require https://x/y.js'), enabled: true, error: 'could not fetch https://x/y.js' }]);
+  assert.equal(regs.length, 0);
+  assert.equal(infos[0]!.error, 'could not fetch https://x/y.js');
+  assert.equal(infos[0]!.name, 'G');
+});
+
+test('connectAllows', () => {
+  assert.ok(connectAllows([], 'a.com', 'a.com'));
+  assert.ok(!connectAllows([], 'b.com', 'a.com'));
+  assert.ok(connectAllows(['b.com'], 'api.b.com', 'a.com'));
+  assert.ok(!connectAllows(['b.com'], 'evilb.com', 'a.com'));
+  assert.ok(connectAllows(['*'], 'x.y', 'a.com'));
+});

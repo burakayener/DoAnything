@@ -107,14 +107,22 @@ export function isValidId(id: string): boolean {
   return id.length <= 64 && /^[a-z0-9][a-z0-9-]*$/.test(id);
 }
 
-export function wrapScript(id: string, body: string): string {
+// `gm`: an expression giving the script's GM_* names (see shared/gm.ts); scripts without @grant keep the plain, synchronous wrapper.
+export function wrapScript(id: string, body: string, gm?: { runtime: string; names: string[] }): string {
   const ID = JSON.stringify(id);
-  return `(() => { const g = (globalThis.__da ??= { ac: {}, errors: {} });
+  const head = `(() => { const g = (globalThis.__da ??= { ac: {}, errors: {} });
   g.ac[${ID}]?.abort(); const signal = (g.ac[${ID}] = new AbortController()).signal;
   delete g.errors[${ID}];
+  const fail = (e) => { g.errors[${ID}] = String(e?.stack ?? e); console.error('[da]', ${ID}, e); };`;
+  if (!gm) return `${head}
   try {
 ${body}
-  } catch (e) { g.errors[${ID}] = String(e?.stack ?? e); console.error('[da]', ${ID}, e); } })();`;
+  } catch (e) { fail(e); } })();`;
+  return `${head}
+  (async () => { const s = await ${gm.runtime};
+  (function (signal, ${gm.names.join(', ')}) {
+${body}
+  }).call(globalThis, signal, ${gm.names.map((n) => `s.${n}`).join(', ')}); })().catch(fail); })();`;
 }
 
 export function abortSnippet(id: string): string {

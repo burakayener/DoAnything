@@ -1,7 +1,8 @@
 export const EVAL_RESULT_CAP = 100_000;
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-export type ScriptFile = { id: string; code: string; enabled: boolean };
+// `requires` and `resources` are the downloaded @require/@resource files; `error` is set while they cannot be had.
+export type ScriptFile = { id: string; code: string; enabled: boolean; requires?: string[]; resources?: Record<string, { mime: string; b64: string }>; error?: string };
 
 type Tab = number | string;
 

@@ -1,6 +1,7 @@
 import { EVAL_RESULT_CAP } from './protocol.ts';
 import type { ScriptFile } from './protocol.ts';
-import { parseHeader, wrapScript } from './userscript.ts';
+import { GM_NAMES, gmRuntime } from './gm.ts';
+import { needsExtension, parseHeader, wrapScript } from './userscript.ts';
 import type { RunAt, World } from './userscript.ts';
 
 export type Reg = {
@@ -12,11 +13,12 @@ export type Reg = {
   runAt: RunAt;
   world: World;
   allFrames: boolean;
+  worldId?: string;
   js: { code: string }[];
 };
 export type ScriptInfo = {
   id: string; name: string; description?: string; enabled: boolean; code: string;
-  matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; error?: string;
+  matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; grants?: string[]; error?: string;
 };
 export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
@@ -32,19 +34,37 @@ export function createPushMerger() {
   };
 }
 
-export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInfo[] } {
+// `token(id)`: the secret a granted script proves itself with (background.ts). Only scripts with @grant get the GM runtime.
+export function buildState(files: ScriptFile[], token: (id: string) => string = () => ''): { regs: Reg[]; infos: ScriptInfo[] } {
   const regs: Reg[] = [];
   const infos: ScriptInfo[] = [];
   for (const f of files) {
     const p = parseHeader(f.code);
-    if (!p.ok) {
-      infos.push({ id: f.id, name: f.id, enabled: f.enabled, code: f.code, matches: [], excludeMatches: [], error: p.error });
+    if (!p.ok || f.error) {
+      const m = p.ok ? p.meta : null;
+      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: p.ok ? f.error : p.error });
       continue;
     }
     const m = p.meta;
+    const ext = needsExtension(m);
+    const gm = m.grants.length
+      ? {
+          names: GM_NAMES,
+          runtime: `(${gmRuntime})(${JSON.stringify({
+            id: f.id,
+            token: ext ? token(f.id) : '',
+            grants: m.grants,
+            resources: f.resources ?? {},
+            info: {
+              scriptHandler: 'DoAnything',
+              script: { name: m.name, namespace: m.namespace, version: m.version, description: m.description, matches: m.matches, includes: m.includeGlobs, excludes: m.excludeGlobs, grant: m.grants, resources: m.resources },
+            },
+          })}, signal)`,
+        }
+      : undefined;
     infos.push({
       id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code,
-      matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs,
+      matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, grants: m.grants,
     });
     if (f.enabled) {
       regs.push({
@@ -56,7 +76,9 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
         runAt: m.runAt,
         world: m.world,
         allFrames: m.allFrames,
-        js: [{ code: wrapScript(f.id, f.code) }],
+        // Its own world: other scripts cannot patch its chrome.runtime or read its token.
+        ...(ext ? { worldId: f.id } : {}),
+        js: [...(f.requires ?? []).map((code) => ({ code })), { code: wrapScript(f.id, f.code, gm) }],
       });
     }
   }
@@ -64,7 +86,7 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
 }
 
 const key = (r: Reg) =>
-  JSON.stringify([r.matches, r.excludeMatches ?? [], r.includeGlobs ?? [], r.excludeGlobs ?? [], r.runAt ?? 'document_idle', r.world ?? 'USER_SCRIPT', !!r.allFrames, r.js?.map((j) => j.code)]);
+  JSON.stringify([r.matches, r.excludeMatches ?? [], r.includeGlobs ?? [], r.excludeGlobs ?? [], r.runAt ?? 'document_idle', r.world ?? 'USER_SCRIPT', r.worldId ?? '', !!r.allFrames, r.js?.map((j) => j.code)]);
 
 // chrome.userScripts.getScripts() omits empty/default fields (e.g. excludeMatches, allFrames).
 const normalize = (r: Reg): Reg => ({ ...r, excludeMatches: r.excludeMatches ?? [], includeGlobs: r.includeGlobs ?? [], excludeGlobs: r.excludeGlobs ?? [], allFrames: !!r.allFrames, runAt: r.runAt ?? 'document_idle', world: r.world ?? 'USER_SCRIPT' });
