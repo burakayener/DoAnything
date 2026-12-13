@@ -255,7 +255,7 @@ function preview(vp, pr, f, len, d) {
             if (have.has(s.n)) continue;
             sb.appendBuffer(s.data);
             await once(sb, 'updateend');
-            have.set(s.n, s);
+            have.set(s.n, { startMs: s.startMs, durMs: s.durMs }); // the bytes live in the SourceBuffer now
           }
         }
         if (want !== null) continue; // a newer time came in meanwhile
