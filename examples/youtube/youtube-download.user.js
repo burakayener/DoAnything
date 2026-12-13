@@ -49,6 +49,7 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 }
 .da-dlg { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 24px 24px; border: 0; border-radius: 12px;
   background: var(--da-bg); color: var(--da-fg); font: 400 14px/20px var(--da-font); box-shadow: 0 4px 32px var(--da-shadow); }
+.da-dlg[data-view=form] { width: min(720px, calc(100vw - 32px)); }
 .da-dlg::backdrop { background: var(--da-scrim); }
 .da-dlg .head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
 .da-dlg h2 { flex: 1; margin: 0; font: 500 20px/28px var(--da-font); text-wrap: balance; }
@@ -84,8 +85,9 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .pill.main:active { background: var(--da-cta); opacity: .8; }
 .da-dlg .chip:focus-visible, .da-dlg .pill:focus-visible, .da-dlg .icon:focus-visible { outline: 2px solid var(--da-cta); outline-offset: 2px; }
 .da-dlg .range { position: relative; height: 40px; }
+.da-dlg .sub + .range { margin-top: 24px; } /* no preview frame */
 .da-dlg .range .track { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--da-chip); }
-.da-dlg .shot { position: relative; margin: 0 auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
+.da-dlg .shot { position: relative; margin: 24px auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
 .da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s; }
 .da-dlg .shot video.on { opacity: 1; }
 .da-dlg .shot span { position: absolute; right: 8px; bottom: 8px; padding: 1px 4px; border-radius: 4px; background: var(--da-dim); color: var(--da-on-dim);
@@ -111,7 +113,8 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .times .t:last-child { text-align: right; }
 .da-dlg .times .len { flex: 1; text-align: center; color: var(--da-fg2); }
 .da-dlg hr { margin: 24px 0 16px; border: 0; border-top: 1px solid var(--da-line); }
-.da-dlg .foot { display: flex; align-items: center; gap: 16px; }
+.da-dlg .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.da-dlg .quality + .note { text-align: right; }
 .da-dlg .note { flex: 1; color: var(--da-fg2); font-variant-numeric: tabular-nums; }
 .da-dlg .bar { height: 4px; margin: 24px 0 16px; border-radius: 2px; background: var(--da-chip); overflow: hidden; }
 .da-dlg .bar i { display: block; height: 100%; background: var(--da-cta); transform: scaleX(0); transform-origin: left; transition: transform .3s; }
@@ -351,14 +354,14 @@ async function open() {
     return i;
   };
   const is = knob('Start', 0), ie = knob('End', len);
-  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), cw = Math.min(480, innerWidth - 32) - 48; // content width
+  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), wide = innerWidth >= 640, cw = Math.min(wide ? 720 : 480, innerWidth - 32) - 48; // content width
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
   const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
   const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
   if (ar) {
-    const h = Math.min(260, cw / ar); // landscape fills the width; Shorts are tall, so cap the height
+    const h = Math.min(cw / ar, Math.max(180, innerHeight - 340)); // as wide as the dialog, but the dialog must fit the window; Shorts are tall
     shot.style.width = `${h * ar}px`;
     shot.style.height = `${h}px`;
     shot.append(vp, stamp);
@@ -376,8 +379,8 @@ async function open() {
   const ta = el('span', 't'), tb = el('span', 't'), span = el('span', 'len');
   const times = el('div', 'times'), note = el('div', 'note'), go = el('button', 'pill main', 'Download'), foot = el('div', 'foot');
   times.append(ta, now(is, 'start'), span, now(ie, 'end'), tb);
-  foot.append(note, go);
-  d.append(el('div', 'lbl', 'Quality'), quality, el('div', 'lbl', 'Part'), ...(ar ? [shot] : []), rng, times, el('hr'), foot);
+  foot.append(quality, note, go);
+  d.append(...(ar ? [shot] : []), rng, times, el('hr'), foot);
 
   // Keep start < end: the handle being moved pushes the other one along.
   const fix = (moved) => {

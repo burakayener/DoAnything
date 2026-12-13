@@ -35,6 +35,7 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 }
 .da-dlg { width: min(480px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 24px 24px; border: 0; border-radius: 12px;
   background: var(--da-bg); color: var(--da-fg); font: 400 14px/20px var(--da-font); box-shadow: 0 4px 32px var(--da-shadow); }
+.da-dlg[data-view=form] { width: min(720px, calc(100vw - 32px)); }
 .da-dlg::backdrop { background: var(--da-scrim); }
 .da-dlg .head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
 .da-dlg h2 { flex: 1; margin: 0; font: 500 20px/28px var(--da-font); text-wrap: balance; }
@@ -70,8 +71,9 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .pill.main:active { background: var(--da-cta); opacity: .8; }
 .da-dlg .chip:focus-visible, .da-dlg .pill:focus-visible, .da-dlg .icon:focus-visible { outline: 2px solid var(--da-cta); outline-offset: 2px; }
 .da-dlg .range { position: relative; height: 40px; }
+.da-dlg .sub + .range { margin-top: 24px; } /* no preview frame */
 .da-dlg .range .track { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--da-chip); }
-.da-dlg .shot { position: relative; margin: 0 auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
+.da-dlg .shot { position: relative; margin: 24px auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
 .da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s; }
 .da-dlg .shot video.on { opacity: 1; }
 .da-dlg .shot span { position: absolute; right: 8px; bottom: 8px; padding: 1px 4px; border-radius: 4px; background: var(--da-dim); color: var(--da-on-dim);
@@ -97,7 +99,8 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .times .t:last-child { text-align: right; }
 .da-dlg .times .len { flex: 1; text-align: center; color: var(--da-fg2); }
 .da-dlg hr { margin: 24px 0 16px; border: 0; border-top: 1px solid var(--da-line); }
-.da-dlg .foot { display: flex; align-items: center; gap: 16px; }
+.da-dlg .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.da-dlg .quality + .note { text-align: right; }
 .da-dlg .note { flex: 1; color: var(--da-fg2); font-variant-numeric: tabular-nums; }
 .da-dlg .bar { height: 4px; margin: 24px 0 16px; border-radius: 2px; background: var(--da-chip); overflow: hidden; }
 .da-dlg .bar i { display: block; height: 100%; background: var(--da-cta); transform: scaleX(0); transform-origin: left; transition: transform .3s; }

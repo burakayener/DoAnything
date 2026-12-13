@@ -228,14 +228,14 @@ async function open() {
     return i;
   };
   const is = knob('Start', 0), ie = knob('End', len);
-  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), cw = Math.min(480, innerWidth - 32) - 48; // content width
+  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), wide = innerWidth >= 640, cw = Math.min(wide ? 720 : 480, innerWidth - 32) - 48; // content width
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
   const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
   const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
   if (ar) {
-    const h = Math.min(260, cw / ar); // landscape fills the width; Shorts are tall, so cap the height
+    const h = Math.min(cw / ar, Math.max(180, innerHeight - 340)); // as wide as the dialog, but the dialog must fit the window; Shorts are tall
     shot.style.width = `${h * ar}px`;
     shot.style.height = `${h}px`;
     shot.append(vp, stamp);
@@ -253,8 +253,8 @@ async function open() {
   const ta = el('span', 't'), tb = el('span', 't'), span = el('span', 'len');
   const times = el('div', 'times'), note = el('div', 'note'), go = el('button', 'pill main', 'Download'), foot = el('div', 'foot');
   times.append(ta, now(is, 'start'), span, now(ie, 'end'), tb);
-  foot.append(note, go);
-  d.append(el('div', 'lbl', 'Quality'), quality, el('div', 'lbl', 'Part'), ...(ar ? [shot] : []), rng, times, el('hr'), foot);
+  foot.append(quality, note, go);
+  d.append(...(ar ? [shot] : []), rng, times, el('hr'), foot);
 
   // Keep start < end: the handle being moved pushes the other one along.
   const fix = (moved) => {
