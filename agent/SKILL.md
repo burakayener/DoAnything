@@ -40,6 +40,7 @@ Wrap `window.fetch` and `XMLHttpRequest` at `@run-at document-start`, change onl
 ```js
 // ==UserScript==
 // @name        Patch /api/items
+// @description Removes promoted items from the /api/items list
 // @match       https://example.com/*
 // @run-at      document-start
 // @world       main
@@ -77,6 +78,7 @@ signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.proto
 ```js
 // ==UserScript==
 // @name        YouTube title font
+// @description Shows video titles in Georgia instead of the default font
 // @match       https://www.youtube.com/*
 // @exclude-match https://www.youtube.com/embed/*   (optional, repeatable)
 // @run-at      document-start | document-end | document-idle   (default idle)
@@ -84,6 +86,8 @@ signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.proto
 // @all-frames  (flag, optional)
 // ==/UserScript==
 ```
+
+Always write `@description`: one sentence, in the user's language, saying what the script does for them (not how), e.g. `Bilet adımında patlamış mısır menüsü popup'ını açtırmaz`. The extension shows it under the name.
 
 Id = file name without `.user.js`: `[a-z0-9-]+`, not starting with `_`. One file per site+feature, e.g. `youtube-title-font`. The body runs in a wrapper that provides `signal` (an AbortSignal, aborted when the script is updated, disabled or removed).
 
@@ -103,6 +107,7 @@ YouTube title font (CSS):
 ```js
 // ==UserScript==
 // @name        YouTube title font
+// @description Shows video titles in Georgia instead of the default font
 // @match       https://www.youtube.com/*
 // @run-at      document-start
 // ==/UserScript==
@@ -117,6 +122,7 @@ Modal auto-dismiss (recurring: stays observing, cheap callback that returns earl
 ```js
 // ==UserScript==
 // @name        Example newsletter modal
+// @description Closes the newsletter signup popup as soon as it appears
 // @match       https://example.com/*
 // ==/UserScript==
 const kill = () => {

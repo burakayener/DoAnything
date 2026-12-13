@@ -2,6 +2,7 @@ export type RunAt = 'document_start' | 'document_end' | 'document_idle';
 export type World = 'USER_SCRIPT' | 'MAIN';
 export type Meta = {
   name: string;
+  description: string;
   matches: string[];
   excludeMatches: string[];
   runAt: RunAt;
@@ -23,13 +24,14 @@ const WORLD: Record<string, World> = { user: 'USER_SCRIPT', main: 'MAIN' };
 export function parseHeader(code: string): ParseResult {
   const m = /^\s*\/\/ ==UserScript==[ \t]*\r?\n([\s\S]*?)^[ \t]*\/\/ ==\/UserScript==/m.exec(code);
   if (!m) return { ok: false, error: 'missing // ==UserScript== header' };
-  const meta: Meta = { name: '', matches: [], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false };
+  const meta: Meta = { name: '', description: '', matches: [], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false };
   for (const line of m[1]!.split(/\r?\n/)) {
     const k = /^\s*\/\/\s*@(\S+)(?:\s+(.*?))?\s*$/.exec(line);
     if (!k) continue;
     const key = k[1]!;
     const val = k[2] ?? '';
     if (key === 'name') meta.name = val;
+    else if (key === 'description') meta.description = val;
     else if (key === 'match') val && meta.matches.push(val);
     else if (key === 'exclude-match') val && meta.excludeMatches.push(val);
     else if (key === 'all-frames') meta.allFrames = val !== 'false';

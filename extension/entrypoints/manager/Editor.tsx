@@ -8,6 +8,7 @@ import { RunsOn } from './RunsOn';
 
 export const TEMPLATE = `// ==UserScript==
 // @name        My script
+// @description What this script does, in one sentence
 // @match       https://example.com/*
 // @run-at      document-start
 // ==/UserScript==

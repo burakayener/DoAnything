@@ -95,6 +95,7 @@ function App() {
                   <button type="button" aria-expanded={expanded} aria-controls={`act-${s.id}`} onClick={() => setOpen(expanded ? null : s.id)} className="link flex min-w-0 flex-1 items-start gap-2">
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className={`block truncate ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
+                      {s.description && <span className="block text-sm text-muted">{s.description}</span>}
                       <Sites matches={s.matches} excludes={s.excludeMatches} max={2} />
                     </span>
                     <Icon d={ICON.chevron} className={`mt-1 text-muted transition-transform duration-[var(--dur-short)] ${expanded ? 'rotate-180' : ''}`} />

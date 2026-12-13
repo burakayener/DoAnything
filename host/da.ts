@@ -212,7 +212,8 @@ async function main(a: string[]): Promise<void> {
     case 'ls':
       for (const s of store.list()) {
         const name = /^\s*\/\/\s*@name\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';
-        console.log(`${s.id}\t${s.enabled ? 'enabled' : 'disabled'}\t${name}`);
+        const desc = /^\s*\/\/\s*@description\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';
+        console.log(`${s.id}\t${s.enabled ? 'enabled' : 'disabled'}\t${name}${desc ? `\t${desc}` : ''}`);
       }
       return;
     case 'cat':

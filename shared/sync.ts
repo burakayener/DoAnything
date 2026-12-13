@@ -12,7 +12,7 @@ export type Reg = {
   allFrames: boolean;
   js: { code: string }[];
 };
-export type ScriptInfo = { id: string; name: string; enabled: boolean; code: string; matches: string[]; excludeMatches: string[]; error?: string };
+export type ScriptInfo = { id: string; name: string; description?: string; enabled: boolean; code: string; matches: string[]; excludeMatches: string[]; error?: string };
 export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
 // Collects `scripts` messages; returns the full list when the final (non-partial) one arrives.
@@ -37,7 +37,7 @@ export function buildState(files: ScriptFile[]): { regs: Reg[]; infos: ScriptInf
       continue;
     }
     const m = p.meta;
-    infos.push({ id: f.id, name: m.name || f.id, enabled: f.enabled, code: f.code, matches: m.matches, excludeMatches: m.excludeMatches });
+    infos.push({ id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code, matches: m.matches, excludeMatches: m.excludeMatches });
     if (f.enabled) {
       regs.push({
         id: f.id,

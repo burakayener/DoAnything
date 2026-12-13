@@ -140,7 +140,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
   const [query, setQuery] = useState(q);
   const needle = query.trim().toLowerCase();
   const site = needle.includes('.') ? toPattern(needle) : null;
-  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(s, site))) : scripts;
+  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.description?.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(s, site))) : scripts;
   const filter = (v: string) => {
     setQuery(v);
     history.replaceState(null, '', href(v ? '?q=' + encodeURIComponent(v) : ''));
@@ -183,6 +183,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                     <a href={scriptHref(s)} className={`link block font-medium ${s.enabled ? '' : 'text-muted'}`}>
                       {s.name}
                     </a>
+                    {s.description && <span className="block text-sm text-muted">{s.description}</span>}
                     <span className="measured block truncate text-sm text-muted">{s.id}.user.js</span>
                     <span className="mt-1 block md:hidden">
                       <Sites matches={s.matches} excludes={s.excludeMatches} />

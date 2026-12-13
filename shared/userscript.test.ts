@@ -8,14 +8,14 @@ test('defaults', () => {
   const r = parseHeader(hdr('// @name  X y', '// @match https://a.com/*'));
   assert.deepEqual(r, {
     ok: true,
-    meta: { name: 'X y', matches: ['https://a.com/*'], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false },
+    meta: { name: 'X y', description: '', matches: ['https://a.com/*'], excludeMatches: [], runAt: 'document_idle', world: 'USER_SCRIPT', allFrames: false },
   });
 });
 
 test('multiple @match, excludes, flags, both run-at spellings, CRLF', () => {
   for (const v of ['document-start', 'document_start']) {
     const code = hdr('// @name n', '// @match https://a.com/*', '// @match https://b.com/*', '// @exclude-match https://a.com/x/*',
-      `// @run-at ${v}`, '// @world main', '// @all-frames').replaceAll('\n', '\r\n');
+      `// @run-at ${v}`, '// @world main', '// @all-frames', '// @description Hides the  banner').replaceAll('\n', '\r\n');
     const r = parseHeader(code);
     assert.ok(r.ok);
     assert.deepEqual(r.meta.matches, ['https://a.com/*', 'https://b.com/*']);
@@ -24,6 +24,7 @@ test('multiple @match, excludes, flags, both run-at spellings, CRLF', () => {
     assert.equal(r.meta.world, 'MAIN');
     assert.equal(r.meta.allFrames, true);
     assert.equal(r.meta.name, 'n');
+    assert.equal(r.meta.description, 'Hides the  banner');
   }
 });
 
