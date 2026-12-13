@@ -18,7 +18,8 @@ pnpm() { if command -v pnpm >/dev/null 2>&1; then command pnpm "$@"; else npx -y
 
 case " $* " in *" --uninstall "*) exec node host/install.ts "$@" ;; esac
 
-pnpm install --frozen-lockfile
+# Server deps (workerd etc., ~350 MB) are only needed to test/deploy the sync server.
+pnpm install --frozen-lockfile --filter '!@doanything/server'
 pnpm build
 node host/install.ts "$@"
 
