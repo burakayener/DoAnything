@@ -208,8 +208,9 @@ test('extension write/setEnabled/remove/list requests', async () => {
   toHost({ id: 3, op: 'setEnabled', scriptId: 'three', enabled: false });
   await next((m) => m.id === 3);
   assert.equal(store.read('three').enabled, false);
-  toHost({ id: 4, op: 'list' });
-  assert.equal((await next((m) => m.id === 4)).result.length, 3);
+  toHost({ id: 4, op: 'resend' });
+  assert.equal((await next((m) => m.op === 'scripts')).scripts.length, 3); // pushed again although nothing changed
+  await next((m) => m.id === 4);
   toHost({ id: 5, op: 'remove', scriptId: 'three' });
   await next((m) => m.id === 5);
   assert.throws(() => store.read('three'));

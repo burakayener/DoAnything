@@ -296,7 +296,7 @@ try {
 
   await check('4. no churn on identical push; 3 updates leave exactly one observer', async () => {
     const runs0 = await daJson(base, 'globalThis.__runs');
-    await reconnect(); // forces list + sync with identical state
+    await reconnect(); // forces a resend + sync with identical state
     await sleep(1500);
     eq(await daJson(base, 'globalThis.__runs'), runs0, 'runs after identical resync');
     for (const rev of [2, 3, 4]) {

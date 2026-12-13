@@ -381,10 +381,8 @@ export default defineBackground(() => {
       backoff = 1000;
       if (port) {
         // Port already open: force a resync (e.g. after "Allow User Scripts" was turned on).
-        job = hostRequest({ op: 'list' }).then((files) => {
-          syncQueue = syncQueue.then(() => sync(files as ScriptFile[])).catch((e) => log('sync', e));
-          return syncQueue;
-        });
+        // The scripts arrive as pushes ahead of this answer; wait for them to be applied.
+        job = hostRequest({ op: 'resend' }).then(() => syncQueue);
       } else {
         connect();
         job = Promise.resolve(null);
