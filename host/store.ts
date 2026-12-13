@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { dataDirIn, homeDir } from '../shared/home.ts';
 import { APPS, type App } from '../gecko/apps.ts';
-import { isValidId, parseHeader } from '../shared/userscript.ts';
+import { isLocalRequire, isValidId, parseHeader } from '../shared/userscript.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { ScriptFile, Versions } from '../shared/protocol.ts';
 
@@ -12,6 +12,32 @@ const OFF = '.disabled';
 
 export const scriptsDir = () => path.join(homeDir(), 'scripts');
 export const libDir = () => path.join(homeDir(), 'lib');
+// The cap on a downloaded @require/@resource file and on a lib/ file.
+export const MAX_FILE = 2 * 1024 * 1024;
+
+// The real path of an existing `lib/...` file; refused when it, or a folder on the way, links out of the lib folder.
+export function libFile(name: string): string {
+  if (!isLocalRequire(name)) throw new Error(`not a lib/ path: ${name}`);
+  const dir = fs.realpathSync(libDir());
+  const f = fs.realpathSync(path.join(libDir(), name.slice('lib/'.length)));
+  if (!f.startsWith(dir + path.sep)) throw new Error('it is outside the lib folder');
+  if (!fs.statSync(f).isFile()) throw new Error('not a file'); // a FIFO would block the host on read
+  return f;
+}
+
+// Only files that exist (the manager edits what a script loads, it never creates paths); replaced by rename, so a
+// link swapped in between the check and the write is replaced, never written through.
+export function writeLib(name: string, code: string): void {
+  const f = libFile(name);
+  if (Buffer.byteLength(code) > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
+  const tmp = `${f}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, code, { mode: 0o600 });
+    fs.renameSync(tmp, f);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
 export const BROWSERS = ['chrome', 'zen', 'firefox'] as const;
 export type Browser = (typeof BROWSERS)[number];
 // What `./install.sh` writes and `da doctor` checks: the native host launchers and Firefox's manifest folder.

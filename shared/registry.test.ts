@@ -86,3 +86,20 @@ test('buildState: @exclude regex alone keeps the registration, the gate excludes
   assert.equal(run('https://a.com/x'), 1);
   assert.equal(run('https://a.com/private'), undefined);
 });
+
+test('withSourceMap: each line of a part maps to its own file and line', async () => {
+  const { withSourceMap } = await import('./registry.ts');
+  const parts = [{ name: 'lib/a.js', code: 'a1\na2' }, { name: 's.user.js', code: 'm1\nm2\nm3' }];
+  const code = `head\nmore head\n${parts.map((p) => p.code).join('\n;\n')}\ntail`;
+  const out = withSourceMap('s', code, parts);
+  const map = JSON.parse(decodeURIComponent(out.split('charset=utf-8,')[1]!));
+  assert.deepEqual(map.sources, ['doanything://lib/a.js', 'doanything://s.user.js']);
+  // decode: absolute [source, line] per generated line, '' where nothing maps
+  const D = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const dec = (s: string) => { const r: number[] = []; let v = 0, sh = 0; for (const c of s) { const d = D.indexOf(c); v += (d & 31) << sh; if (d & 32) sh += 5; else { r.push(v & 1 ? -(v >> 1) : v >> 1); v = 0; sh = 0; } } return r; };
+  let src = 0, ln = 0;
+  const got = map.mappings.split(';').map((m: string) => { if (!m) return ''; const [, s, l] = dec(m); src += s!; ln += l!; return `${src}:${ln}`; });
+  const lines = code.split('\n');
+  assert.deepEqual(got.slice(0, lines.length), ['', '', '0:0', '0:1', '', '1:0', '1:1', '1:2', '']);
+  assert.equal(withSourceMap('s', 'x', [parts[1]!]), 'x'); // one file: no map
+});

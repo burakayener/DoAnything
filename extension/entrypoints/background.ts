@@ -302,6 +302,7 @@ export default defineBackground(() => {
     else if (msg?.op === 'setEnabled') job = hostRequest({ op: 'setEnabled', scriptId: String(msg.scriptId), enabled: !!msg.enabled });
     else if (msg?.op === 'remove') job = hostRequest({ op: 'remove', scriptId: String(msg.scriptId) });
     else if (msg?.op === 'useVersion') job = hostRequest({ op: 'useVersion', scriptId: String(msg.scriptId), version: Number(msg.version) });
+    else if (msg?.op === 'writeLib') job = hostRequest({ op: 'writeLib', name: String(msg.name), code: String(msg.code) });
     else if (msg?.op === 'menus') job = inWorld(Number(msg.tabId), String(msg.scriptId), 'globalThis.__daMenu?.list() ?? []');
     else if (msg?.op === 'runMenu') job = inWorld(Number(msg.tabId), String(msg.scriptId), `void globalThis.__daMenu?.run(${Number(msg.cmd)})`);
     else return false;

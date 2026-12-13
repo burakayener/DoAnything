@@ -100,7 +100,7 @@ const libWatcher = fs.watch(store.libDir(), { recursive: true }, () => {
 libWatcher.on('error', (e) => log('lib watch error', e));
 
 // ---- requests from the extension ----
-function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number }): void {
+function handleHostRequest(m: { id: number; op: string; name?: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number }): void {
   try {
     let result: unknown = null;
     // Sent again as batched pushes: one reply holding every script and its files could pass the 1 MB message cap.
@@ -111,6 +111,7 @@ function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?
     else if (m.op === 'setEnabled') store.setEnabled(String(m.scriptId), !!m.enabled);
     else if (m.op === 'remove') store.remove(String(m.scriptId));
     else if (m.op === 'useVersion') store.useVersion(String(m.scriptId), Number(m.version));
+    else if (m.op === 'writeLib') store.writeLib(String(m.name), String(m.code));
     else throw new Error(`unknown op: ${m.op}`);
     send({ id: m.id, ok: true, result });
   } catch (e) {

@@ -10,12 +10,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { isLocalHost } from '../shared/gm.ts';
 import { isLocalRequire, parseHeader } from '../shared/userscript.ts';
-import { libDir } from './store.ts';
+import { libFile, MAX_FILE } from './store.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
 import { homeDir } from '../shared/home.ts';
 import { errMsg } from '../shared/error.ts';
 
-const MAX_FILE = 2 * 1024 * 1024;
 // Native messaging caps one host->extension message at 1 MB; a script and its files travel in one.
 export const MAX_NATIVE_MESSAGE = 900_000;
 const RETRY_MS = 60_000;
@@ -107,9 +106,7 @@ export async function download(url: string, fetchImpl: typeof fetch = pinnedFetc
 // Only from inside the lib folder: symlinks are resolved first, so one pointing elsewhere is refused.
 function readLocal(name: string): Buffer {
   try {
-    const dir = fs.realpathSync(libDir());
-    const f = fs.realpathSync(path.join(libDir(), name.slice('lib/'.length)));
-    if (!f.startsWith(dir + path.sep)) throw new Error('it is outside the lib folder');
+    const f = libFile(name);
     if (fs.statSync(f).size > MAX_FILE) throw new Error(`over ${MAX_FILE} bytes`);
     return fs.readFileSync(f);
   } catch (e) {

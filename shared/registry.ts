@@ -84,11 +84,50 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
         ...(ext ? { worldId: f.id } : {}),
         // @require code sits in the wrapper, in the body's scope like Tampermonkey: it sees `signal` and GM_*, adds no
         // globals to the page, and never runs where the gate says no.
-        js: [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where) }],
+        js: [{ code: withSourceMap(f.id, wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where), [...m.requires.map((name, i) => ({ name, code: f.requires?.[i] ?? '' })), { name: `${f.id}.user.js`, code: f.code }]) }],
       });
     }
   }
   return { regs, infos };
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const vlq = (n: number) => {
+  let v = n < 0 ? (-n << 1) | 1 : n << 1;
+  let s = '';
+  do {
+    const d = v & 31;
+    v >>>= 5;
+    s += B64[v ? d | 32 : d];
+  } while (v);
+  return s;
+};
+
+// With @require files, DevTools would show one long script: a line-level source map gives each file its own name
+// and line numbers (doanything://lib/... like webpack://). `parts` are joined by '\n;\n' as the wrapper's body.
+export function withSourceMap(id: string, code: string, parts: { name: string; code: string }[]): string {
+  if (parts.length < 2) return code;
+  const mappings: string[] = Array(code.split('\n').length).fill('');
+  let line = code.slice(0, code.lastIndexOf(parts.map((p) => p.code).join('\n;\n'))).split('\n').length - 1;
+  let prevSrc = 0;
+  let prevLine = 0;
+  parts.forEach((p, k) => {
+    const n = p.code.split('\n').length;
+    for (let j = 0; j < n; j++, line++) {
+      mappings[line] = 'A' + vlq(k - prevSrc) + vlq(j - prevLine) + 'A';
+      prevSrc = k;
+      prevLine = j;
+    }
+    line++; // the ';' between parts
+  });
+  const map = {
+    version: 3,
+    sources: parts.map((p) => (/^https:/.test(p.name) ? p.name : `doanything://${p.name}`)),
+    sourcesContent: parts.map((p) => p.code),
+    names: [],
+    mappings: mappings.join(';'),
+  };
+  return `${code}\n//# sourceURL=doanything://${id}.bundle.js\n//# sourceMappingURL=data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(map))}`;
 }
 
 const key = (r: Reg) =>

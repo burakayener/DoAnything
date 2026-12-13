@@ -9,6 +9,7 @@ export type Action =
   | { op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { op: 'remove'; scriptId: string }
   | { op: 'useVersion'; scriptId: string; version: number }
+  | { op: 'writeLib'; name: string; code: string }
   | { op: 'reconnect' };
 
 // Resolves with the error text (or null on success); never throws.

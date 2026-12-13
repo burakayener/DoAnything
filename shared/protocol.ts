@@ -65,7 +65,8 @@ export type HostRequest =
   | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { id: number; op: 'remove'; scriptId: string }
-  | { id: number; op: 'useVersion'; scriptId: string; version: number };
+  | { id: number; op: 'useVersion'; scriptId: string; version: number }
+  | { id: number; op: 'writeLib'; name: string; code: string };
 
 export type Request = ExtensionRequest | HostRequest;
 

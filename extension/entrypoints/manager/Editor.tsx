@@ -52,7 +52,19 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   const description = field(code, 'description');
   const id = script?.id ?? typedId ?? slugify(name);
   const dirty = isNew ? code !== start || typedId !== null : code !== script.code;
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  // Edits to the script's lib/ files, by name; one is dropped once the disk has its text (after a save, the push).
+  const [libs, setLibs] = useState<Record<string, string>>({});
+  const files = script?.files;
+  const file = files?.find((f) => f.name === tab);
+  const libDirty = (n: string) => libs[n] !== undefined && libs[n] !== files?.find((f) => f.name === n)?.code;
+  useEffect(() => {
+    setLibs((l) => {
+      const keep = Object.fromEntries(Object.entries(l).filter(([n, t]) => files?.find((f) => f.name === n)?.code !== t));
+      return Object.keys(keep).length === Object.keys(l).length ? l : keep;
+    });
+  }, [files]);
+  const anyDirty = dirty || !!files?.some((f) => libDirty(f.name));
+  useEffect(() => onDirty(anyDirty), [anyDirty, onDirty]);
 
   const disk = script?.code;
   // Disk changed (agent edit, or our own save): adopt it unless the draft has other local edits.
@@ -72,8 +84,15 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   // What still stands between a new draft and Save, in the order a person fixes it.
   const missing = isNew && !name ? 'Name the script to save it.' : !header.ok && header.error === 'no @match given' ? 'Add a site to save it.' : null;
 
+  const canSaveTab = file ? connected && !busy && libDirty(file.name) : canSave;
   const save = async () => {
-    if (!canSave) return;
+    if (!canSaveTab) return;
+    if (file) {
+      setBusy(true);
+      setError(await send({ op: 'writeLib', name: file.name, code: libs[file.name]! }));
+      setBusy(false);
+      return;
+    }
     setBusy(true);
     const err = await send({ op: 'write', scriptId: id, code });
     setBusy(false);
@@ -102,8 +121,8 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   const toggle = async (enabled: boolean) => setError(await send({ op: 'setEnabled', scriptId: script!.id, enabled }));
 
   const gutter = useRef<HTMLPreElement>(null);
-  const file = script?.files?.find((f) => f.name === tab);
-  const lines = (file?.code ?? code).split('\n').length;
+  const text = file ? (libs[file.name] ?? file.code) : code;
+  const lines = text.split('\n').length;
 
   return (
     <section aria-label="Script editor" className="flex min-h-0 flex-1 flex-col gap-5">
@@ -136,7 +155,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
                 Delete
               </Button>
             )}
-            <Button primary disabled={!canSave} aria-busy={busy} onClick={save} className="min-w-24">
+            <Button primary disabled={!canSaveTab} aria-busy={busy} onClick={save} className="min-w-24">
               {isNew ? 'Create' : 'Save'}
             </Button>
           </div>
@@ -222,6 +241,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
                 <button type="button" key={n ?? ''} role="tab" aria-selected={(file?.name ?? null) === n} onClick={() => setTab(n)}
                   className={`measured cursor-pointer rounded-chip px-2 py-1 ${(file?.name ?? null) === n ? 'bg-paper-3 text-ink' : 'text-muted hover:text-ink-2'}`}>
                   {n ?? `${id}.user.js`}
+                  {(n ? libDirty(n) : dirty) && <span className="text-accent"> •</span>}
                 </button>
               ))}
             </div>
@@ -229,14 +249,11 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             <span className="measured truncate text-ink-2">{id}.user.js</span>
           )}
           <span className="ml-auto flex items-center gap-3">
-            {dirty && !isNew && <span className="text-accent">Unsaved</span>}
-            {file ? (
-              <span>Read-only here: edit ~/.doanything/{file.name}</span>
-            ) : (
-              <span>
-                <kbd>Cmd</kbd>+<kbd>S</kbd> saves
-              </span>
-            )}
+            {(file ? libDirty(file.name) : dirty && !isNew) && <span className="text-accent">Unsaved</span>}
+            {file && <span className="measured">~/.doanything/{file.name}</span>}
+            <span>
+              <kbd>Cmd</kbd>+<kbd>S</kbd> saves
+            </span>
           </span>
         </div>
         <div className="flex bg-paper-3" style={{ height: `calc(${Math.min(Math.max(lines + 3, 16), 48)} * 1.7 * var(--text-sm) + 2rem)` }}>
@@ -248,9 +265,8 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             aria-label={file ? file.name : 'Script code'}
             spellCheck={false}
             wrap="off"
-            readOnly={!!file}
-            value={file?.code ?? code}
-            onChange={(e) => setCode(e.target.value)}
+            value={text}
+            onChange={(e) => (file ? setLibs({ ...libs, [file.name]: e.target.value }) : setCode(e.target.value))}
             onScroll={(e) => gutter.current && (gutter.current.scrollTop = e.currentTarget.scrollTop)}
             className="measured flex-1 resize-none border-0 bg-transparent px-4 py-4 text-sm leading-[1.7] text-ink outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
           />
