@@ -18,6 +18,9 @@ const remoteHash = (r: Remote | null | undefined) => (r && !r.deleted ? hashOf(r
 
 // Decision for one id. local: null = no file; remote: null = no row; base: null = never synced.
 export function planOne(local: Local | null | undefined, remote: Remote | null | undefined, base: Base | null | undefined): Action['op'] {
+  // No remote row (not a tombstone) = the server does not know this id (reset DB, new URL): the base is stale.
+  // Only a tombstone may delete a local script.
+  if (!remote) base = null;
   const lh = hashOf(local);
   const localChanged = lh !== (base?.hash ?? null);
   const remoteChanged = (remote?.rev ?? 0) !== (base?.rev ?? 0);
@@ -91,8 +94,9 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
 
     const handle = async (id: string, l: Local | undefined, r: Remote | null | undefined, retried: boolean): Promise<void> => {
       const op = planOne(l, r, base[id]);
+      if (!r) delete base[id]; // stale base; a successful push records a fresh one
       if (op === 'push') {
-        const res = await put(id, l ? { code: l.code, enabled: l.enabled, deleted: false } : { code: '', enabled: true, deleted: true }, base[id]?.rev ?? 0);
+        const res = await put(id, l ? { code: l.code, enabled: l.enabled, deleted: false } : { code: '', enabled: true, deleted: true }, r ? (base[id]?.rev ?? 0) : 0);
         const body = (await res.json().catch(() => ({}))) as { script?: Remote | null };
         if (res.ok) {
           record(id, body.script);

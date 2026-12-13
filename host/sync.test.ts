@@ -29,7 +29,9 @@ test('planOne decision table', () => {
   assert.equal(planOne(L('v2'), R('v2', 4), B('v1', 3)), 'record'); // same content
   assert.equal(planOne(undefined, R(null, 4), B('v1', 3)), 'record'); // both deleted
   assert.equal(planOne(L('v2'), R('v3', 4), B('v1', 3)), 'conflict');
-  assert.equal(planOne(L('v2'), R(null, 4), B('v1', 3)), 'conflict'); // local edit vs remote delete
+  assert.equal(planOne(L('v2'), R(null, 4), B('v1', 3)), 'conflict'); // local edit vs remote tombstone
+  assert.equal(planOne(L('v1'), undefined, B('v1', 3)), 'push'); // row missing: base is stale, never delete
+  assert.equal(planOne(undefined, undefined, B('v1', 3)), 'nothing');
   assert.equal(planOne(undefined, R('v3', 4), B('v1', 3)), 'pull'); // local delete vs remote edit: keep remote
   assert.equal(planOne(L('v1'), R('v1', 1), undefined), 'record'); // first sync, identical
   assert.equal(planOne(L('v1', false), R('v1', 1), undefined), 'conflict'); // enabled differs
@@ -128,17 +130,32 @@ test('syncOnce: 409 on push re-plans once into a conflict', async () => {
   assert.equal(state().a.rev, 2);
 });
 
-test('syncOnce: 409 with script null (row missing) is a conflict, nothing lost', async () => {
+test('syncOnce: 409 with script null re-pushes with baseRev 0, file stays enabled, no conflict copy', async () => {
   configure();
   const s = fakeServer([{ ...R('v1', 1), id: 'a' }]);
   await syncOnce(s.fetchFn);
   store.write('a', code('local'));
   s.onFirstPut(() => s.db.delete('a'));
   const r = await syncOnce(s.fetchFn);
-  assert.deepEqual([r.conflicts, r.errors], [1, []]);
-  assert.equal(store.read('a-conflict').code, code('local'));
-  assert.ok(!store.list().some((x) => x.id === 'a'));
-  assert.equal(state().a, undefined);
+  assert.deepEqual([r.pushed, r.conflicts, r.errors], [1, 0, []]);
+  assert.deepEqual(store.list().map((x) => [x.id, x.enabled, x.code]), [['a', true, code('local')]]);
+  assert.equal(s.db.get('a')!.rev, 1);
+  assert.equal(state().a.rev, 1);
+});
+
+test('syncOnce: empty server with stale bases never deletes local scripts', async () => {
+  configure();
+  const s = fakeServer([]);
+  store.write('a', code('a'));
+  store.write('b', code('b'));
+  await syncOnce(s.fetchFn);
+  store.remove('b'); // b absent locally, base kept
+  const fresh = fakeServer([]); // server DB reset
+  const r = await syncOnce(fresh.fetchFn);
+  assert.deepEqual([r.pushed, r.pulled, r.conflicts, r.errors], [1, 0, 0, []]);
+  assert.deepEqual(store.list().map((x) => x.id), ['a']);
+  assert.deepEqual([...fresh.db.keys()], ['a']);
+  assert.deepEqual(Object.keys(state()), ['a']);
 });
 
 test('syncOnce: HTTP failure is reported, local files untouched', async () => {
