@@ -7,7 +7,7 @@ import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
 import { VERDICTS, writeHeader } from '../shared/userscript.ts';
-import { checkUrl, conflictIds, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
+import { checkUrl, conflictIds, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
 
 const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
@@ -323,6 +323,10 @@ async function main(a: string[]): Promise<void> {
         sock: alive,
         status: async (b) => { wanted = b; try { return (await call({ op: 'status' })) as never; } catch { return undefined; } },
         remote: (await import('../firefox/launch.ts')).defaultDeps().remote,
+        node: process.versions.node,
+        daOnPath: (process.env.PATH ?? '').split(path.delimiter).some((d) => fs.existsSync(path.join(d, 'da'))),
+        repoVersion: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'extension', 'package.json'), 'utf8')).version,
+        syncConfigured: syncConfigured(),
       });
       console.log(r.lines.join('\n'));
       console.log(r.ok ? 'all good' : 'some checks failed; run the FIX commands above');
