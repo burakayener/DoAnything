@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isLocalHost } from '../shared/gm.ts';
 import { parseHeader } from '../shared/userscript.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
 import { homeDir } from './store.ts';
@@ -20,11 +21,7 @@ const failed = new Map<string, { error: string; at: number }>();
 // https only, on every hop, and never this machine or its network by a literal address.
 function checkUrl(u: URL): void {
   if (u.protocol !== 'https:') throw new Error(`not https: ${u.href}`);
-  const h = u.hostname.replace(/^\[|\]$/g, '');
-  const local = h.includes(':')
-    ? /^(::1?|f[cd][0-9a-f]{2}:|fe80:|::ffff:)/i.test(h)
-    : /^(localhost|.*\.localhost|.*\.local|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/i.test(h);
-  if (local) throw new Error(`refusing a local address: ${h}`);
+  if (isLocalHost(u.hostname)) throw new Error(`refusing a local address: ${u.hostname}`);
 }
 
 // Reads at most MAX_FILE bytes, whatever content-length says.

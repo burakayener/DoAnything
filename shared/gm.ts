@@ -136,9 +136,18 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   return out;
 }
 
-// Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; `*` anything.
+// This machine or its network, by name or literal address.
+export function isLocalHost(hostname: string): boolean {
+  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return h.includes(':')
+    ? /^(::1?$|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/.test(h)
+    : /^(localhost$|.*\.localhost$|.*\.local$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/.test(h);
+}
+
+// Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
+// host and its subdomains; `*` any host except local ones, which must be listed by name.
 export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
   host = host.toLowerCase();
   if (host === pageHost.toLowerCase()) return true;
-  return connects.some((c) => c === '*' || (c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
+  return connects.some((c) => (c === '*' ? !isLocalHost(host) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
 }
