@@ -157,6 +157,29 @@ test('da inspection commands forward and print', async () => {
   assert.equal((await da('coverage', 'pause', '5')).code, 1);
 });
 
+test('da action commands forward and print', async () => {
+  const run = async (args: string[], op: string, result: unknown) => {
+    const p = da(...args);
+    const q = await next((m) => m.op === op);
+    toHost({ id: q.id, ok: true, result });
+    return { q, out: (await p).out.trim() };
+  };
+  let r = await run(['click', '5', '#b'], 'click', 'clicked #b at (1,2)');
+  assert.deepEqual([r.q.tab, r.q.selector, r.out], [5, '#b', 'clicked #b at (1,2)']);
+  r = await run(['type', 'a.com', 'input', 'hi there'], 'type', 'hi there');
+  assert.deepEqual([r.q.tab, r.q.text, r.out], ['a.com', 'hi there', 'hi there']);
+  r = await run(['key', '5', 'Enter'], 'key', 'pressed Enter');
+  assert.equal(r.q.key, 'Enter');
+  r = await run(['nav', '5', 'https://a.com/'], 'nav', { url: 'https://a.com/', title: 'A' });
+  assert.deepEqual([r.q.url, r.out], ['https://a.com/', 'https://a.com/\tA']);
+  r = await run(['wait', '5', '#x', '2000'], 'wait', { found: true, ms: 12 });
+  assert.deepEqual([r.q.selector, r.q.ms, r.out], ['#x', 2000, 'found 12 ms']);
+  r = await run(['wait', '5', '#x'], 'wait', { found: false, ms: 5000 });
+  assert.equal(r.out, 'timeout 5000 ms');
+  assert.equal((await da('click', '5')).code, 1);
+  assert.equal((await da('wait', '5', '#x', 'abc')).code, 1);
+});
+
 test('extension error and request timeout', async () => {
   const p = da('eval', '1', 'boom');
   const q = await next((m) => m.op === 'eval');

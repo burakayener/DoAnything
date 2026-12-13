@@ -23,6 +23,11 @@ const HELP = `da - DoAnything CLI
   da sources <tab>             scripts: id url length sourceMap
   da source <tab> <id|url> [--grep <re>] [--lines a:b]  script text (default first 200 lines) or grep hits
   da coverage start|stop <tab> functions that ran between start and stop
+  da click <tab> <selector>    trusted mouse click at the element's center (scrolls into view; errors if hidden or covered)
+  da type <tab> <selector> <text|->  focus the element and insert text (- reads stdin); prints the element value
+  da key <tab> <key>           press a key: Enter, Escape, Tab, Backspace, Delete, Arrow*, Home, End, PageUp, PageDown, Space, or a char
+  da nav <tab> <url>           navigate (http(s) or about:blank), wait for load: url<TAB>title
+  da wait <tab> <selector> [ms]  wait for an element to exist (default 5000 ms): found|timeout <ms>
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
@@ -161,6 +166,34 @@ async function main(a: string[]): Promise<void> {
         : { op: cmd, tab: t },
       );
       if (r) console.log(r);
+      return;
+    }
+    case 'click':
+    case 'type':
+    case 'key':
+    case 'nav':
+    case 'wait': {
+      const u = {
+        click: 'click <tab> <selector>', type: 'type <tab> <selector> <text|->', key: 'key <tab> <key>',
+        nav: 'nav <tab> <url>', wait: 'wait <tab> <selector> [ms]',
+      }[cmd];
+      const t = tab(arg(a, 1, u));
+      const x = arg(a, 2, u);
+      let ms: number | undefined;
+      if (cmd === 'wait' && a[3] !== undefined) {
+        ms = Number(a[3]);
+        if (!(ms > 0)) fail(`usage: da ${u}`);
+      }
+      const r: any = await call(
+        cmd === 'click' ? { op: cmd, tab: t, selector: x }
+        : cmd === 'type' ? { op: cmd, tab: t, selector: x, text: arg(a, 3, u) === '-' ? readInput('-') : a[3] }
+        : cmd === 'key' ? { op: cmd, tab: t, key: x }
+        : cmd === 'nav' ? { op: cmd, tab: t, url: x }
+        : { op: cmd, tab: t, selector: x, ms },
+      );
+      if (cmd === 'nav') console.log(`${r.url}\t${r.title}`);
+      else if (cmd === 'wait') console.log(r.found ? `found ${r.ms} ms` : `timeout ${r.ms} ms`);
+      else if (r != null) console.log(r);
       return;
     }
     case 'ls':
