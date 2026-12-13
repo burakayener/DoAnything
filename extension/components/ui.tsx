@@ -4,6 +4,7 @@ import { resolvedTheme, setTheme } from './theme.ts';
 import { send } from './api.ts';
 import type { Status } from '../../shared/sync.ts';
 import { siteLabel } from '../../shared/matchPattern.ts';
+import { fromLink, readReview } from '../../shared/userscript.ts';
 
 // The mark: the `*` wildcard of a match pattern on a sticker. Same drawing as assets/logo.svg and public/icon-*.png.
 export function Logo({ size = 22 }: { size?: number }) {
@@ -84,6 +85,21 @@ export function ErrorBadge({ error }: { error: string }) {
     <span title={error} className="flex max-w-full items-start gap-1.5 text-sm text-bad">
       <Icon d={ICON.alert} className="mt-0.5" />
       <span className="line-clamp-2 min-w-0 break-words">{error}</span>
+    </span>
+  );
+}
+
+// Security triage of a script from a link: "Not reviewed" until `da review` records the agent's verdict.
+export function ReviewChip({ code, note, className = '' }: { code: string; note?: boolean; className?: string }) {
+  const r = readReview(code);
+  if (!r && !fromLink(code)) return null;
+  const chip = !r ? 'chip--amber' : r.verdict === 'risky' ? 'chip--bad' : r.verdict === 'caution' ? 'chip--amber' : '';
+  return (
+    <span className={`flex min-w-0 items-start gap-2 text-sm ${className}`}>
+      <span className={`chip shrink-0 ${chip}`} title={r?.note}>
+        {r ? `Reviewed: ${r.verdict}` : 'Not reviewed'}
+      </span>
+      {note && r?.note && <span className="min-w-0 break-words text-ink-2">{r.note}</span>}
     </span>
   );
 }

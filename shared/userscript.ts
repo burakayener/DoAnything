@@ -141,7 +141,7 @@ export function readSites(code: string): { matches: string[]; excludes: string[]
 }
 
 // Rewrites @name, @description and/or the site lines in place (an empty description drops its line); the rest of the header and the body are untouched.
-export function writeHeader(code: string, patch: { name?: string; description?: string; matches?: string[]; excludes?: string[]; downloadURL?: string }): string {
+export function writeHeader(code: string, patch: { name?: string; description?: string; matches?: string[]; excludes?: string[]; downloadURL?: string; review?: string }): string {
   const h = HEADER.exec(code);
   if (!h) return code;
   const nl = h[1]!.endsWith('\r\n') ? '\r\n' : '\n';
@@ -175,8 +175,24 @@ export function writeHeader(code: string, patch: { name?: string; description?: 
     if (i >= 0) lines[i] = line('downloadURL', patch.downloadURL);
     else lines.push(line('downloadURL', patch.downloadURL));
   }
+  if (patch.review !== undefined) {
+    lines = lines.filter((l) => !is('review')(l));
+    const r = patch.review.replace(/[\r\n]+/g, ' ').trim();
+    if (r) lines.push(line('review', r));
+  }
   return code.slice(0, h.index) + h[1] + lines.map((l) => l + nl).join('') + h[3] + code.slice(h.index + h[0].length);
 }
+
+// The security verdict on a script installed from a link, written by `da review` after the agent reads it.
+// Code from a link has its @review lines dropped on install, so its author cannot mark it safe.
+export const VERDICTS = ['safe', 'caution', 'risky'] as const;
+export type Review = { verdict: (typeof VERDICTS)[number]; note: string };
+export function readReview(code: string): Review | null {
+  const r = /^\s*\/\/\s*@review\s+(safe|caution|risky)\b\s*(.*?)\s*$/m.exec(HEADER.exec(code)?.[2] ?? '');
+  return r ? { verdict: r[1] as Review['verdict'], note: r[2]! } : null;
+}
+// Installed from a link: someone else wrote it.
+export const fromLink = (code: string) => /^\s*\/\/\s*@(downloadURL|updateURL)\s+\S/m.test(HEADER.exec(code)?.[2] ?? '');
 
 // Is version `a` newer than `b`? Dotted parts compared as numbers where they are numbers ("1.10" > "1.9").
 export function isNewer(a: string, b: string): boolean {

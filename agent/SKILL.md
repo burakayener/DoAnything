@@ -22,7 +22,7 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 - network: `da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] | req <tab> <n> [--raw] | har <tab> <out.har> | console <tab> [--clear] | net-diff <a.json> <b.json>`
 - code: `da listeners <tab> <selector> [--ancestors] | sources <tab> | source <tab> <id|url> [--grep re] [--lines a:b] | coverage start|stop <tab>`
 - actions (trusted input): `da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]`
-- scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>`
+- scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id> | review <id> safe|caution|risky <note>`
 - sync: `da sync | sync status | sync setup <url>` (token on stdin; the user does setup). A script `<id>-conflict` is a disabled copy of a local edit that lost a sync conflict: tell the user, never delete or merge it yourself; they decide which to keep.
 
 ## Investigate loop
@@ -102,7 +102,7 @@ Tampermonkey headers work too: `@include`/`@exclude` (globs, not regex), `@nofra
 
 ### Reviewing a script someone else wrote
 
-When the user installed a script from a link (it has `@downloadURL`) or asks whether a script is safe: `da cat <id>`, then report in plain words what it does and anything that reaches past the page: `@connect` hosts (`*` is any site, with the user's cookies), `@require` sources, `fetch`/`sendBeacon`/image or form posts to other hosts, reads of form fields, passwords or cookies, `eval`/`new Function`/injected `<script>` with remote text, obfuscated code. Say whether you would keep it on; never turn it on yourself without the user's yes. Code by others on greasyfork.org can be a reference when a site is hard, but read it, never install it unasked.
+When the user installed a script from a link (it has `@downloadURL`) or asks whether a script is safe: `da cat <id>`, then report in plain words what it does and anything that reaches past the page: `@connect` hosts (`*` is any site, with the user's cookies), `@require` sources, `fetch`/`sendBeacon`/image or form posts to other hosts, reads of form fields, passwords or cookies, `eval`/`new Function`/injected `<script>` with remote text, obfuscated code. Read the whole file, including any minified or encoded part; flag what you could not read. Then record the verdict, which the manager shows on the script: `da review <id> safe|caution|risky <one sentence: the main reason, e.g. "Sends every page URL to stats.example.com">` (`safe`: stays on its pages and does what it says; `caution`: reaches past the page for its stated purpose; `risky`: sends user data elsewhere, runs remote code or hides what it does). A script from a link without a verdict shows "Not reviewed"; a new version from an update drops the verdict, so review it again. Say whether you would keep it on; never turn it on yourself without the user's yes. Code by others on greasyfork.org can be a reference when a site is hard, but read it, never install it unasked.
 
 ## Rules
 

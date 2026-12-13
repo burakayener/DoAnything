@@ -76,7 +76,7 @@ The token gives full read and write access to your scripts, and scripts run on e
 - Tampermonkey scripts: a script whose `@grant` needs the extension (storage, requests, tabs, notifications, menu, downloads) runs in its own user-script world and proves which script it is with an HMAC token only that world holds; each call is checked against its `@grant` list. Such grants are refused for `@world main`, where the page could reach them.
 - `GM_xmlhttpRequest` and `GM_download` reach only the page's own host and the hosts in `@connect`. Requests follow no redirect, and `*` never covers localhost or private-network addresses (list those by name).
 - `@require` and `@resource` are https only on every redirect hop, never local addresses, capped at 2 MB, downloaded once and pinned (`#sha256=` checked); nothing is fetched for a script that is off.
-- Opening an https `.user.js` link shows an install page listing what the script can do; it can be installed turned off for review. Updates are found daily and never applied without that page.
+- Opening an https `.user.js` link shows an install page listing what the script can do; it installs turned off and marked "Not reviewed" until your agent records a verdict with `da review`. Updates are found daily and never applied without that page.
 
 ## Uninstall
 

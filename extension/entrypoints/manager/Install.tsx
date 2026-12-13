@@ -65,7 +65,8 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
   const id = old?.id ?? unique(slugify(meta.name) || 'script', scripts);
   const install = async (startOff = false) => {
     setBusy(true);
-    const kept = meta.downloadURL || meta.updateURL ? code : writeHeader(code, { downloadURL: url });
+    // review: '' drops any verdict the author wrote; a new version is reviewed again.
+    const kept = writeHeader(code, { review: '', ...(meta.downloadURL || meta.updateURL ? {} : { downloadURL: url }) });
     const err = await send({ op: 'write', scriptId: id, code: kept, startOff });
     setBusy(false);
     if (err) return setError(err);
@@ -114,23 +115,27 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
 
       {error && <ErrorBadge error={error} />}
       <div className="flex flex-wrap items-center gap-2">
-        <Button primary disabled={!connected || busy} aria-busy={busy || undefined} onClick={() => install()}>
-          {old ? 'Update' : 'Install'}
-        </Button>
-        {!old && (
-          <Button disabled={!connected || busy} onClick={() => install(true)}>
-            Install turned off
+        {old ? (
+          <Button primary disabled={!connected || busy} aria-busy={busy || undefined} onClick={() => install()}>
+            Update
           </Button>
+        ) : (
+          <>
+            <Button primary disabled={!connected || busy} aria-busy={busy || undefined} onClick={() => install(true)}>
+              Install turned off
+            </Button>
+            <Button disabled={!connected || busy} onClick={() => install()}>
+              Install and turn on
+            </Button>
+          </>
         )}
         <a href="#/" className="btn btn--quiet">
           Cancel
         </a>
       </div>
-      {!old && (
-        <p className="text-sm text-muted">
-          Not sure about it? Install it turned off, then ask your coding agent to review the script <span className="measured whitespace-nowrap">{id}</span> before you turn it on.
-        </p>
-      )}
+      <p className="text-sm text-muted">
+        It stays <span className="chip chip--amber">Not reviewed</span> until your coding agent checks it. Ask it: <span className="measured">review the script {id}</span>, then turn it on if the verdict suits you.
+      </p>
     </section>
   );
 }

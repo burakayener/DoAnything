@@ -95,6 +95,20 @@ test('readSites and writeHeader', () => {
   const crlf = src.replace(/\n/g, '\r\n');
   assert.equal(writeHeader(crlf, { name: 'B' }), crlf.replace('@name        A', '@name        B'));
 });
+import { readReview, fromLink } from './userscript.ts';
+test('review lines', () => {
+  const src = '// ==UserScript==\n// @name        A\n// @match       https://a.com/*\n// @review      safe by its author\n// @downloadURL https://x.org/a.user.js\n// ==/UserScript==\n// @review risky body\n';
+  assert.deepEqual(readReview(src), { verdict: 'safe', note: 'by its author' });
+  assert.equal(fromLink(src), true);
+  const stripped = writeHeader(src, { review: '' });
+  assert.equal(readReview(stripped), null); // the line in the body is not a header line
+  assert.equal(parseHeader(stripped).ok, true);
+  const set = writeHeader(stripped, { review: 'risky Sends\nform fields to evil.example' });
+  assert.deepEqual(readReview(set), { verdict: 'risky', note: 'Sends form fields to evil.example' });
+  assert.deepEqual(readReview(writeHeader(set, { review: 'caution' })), { verdict: 'caution', note: '' });
+  assert.equal(readReview('// ==UserScript==\n// @review      great\n// ==/UserScript==\n'), null);
+  assert.equal(fromLink(writeHeader(src, { review: '' }).replace(/.*downloadURL.*\n/, '')), false);
+});
 test('slugify', () => {
   assert.equal(slugify('Hide the cookie banner!'), 'hide-the-cookie-banner');
   assert.equal(slugify('Işık Çerez Şeridi'), 'isik-cerez-seridi');

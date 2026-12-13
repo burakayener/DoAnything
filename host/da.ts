@@ -4,6 +4,7 @@ import net from 'node:net';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
+import { VERDICTS, writeHeader } from '../shared/userscript.ts';
 import { checkUrl, conflictIds, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
 
 const HELP = `da - DoAnything CLI
@@ -36,6 +37,7 @@ const HELP = `da - DoAnything CLI
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
   da enable|disable|rm <id>    enable, disable or delete a script
+  da review <id> safe|caution|risky <note>  record your security verdict on a script from a link (shown to the user)
   da sync                      sync scripts with your server once: pushed/pulled/conflicts
   da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
   da sync status               last sync time/result/error and open <id>-conflict scripts`;
@@ -281,6 +283,15 @@ async function main(a: string[]): Promise<void> {
     case 'write':
       store.write(arg(a, 1, 'write <id> <file|->'), readInput(arg(a, 2, 'write <id> <file|->')));
       return;
+    case 'review': {
+      const u = 'review <id> safe|caution|risky <note>';
+      const id = arg(a, 1, u);
+      const verdict = arg(a, 2, u);
+      const note = a.slice(3).join(' ').trim();
+      if (!(VERDICTS as readonly string[]).includes(verdict) || !note) fail(`usage: da ${u}`);
+      store.write(id, writeHeader(store.read(id).code, { review: `${verdict} ${note}` }));
+      return;
+    }
     case 'enable':
     case 'disable':
       store.setEnabled(arg(a, 1, `${cmd} <id>`), cmd === 'enable');

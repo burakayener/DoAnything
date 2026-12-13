@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus, useUpdates } from '~/components/api';
-import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, ReviewChip, Sites, ThemeToggle, Toggle } from '~/components/ui';
 import { isEverySite, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
@@ -199,6 +199,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                       {s.name}
                     </a>
                     <span className="measured block truncate text-sm text-muted">{s.id}.user.js</span>
+                    <ReviewChip code={s.code} className="mt-1" />
                     {updates[s.id] && (
                       <a href={href('install?url=' + encodeURIComponent(updates[s.id]!.url))} className="link mt-1 block w-fit text-sm text-accent">
                         Review version {updates[s.id]!.version}
