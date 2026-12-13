@@ -7,7 +7,8 @@ import * as store from './store.ts';
 
 const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
-  da eval <tab> <code|->       run JS in a tab (number = tab id, else URL substring); - reads stdin
+  da eval <tab> <code|-> [--main]  run JS in a tab (number = tab id, else URL substring); - reads stdin;
+                               --main runs in the page's own world (page globals visible)
   da shot <tab> <out.png>      screenshot a tab to a PNG file
   da open <url>                open a URL in a background tab, wait for load: id<TAB>url<TAB>title
   da close <tab>               close a tab (never a window)
@@ -105,7 +106,9 @@ async function main(a: string[]): Promise<void> {
       return;
     }
     case 'eval': {
-      const result = await call({ op: 'eval', tab: tab(arg(a, 1, 'eval <tab> <code|->')), code: arg(a, 2, 'eval <tab> <code|->') === '-' ? fs.readFileSync(0, 'utf8') : a[2] });
+      const { pos, f } = flags(a, ['--main']);
+      const code = arg(pos, 1, 'eval <tab> <code|-> [--main]');
+      const result = await call({ op: 'eval', tab: tab(arg(pos, 0, 'eval <tab> <code|-> [--main]')), code: code === '-' ? fs.readFileSync(0, 'utf8') : code, main: f['--main'] });
       console.log(JSON.stringify(result) ?? 'undefined');
       return;
     }

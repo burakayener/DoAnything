@@ -8,7 +8,7 @@ type Tab = number | string;
 // da -> host -> extension. The host forwards exactly these ops.
 export type ExtensionRequest =
   | { id: number; op: 'tabs' }
-  | { id: number; op: 'eval'; tab: Tab; code: string }
+  | { id: number; op: 'eval'; tab: Tab; code: string; main?: boolean }
   | { id: number; op: 'shot'; tab: Tab }
   | { id: number; op: 'open'; url: string }
   | { id: number; op: 'close'; tab: Tab }

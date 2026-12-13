@@ -79,6 +79,11 @@ test('da tabs and eval round trip', async () => {
   assert.equal(q.code, '1+1');
   toHost({ id: q.id, ok: true, result: 2 });
   assert.equal((await ev).out.trim(), '2');
+  const evm = da('eval', 'a.com', 'window.x', '--main');
+  const qm = await next((m) => m.op === 'eval' && m.main === true);
+  assert.equal(qm.code, 'window.x');
+  toHost({ id: qm.id, ok: true, result: 7 });
+  assert.equal((await evm).out.trim(), '7');
 });
 
 test('da open and close are forwarded', async () => {

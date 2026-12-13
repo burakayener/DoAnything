@@ -223,7 +223,7 @@ export default defineBackground(() => {
       return null;
     }
     if (req.op === 'eval') {
-      const res = await chrome.userScripts.execute({ target: { tabId: tab.id! }, js: [{ code: req.code }], injectImmediately: true });
+      const res = await chrome.userScripts.execute({ target: { tabId: tab.id! }, js: [{ code: req.code }], injectImmediately: true, ...(req.main ? { world: 'MAIN' as const } : {}) });
       const first = res[0];
       if (!first) throw new Error('no result (frame not available)');
       if (first.error) throw new Error(first.error);

@@ -473,6 +473,7 @@ try {
 
   await check('20. click is trusted; hidden -> no box; covered -> names overlay', async () => {
     eq(await T.eval('window.__trusted'), true, 'isTrusted');
+    eq(await da('eval', tn, 'window.__trusted', '--main'), 'true', 'da eval --main sees page globals');
     const h = await daFail('click', tn, '#hid');
     if (!/no box/i.test(h)) throw new Error(h);
     const c = await daFail('click', tn, '#cov');
