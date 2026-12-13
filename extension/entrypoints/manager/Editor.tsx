@@ -47,6 +47,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   const [typedId, setTypedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<string | null>(null); // a lib/ file's name, or null for the script itself
   const name = field(code, 'name');
   const description = field(code, 'description');
   const id = script?.id ?? typedId ?? slugify(name);
@@ -101,7 +102,8 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   const toggle = async (enabled: boolean) => setError(await send({ op: 'setEnabled', scriptId: script!.id, enabled }));
 
   const gutter = useRef<HTMLPreElement>(null);
-  const lines = code.split('\n').length;
+  const file = script?.files?.find((f) => f.name === tab);
+  const lines = (file?.code ?? code).split('\n').length;
 
   return (
     <section aria-label="Script editor" className="flex min-h-0 flex-1 flex-col gap-5">
@@ -214,14 +216,27 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
               />
               <span className="measured">.user.js</span>
             </label>
+          ) : script.files?.length ? (
+            <div role="tablist" aria-label="Files" className="flex min-w-0 flex-wrap gap-1">
+              {[null, ...script.files.map((f) => f.name)].map((n) => (
+                <button type="button" key={n ?? ''} role="tab" aria-selected={(file?.name ?? null) === n} onClick={() => setTab(n)}
+                  className={`measured cursor-pointer rounded-chip px-2 py-1 ${(file?.name ?? null) === n ? 'bg-paper-3 text-ink' : 'text-muted hover:text-ink-2'}`}>
+                  {n ?? `${id}.user.js`}
+                </button>
+              ))}
+            </div>
           ) : (
             <span className="measured truncate text-ink-2">{id}.user.js</span>
           )}
           <span className="ml-auto flex items-center gap-3">
             {dirty && !isNew && <span className="text-accent">Unsaved</span>}
-            <span>
-              <kbd>Cmd</kbd>+<kbd>S</kbd> saves
-            </span>
+            {file ? (
+              <span>Read-only here: edit ~/.doanything/{file.name}</span>
+            ) : (
+              <span>
+                <kbd>Cmd</kbd>+<kbd>S</kbd> saves
+              </span>
+            )}
           </span>
         </div>
         <div className="flex bg-paper-3" style={{ height: `calc(${Math.min(Math.max(lines + 3, 16), 48)} * 1.7 * var(--text-sm) + 2rem)` }}>
@@ -229,10 +244,12 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
           </pre>
           <textarea
-            aria-label="Script code"
+            key={file?.name ?? ''}
+            aria-label={file ? file.name : 'Script code'}
             spellCheck={false}
             wrap="off"
-            value={code}
+            readOnly={!!file}
+            value={file?.code ?? code}
             onChange={(e) => setCode(e.target.value)}
             onScroll={(e) => gutter.current && (gutter.current.scrollTop = e.currentTarget.scrollTop)}
             className="measured flex-1 resize-none border-0 bg-transparent px-4 py-4 text-sm leading-[1.7] text-ink outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"

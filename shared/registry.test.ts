@@ -58,6 +58,19 @@ test('buildState: a gated script has one js entry, require after the gate and in
   assert.equal(run('https://b.com/'), undefined);
 });
 
+test('buildState: an ungated script also runs its @require in the body scope, with signal and no page globals', () => {
+  const code = `// ==UserScript==\n// @match https://a.com/*\n// @world main\n// ==/UserScript==\nglobalThis.out = [Lib, typeof signal];`;
+  const { regs } = buildState([{ id: 's', code, enabled: true, requires: ['const Lib = signal.aborted ? 0 : 41'] }]);
+  assert.equal(regs[0]!.js!.length, 1);
+  const g: any = {};
+  new Function('globalThis', 'console', `return ${regs[0]!.js![0]!.code}`)(g, { error() {} });
+  assert.deepEqual(g.out, [41, 'object']);
+  assert.equal('Lib' in g, false);
+  const two = `// ==UserScript==\n// @match https://a.com/*\n// @require https://x/a.js\n// @require lib/b.js\n// ==/UserScript==\n`;
+  assert.deepEqual(buildState([{ id: 't', code: two, enabled: true, requires: ['A', 'B'] }]).infos[0]!.files, [{ name: 'lib/b.js', code: 'B' }]);
+  assert.equal(buildState([{ id: 'u', code, enabled: true, requires: ['A'] }]).infos[0]!.files, undefined);
+});
+
 test('buildState: @exclude regex alone keeps the registration, the gate excludes', () => {
   const code = `// ==UserScript==\n// @name N\n// @match https://a.com/*\n// @include https://a.com/z*\n// @exclude /private/\n// ==/UserScript==\nglobalThis.out = 1;`;
   const plain = buildState([{ id: 's', code: code.replace('// @include https://a.com/z*\n', ''), enabled: true, requires: ['var L = 1;'] }]).regs[0]!;

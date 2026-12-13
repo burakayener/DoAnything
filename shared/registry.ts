@@ -1,6 +1,6 @@
 import type { ScriptFile, Versions } from './protocol.ts';
 import { GM_NAMES, gmRuntime } from './gm.ts';
-import { needsExtension, parseHeader, wrapScript } from './userscript.ts';
+import { isLocalRequire, needsExtension, parseHeader, wrapScript } from './userscript.ts';
 import type { RunAt, World } from './userscript.ts';
 
 export type Reg = {
@@ -18,6 +18,7 @@ export type Reg = {
 export type ScriptInfo = {
   id: string; name: string; description?: string; enabled: boolean; code: string;
   matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; includeRegexes?: string[]; excludeRegexes?: string[]; anyOf?: boolean; grants?: string[]; error?: string; versions?: Versions;
+  files?: { name: string; code: string }[]; // its `@require lib/...` files, for the manager to show
 };
 export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
@@ -64,6 +65,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
     infos.push({
       id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code,
       matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf, grants: m.grants, versions: f.versions,
+      ...(m.requires.some(isLocalRequire) ? { files: m.requires.flatMap((u, i) => (isLocalRequire(u) && f.requires?.[i] != null ? [{ name: u, code: f.requires[i]! }] : [])) } : {}),
     });
     if (f.enabled) {
       // Regexes and @match-or-@include cannot be narrowed by Chrome: the wrapper decides (anyOf also registers broadly).
@@ -80,10 +82,9 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
         allFrames: m.allFrames,
         // Its own world: other scripts cannot patch its chrome.runtime or read its token.
         ...(ext ? { worldId: f.id } : {}),
-        // A gated script's @require code sits in the wrapper, in the body's scope like Tampermonkey, so it never runs where the gate says no.
-        js: where
-          ? [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where) }]
-          : [...(f.requires ?? []).map((code) => ({ code })), { code: wrapScript(f.id, f.code, gm) }],
+        // @require code sits in the wrapper, in the body's scope like Tampermonkey: it sees `signal` and GM_*, adds no
+        // globals to the page, and never runs where the gate says no.
+        js: [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where) }],
       });
     }
   }
