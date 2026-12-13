@@ -2,15 +2,23 @@
 
 Tell your coding agent (Claude Code, Codex, ...) "on site X I want Y". It inspects the live page in your own Chrome through the `da` CLI, writes a userscript, and the extension applies it immediately and on every later visit.
 
-## Setup
+## Quick start
+
+Requires Node 22.18+ and Chrome (macOS or Linux). pnpm is fetched automatically if missing.
 
 ```sh
-pnpm install
-pnpm build
-pnpm run install-host
+git clone <this repo> && cd DoAnything
+./install.sh
 ```
 
-Then in `chrome://extensions`: enable Developer mode, "Load unpacked" `extension/.output/chrome-mv3`, and turn on "Allow User Scripts" on the extension's details page. Options: `--user-data-dir <dir>` to also register the host for a custom Chrome profile dir.
+Then, once, in Chrome (the script opens `chrome://extensions` and shows the folder on macOS):
+
+1. Turn on "Developer mode".
+2. "Load unpacked" and pick `extension/.output/chrome-mv3`.
+3. In the extension's details, turn on "Allow User Scripts".
+
+Update: `git pull && ./install.sh`, then reload the extension. Uninstall: `./install.sh --uninstall`.
+Options (passed through): `--user-data-dir <dir>` to also register the host for a custom Chrome profile dir, `--home <dir>` to install into another home. `NO_OPEN=1` skips opening Chrome/Finder.
 
 ## Usage
 
