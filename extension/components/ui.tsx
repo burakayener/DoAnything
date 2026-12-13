@@ -150,7 +150,7 @@ export function Problems({ status }: { status: Status }) {
         <Alert title="Host not connected" actions={<Button onClick={() => send({ op: 'reconnect' })}>Retry</Button>}>
           {status.lastError && <p className="measured break-words text-sm text-muted">{status.lastError}</p>}
           <p>
-            Run <code className={code}>pnpm run install-host</code> in the DoAnything repo, then retry.
+            Run <code className={code}>./install.sh</code> in the DoAnything repo, then <code className={code}>da doctor</code>.
           </p>
         </Alert>
       )}
@@ -158,15 +158,23 @@ export function Problems({ status }: { status: Status }) {
         <Alert
           title="User scripts are turned off"
           actions={
-            <>
-              <Button onClick={() => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id })}>Open extension settings</Button>
-              <Button onClick={() => send({ op: 'reconnect' })}>Re-check</Button>
-            </>
+            import.meta.env.FIREFOX ? (
+              <Button onClick={() => void chrome.permissions.request({ permissions: ['userScripts'] }).then(() => send({ op: 'reconnect' }))}>Grant permissions</Button>
+            ) : (
+              <>
+                <Button onClick={() => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id })}>Open extension settings</Button>
+                <Button onClick={() => send({ op: 'reconnect' })}>Re-check</Button>
+              </>
+            )
           }
         >
-          <p>
-            Open chrome://extensions, then DoAnything, then Details, and turn on <b className="font-medium text-ink">Allow User Scripts</b>.
-          </p>
+          {import.meta.env.FIREFOX ? (
+            <p>DoAnything needs the user scripts permission to run your scripts. Click Grant permissions and accept the prompt.</p>
+          ) : (
+            <p>
+              Open chrome://extensions, then DoAnything, then Details, and turn on <b className="font-medium text-ink">Allow User Scripts</b>.
+            </p>
+          )}
         </Alert>
       )}
     </>

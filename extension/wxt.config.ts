@@ -1,14 +1,23 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
-import { EXTENSION_PUBLIC_KEY } from '../shared/constants.ts';
+import { EXTENSION_PUBLIC_KEY, FIREFOX_EXTENSION_ID } from '../shared/constants.ts';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: () => ({ plugins: [tailwindcss()] }),
-  manifest: {
-    name: 'DoAnything',
-    key: EXTENSION_PUBLIC_KEY,
-    permissions: ['userScripts', 'nativeMessaging', 'tabs', 'storage', 'debugger', 'notifications', 'downloads', 'alarms', 'offscreen'],
-    host_permissions: ['<all_urls>'],
-  },
+  manifest: ({ browser }) =>
+    browser === 'firefox'
+      ? {
+          name: 'DoAnything',
+          permissions: ['nativeMessaging', 'tabs', 'storage', 'notifications', 'downloads', 'alarms', 'scripting'],
+          optional_permissions: ['userScripts'], // Gecko: optional-only, asked from the setup page
+          host_permissions: ['<all_urls>'],
+          browser_specific_settings: { gecko: { id: FIREFOX_EXTENSION_ID, strict_min_version: '153.0', data_collection_permissions: { required: ['none'] } } },
+        }
+      : {
+          name: 'DoAnything',
+          key: EXTENSION_PUBLIC_KEY,
+          permissions: ['userScripts', 'nativeMessaging', 'tabs', 'storage', 'debugger', 'notifications', 'downloads', 'alarms', 'offscreen'],
+          host_permissions: ['<all_urls>'],
+        },
 });

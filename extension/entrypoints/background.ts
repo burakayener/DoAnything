@@ -1,3 +1,4 @@
+import { fetchBlobUrl } from '../lib/gmfetch.ts';
 import { HOST_NAME } from '../../shared/constants.ts';
 import { connectAllows } from '../../shared/gm.ts';
 import { runsAt } from '../../shared/matchPattern.ts';
@@ -5,7 +6,7 @@ import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { handleInspect } from '../lib/inspect.ts';
 import { ACTION_OPS, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
-import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
+import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
 import type { Reg, Status } from '../../shared/sync.ts';
 import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
@@ -106,6 +107,12 @@ export default defineBackground(() => {
     if (m?.op === 'scripts') {
       const all = merge(m);
       if (all) syncQueue = syncQueue.then(() => sync(all)).catch((e) => log('sync', e));
+    } else if (import.meta.env.FIREFOX && m?.op === 'locate') {
+      const req = m as LocateRequest;
+      locate(req).then(
+        (result) => port?.postMessage({ id: req.id, ok: true, result }),
+        (e) => port?.postMessage({ id: req.id, ok: false, error: errMsg(e) }),
+      );
     } else if ((EXTENSION_OPS as readonly string[]).includes(m?.op)) {
       const req = m as ExtensionRequest;
       handle(req).then(
@@ -215,6 +222,18 @@ export default defineBackground(() => {
     return t;
   }
 
+  // Gecko: the host's BiDi driver finds a tab by the nonce this leaves in the page's main world.
+  async function locate(req: LocateRequest): Promise<LocateResult> {
+    const t = await resolveTab(req.tab);
+    const nonce = crypto.randomUUID();
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: t.id!, frameIds: [0] }, world: 'MAIN', func: (n: string) => void ((globalThis as any)[Symbol.for('doanything.locate')] = n), args: [nonce] });
+    } catch {
+      throw new Error('cannot inspect this page (about: pages and the add-on store are not scriptable)');
+    }
+    return { tabId: t.id!, url: t.url ?? '', active: !!t.active, windowId: t.windowId, nonce };
+  }
+
   async function handle(req: ExtensionRequest): Promise<unknown> {
     if (req.op === 'tabs') {
       return (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active, windowId: t.windowId }));
@@ -244,7 +263,7 @@ export default defineBackground(() => {
     if (req.op === 'status')
       return { browser: import.meta.env.FIREFOX ? 'firefox' : 'chrome', version: chrome.runtime.getManifest().version, userScriptsAvailable: await userScriptsAvailable() };
     const tab = await resolveTab(req.tab);
-    if ((CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
     if (req.op === 'close') {
       await chrome.tabs.remove(tab.id!);
       return null;
@@ -256,8 +275,8 @@ export default defineBackground(() => {
       if (first.error) throw new Error(first.error);
       return capResult(first.result);
     }
-    if ((INSPECT_OPS as readonly string[]).includes(req.op)) return handleInspect(req as Parameters<typeof handleInspect>[0], tab);
-    if ((ACTION_OPS as readonly string[]).includes(req.op)) return handleActions(req as Parameters<typeof handleActions>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (INSPECT_OPS as readonly string[]).includes(req.op)) return handleInspect(req as Parameters<typeof handleInspect>[0], tab);
+    if (!import.meta.env.FIREFOX && (ACTION_OPS as readonly string[]).includes(req.op)) return handleActions(req as Parameters<typeof handleActions>[0], tab.id!);
     throw new Error(`op not implemented yet: ${req.op}`);
   }
 
@@ -334,8 +353,10 @@ export default defineBackground(() => {
     }
   };
   // GM_download fetches in the offscreen document (see entrypoints/offscreen), which hands back a blob URL.
+  // Gecko has no offscreen document: its event page has a DOM and fetches itself.
   let creating: Promise<void> | null = null;
   async function offscreenFetch(href: string): Promise<{ url: string; name: string }> {
+    if (import.meta.env.FIREFOX) return fetchBlobUrl(href);
     // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
     if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
       await (creating ??= chrome.offscreen
@@ -345,7 +366,7 @@ export default defineBackground(() => {
     if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
     return r;
   }
-  const revokeBlob = (url: string) => void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {});
+  const revokeBlob = (url: string) => (import.meta.env.FIREFOX ? URL.revokeObjectURL(url) : void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {}));
   // A blob is read while the download runs, which can wait on a Save As dialog: free it only once the download ends.
   chrome.downloads.onChanged.addListener(async (d) => {
     if (d.state?.current !== 'complete' && d.state?.current !== 'interrupted') return;
@@ -445,21 +466,24 @@ export default defineBackground(() => {
     return r?.result ?? null;
   }
 
+  function reconnect(): Promise<unknown> {
+    backoff = 1000;
+    if (port) {
+      // Port already open: force a resync (e.g. after "Allow User Scripts" was turned on).
+      // The scripts arrive as pushes ahead of this answer; wait for them to be applied.
+      return hostRequest({ op: 'resend' }).then(() => syncQueue);
+    }
+    connect();
+    return Promise.resolve(null);
+  }
+  chrome.permissions.onAdded.addListener(() => void reconnect().catch((e) => log('reconnect', e)));
+
   // ---- UI bridge (own extension pages only) ----
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     let job: Promise<unknown>;
-    if (msg?.op === 'reconnect') {
-      backoff = 1000;
-      if (port) {
-        // Port already open: force a resync (e.g. after "Allow User Scripts" was turned on).
-        // The scripts arrive as pushes ahead of this answer; wait for them to be applied.
-        job = hostRequest({ op: 'resend' }).then(() => syncQueue);
-      } else {
-        connect();
-        job = Promise.resolve(null);
-      }
-    } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code), startOff: msg.startOff === true });
+    if (msg?.op === 'reconnect') job = reconnect();
+    else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code), startOff: msg.startOff === true });
     else if (msg?.op === 'setEnabled') job = hostRequest({ op: 'setEnabled', scriptId: String(msg.scriptId), enabled: !!msg.enabled });
     else if (msg?.op === 'remove') job = hostRequest({ op: 'remove', scriptId: String(msg.scriptId) });
     else if (msg?.op === 'menus') job = inWorld(Number(msg.tabId), String(msg.scriptId), 'globalThis.__daMenu?.list() ?? []');
@@ -506,8 +530,10 @@ export default defineBackground(() => {
   chrome.alarms.onAlarm.addListener((a) => a.name === 'updates' && void checkUpdates());
   void chrome.alarms.get('updates').then((a) => void (a ?? chrome.alarms.create('updates', { delayInMinutes: 1, periodInMinutes: 24 * 60 })));
 
-  initCdp();
+  if (!import.meta.env.FIREFOX) initCdp();
   chrome.runtime.onStartup.addListener(connect);
   chrome.runtime.onInstalled.addListener(connect);
+  // The manager's Problems block is the setup page.
+  chrome.runtime.onInstalled.addListener((d) => d.reason === 'install' && void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') }));
   connect();
 });

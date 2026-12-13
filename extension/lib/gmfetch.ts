@@ -1,0 +1,30 @@
+// GM_download files are fetched in a document (Chrome: the offscreen page, Gecko: the event page) with no redirect
+// followed, as GM_xmlhttpRequest does, and handed to downloads as a blob URL: downloads would follow a redirect to
+// a host @connect never allowed, and a service worker cannot make a blob URL.
+
+// The Chrome worker awaits this call, and Chrome stops a worker that waits over 5 minutes on one call.
+// shortcut: a file that takes longer to arrive fails with a clear error; hand the download off without awaiting if big slow files matter.
+const FETCH_MS = 4 * 60_000;
+// Freed when the download ends; this is only for a worker that died before it could ask.
+const ORPHAN_MS = 60 * 60_000;
+
+// filename*=UTF-8''a%20b.zip or filename="a b.zip"
+export function dispositionName(h: string | null): string {
+  const m = /filename\*\s*=\s*(?:[\w-]+'[^']*')?([^;]+)|filename\s*=\s*"?([^";]+)"?/i.exec(h ?? '');
+  if (!m) return '';
+  try {
+    return m[1] ? decodeURIComponent(m[1].trim()) : m[2]!.trim();
+  } catch {
+    return m[2]?.trim() ?? '';
+  }
+}
+
+export async function fetchBlobUrl(href: string): Promise<{ url: string; name: string }> {
+  const r = await fetch(href, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(FETCH_MS) }).catch((e) => {
+    throw new Error(e?.name === 'TimeoutError' ? `took over ${FETCH_MS / 60_000} minutes` : `request failed (redirects are not followed): ${e instanceof Error ? e.message : e}`);
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const url = URL.createObjectURL(await r.blob());
+  setTimeout(() => URL.revokeObjectURL(url), ORPHAN_MS);
+  return { url, name: dispositionName(r.headers.get('content-disposition')) };
+}
