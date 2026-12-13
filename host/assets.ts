@@ -3,7 +3,10 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import https from 'node:https';
+import type { LookupFunction } from 'node:net';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { isLocalHost } from '../shared/gm.ts';
 import { parseHeader } from '../shared/userscript.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
@@ -20,7 +23,6 @@ const inflight = new Set<string>();
 const failed = new Map<string, { error: string; at: number }>();
 
 // https only, on every hop, and never this machine or its network by a literal address.
-// shortcut: the name is resolved here and again by fetch, so DNS rebinding between the two is not caught; pin the address with an undici dispatcher if that matters.
 async function checkUrl(u: URL, lookup: (h: string) => Promise<string[]>): Promise<void> {
   if (u.protocol !== 'https:') throw new Error(`not https: ${u.href}`);
   const ips = isLocalHost(u.hostname) ? [u.hostname] : await lookup(u.hostname).catch(() => []);
@@ -28,6 +30,35 @@ async function checkUrl(u: URL, lookup: (h: string) => Promise<string[]>): Promi
   if (bad) throw new Error(`refusing a local address: ${u.hostname}${bad === u.hostname ? '' : ` (${bad})`}`);
 }
 const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
+
+// The check above gives a clear error early; this one runs on the addresses the socket actually connects to, so a
+// name that re-resolves to a local address between the two (DNS rebinding) is still refused.
+const pinnedLookup = ((host: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) =>
+  dns.lookup(host, { ...opts, all: true }).then((addrs) => {
+    const bad = addrs.find((a) => isLocalHost(a.address));
+    if (bad) return cb(new Error(`refusing a local address: ${host} (${bad.address})`));
+    if (!addrs.length) return cb(new Error(`no address for ${host}`));
+    opts.all ? cb(null, addrs) : cb(null, addrs[0]!.address, addrs[0]!.family);
+  }, cb)) as unknown as LookupFunction;
+
+// fetch with no redirects followed, over a socket whose address passed pinnedLookup. Asks for no compression, as
+// node:https does not undo it; a server that compresses anyway is decoded when it is gzip or deflate.
+export const pinnedFetch = ((href: string, init: { signal?: AbortSignal }) =>
+  new Promise<Response>((resolve, reject) => {
+    https
+      .get(href, { lookup: pinnedLookup, signal: init.signal, headers: { 'accept-encoding': 'identity', 'user-agent': 'DoAnything' } }, (res) => {
+        const headers = new Headers();
+        for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+        const status = res.statusCode ?? 502;
+        if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, headers })));
+        const enc = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase();
+        if (enc !== 'identity' && enc !== 'gzip' && enc !== 'deflate') return void (res.destroy(), reject(new Error(`unsupported content-encoding: ${enc}`)));
+        let body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+        if (enc !== 'identity') body = body.pipeThrough(new DecompressionStream(enc) as unknown as TransformStream<Uint8Array, Uint8Array>);
+        resolve(new Response(body, { status, headers }));
+      })
+      .on('error', reject);
+  })) as typeof fetch;
 
 // Reads at most MAX_FILE bytes, whatever content-length says.
 async function readCapped(r: Response): Promise<Buffer> {
@@ -41,7 +72,7 @@ async function readCapped(r: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-export async function download(url: string, fetchImpl: typeof fetch = fetch, lookup = resolveAll): Promise<void> {
+export async function download(url: string, fetchImpl: typeof fetch = pinnedFetch, lookup = resolveAll): Promise<void> {
   const u = new URL(url);
   let at = u;
   let r: Response;
@@ -50,10 +81,11 @@ export async function download(url: string, fetchImpl: typeof fetch = fetch, loo
     r = await fetchImpl(at.href, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
     const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
     if (!next) break;
+    await r.body?.cancel(); // frees the socket now, not when the timeout fires
     if (hop >= 5) throw new Error('too many redirects');
     at = new URL(next, at);
   }
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) throw (await r.body?.cancel(), new Error(`HTTP ${r.status}`));
   const buf = await readCapped(r);
   const want = /[#&]sha256=([^&]+)/.exec(u.hash)?.[1];
   if (want) {
@@ -71,7 +103,7 @@ export async function download(url: string, fetchImpl: typeof fetch = fetch, loo
 
 // Adds a script's files from the cache. Missing ones start downloading and `onReady` fires when each settles;
 // until then the script carries an error and is not registered.
-export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof fetch = fetch, lookup = resolveAll): ScriptFile {
+export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof fetch = pinnedFetch, lookup = resolveAll): ScriptFile {
   const p = parseHeader(s.code);
   if (!p.ok || (!p.meta.requires.length && !p.meta.resources.length)) return s;
   const read = (url: string): Buffer | null => {

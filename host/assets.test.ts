@@ -72,3 +72,35 @@ test('redirects must stay on https and off local addresses; size is capped while
   const big = (async () => new Response('x'.repeat(2 * 1024 * 1024 + 1))) as unknown as typeof fetch;
   await assert.rejects(download('https://x/big.js', big, pub), /over/);
 });
+
+test('the connection is pinned: the socket refuses a name that resolves to a local address', async () => {
+  const { pinnedFetch } = await import('./assets.ts');
+  // download() would already refuse `localhost` by name; this is the lookup the socket itself does after that check.
+  await assert.rejects(pinnedFetch('https://localhost:1/a.js', {}), /local address: localhost/);
+});
+
+test('pinnedFetch: no compression asked for, a gzip reply is decoded anyway, other encodings refused', async () => {
+  const { pinnedFetch } = await import('./assets.ts');
+  const https = await import('node:https');
+  const zlib = await import('node:zlib');
+  // https.get is stubbed: a test server would be local, which pinnedLookup refuses by design.
+  const { PassThrough } = await import('node:stream');
+  const real = https.default.get;
+  const seen: Record<string, unknown>[] = [];
+  const reply = (encoding: string, body: Buffer) =>
+    ((_: string, opts: { headers: Record<string, unknown> }, cb: (r: unknown) => void) => {
+      seen.push(opts.headers);
+      const res = Object.assign(new PassThrough(), { statusCode: 200, rawHeaders: ['content-encoding', encoding] });
+      queueMicrotask(() => (cb(res), res.end(body)));
+      return { on: () => undefined };
+    }) as never;
+  try {
+    https.default.get = reply('gzip', zlib.gzipSync('hello'));
+    assert.equal(await (await pinnedFetch('https://x/a.js', {})).text(), 'hello');
+    assert.equal(seen[0]!['accept-encoding'], 'identity');
+    https.default.get = reply('br', Buffer.from('x'));
+    await assert.rejects(pinnedFetch('https://x/a.js', {}), /unsupported content-encoding: br/);
+  } finally {
+    https.default.get = real;
+  }
+});
