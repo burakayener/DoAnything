@@ -123,6 +123,7 @@ export default defineBackground(() => {
   }
 
   // ---- scripts sync ----
+  let live: Status['scripts'] | null = null; // this worker's view; after a restart, the stored status
   let syncQueue: Promise<unknown> = Promise.resolve();
 
   async function tabsFor(r: Reg): Promise<number[]> {
@@ -160,6 +161,7 @@ export default defineBackground(() => {
   async function sync(files: ScriptFile[]): Promise<void> {
     const tokens = new Map(await Promise.all(files.map(async (f) => [f.id, await tokenFor(f.id)] as const)));
     const { regs, infos } = buildState(files, (id) => tokens.get(id)!);
+    live = infos; // before any injection: a script's first GM call must find itself
     const available = await userScriptsAvailable();
     if (!available) return void (await patchStatus({ userScriptsAvailable: false, scripts: infos }));
     const current = (await chrome.userScripts.getScripts()) as Reg[];
@@ -260,8 +262,8 @@ export default defineBackground(() => {
   // ---- GM_* calls from granted scripts (each in its own world, proving itself with its token) ----
   async function grantedMeta(m: any): Promise<Meta> {
     if (typeof m?.id !== 'string' || !isValidId(m.id) || typeof m.token !== 'string' || m.token !== (await tokenFor(m.id))) throw new Error('not allowed');
-    const st = (await chrome.storage.session.get(STATUS_KEY))[STATUS_KEY] as Status | undefined;
-    const s = st?.scripts.find((x) => x.id === m.id && x.enabled && !x.error);
+    const scripts = live ?? ((await chrome.storage.session.get(STATUS_KEY))[STATUS_KEY] as Status | undefined)?.scripts ?? [];
+    const s = scripts.find((x) => x.id === m.id && x.enabled && !x.error);
     const p = s && parseHeader(s.code);
     if (!p?.ok) throw new Error('script is off or gone');
     return p.meta;

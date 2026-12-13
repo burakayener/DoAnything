@@ -333,6 +333,42 @@ try {
     await until('boom unregistered', async () => (await regIds()).length === 0);
   });
 
+  await check('6b. GM API: values persist, own-host xhr, @connect refusal, menu, isolation, cleanup', async () => {
+    const other = base.replace('127.0.0.1', 'localhost');
+    await put('e2e-gm', `// ==UserScript==
+// @name        e2e gm
+// @match       http://127.0.0.1/*
+// @grant       GM_getValue
+// @grant       GM_setValue
+// @grant       GM_xmlhttpRequest
+// @grant       GM_registerMenuCommand
+// @noframes
+// ==/UserScript==
+const n = GM_getValue('n', 0) + 1;
+GM_setValue('n', n);
+GM_registerMenuCommand('Mark', () => (document.body.dataset.gmMenu = 'ran'));
+GM_xmlhttpRequest({ url: '/api/items', responseType: 'json', onload: (r) => (document.body.dataset.gmXhr = String(r.response.items.length)) });
+GM_xmlhttpRequest({ url: '${other}api/items', onload: () => (document.body.dataset.gmBlocked = 'LOADED'), onerror: (r) => (document.body.dataset.gmBlocked = r.error) });
+document.body.dataset.gmN = String(n);
+`);
+    const ds = (k: string) => page.eval(`document.body.dataset.${k} ?? ''`);
+    await until('runs in the open tab', async () => (await ds('gmN')) === '1');
+    await until('own-host xhr', async () => (await ds('gmXhr')) === '2');
+    await until('@connect refusal', async () => /@connect does not allow localhost/.test(String(await ds('gmBlocked'))));
+    await page.eval('location.reload()');
+    await sleep(300);
+    await until('value persisted across reload', async () => (await ds('gmN')) === '2');
+    const tabId = Number((await da('tabs')).split('\n').find((l) => l.includes(base))!.split('\t')[0]);
+    eq(await mgr.eval(`chrome.runtime.sendMessage({ op: 'menus', tabId: ${tabId}, scriptId: 'e2e-gm' }).then(r => r.result)`), [[1, 'Mark']], 'menu list');
+    await mgr.eval(`chrome.runtime.sendMessage({ op: 'runMenu', tabId: ${tabId}, scriptId: 'e2e-gm', cmd: 1 })`);
+    await until('menu command ran', async () => (await ds('gmMenu')) === 'ran');
+    // Neither the default user-script world nor the page can message the extension.
+    eq(await daJson(base, 'typeof chrome.runtime?.sendMessage'), 'undefined', 'default world messaging');
+    eq(JSON.parse(await da('eval', base, '--main', 'typeof globalThis.chrome?.runtime?.sendMessage')), 'undefined', 'page messaging');
+    await da('rm', 'e2e-gm');
+    await until('values dropped with the script', async () => (await mgr.eval(`chrome.storage.local.get('gm:e2e-gm').then(r => Object.keys(r).length)`)) === 0);
+  });
+
   await check('7. manager UI renders list, saves through UI, screenshots', async () => {
     await put('e2e-ui', CSS.replace('e2e css', 'e2e ui'));
     await until('list renders', async () => mgr.eval(`document.body.innerText.includes('e2e-ui')`));
