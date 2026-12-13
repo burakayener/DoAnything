@@ -351,6 +351,8 @@ export default defineBackground(() => {
     if (item?.url.startsWith('blob:' + chrome.runtime.getURL(''))) revokeBlob(item.url);
   });
 
+  // In-flight GM_xmlhttpRequest calls by script id + caller's request id, so a script can only abort its own.
+  const inflight = new Map<string, AbortController>();
   async function gm(m: any, sender: chrome.runtime.MessageSender): Promise<unknown> {
     const meta = await grantedMeta(m);
     const need = (...g: string[]) => {
@@ -392,12 +394,17 @@ export default defineBackground(() => {
           throw e;
         }
       }
+      case 'xhrAbort':
+        need('xmlhttpRequest', 'xmlHttpRequest');
+        return void inflight.get(`${m.id}\0${String(m.rid)}`)?.abort(new Error('aborted'));
       case 'xhr': {
         need('xmlhttpRequest', 'xmlHttpRequest');
         const q = m.req ?? {};
         const url = httpUrl(q.url);
         reach(meta, url, sender);
         const ac = new AbortController();
+        const key = `${m.id}\0${String(m.rid)}`;
+        inflight.set(key, ac);
         const timer = q.timeout > 0 ? setTimeout(() => ac.abort(new Error('timed out')), Math.min(q.timeout, 120_000)) : undefined;
         try {
           const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
@@ -411,9 +418,10 @@ export default defineBackground(() => {
           if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
           return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };
         } catch (e) {
-          throw ac.signal.aborted ? new Error('timed out') : e;
+          throw ac.signal.aborted ? ac.signal.reason : e;
         } finally {
           clearTimeout(timer);
+          if (inflight.get(key) === ac) inflight.delete(key);
         }
       }
     }

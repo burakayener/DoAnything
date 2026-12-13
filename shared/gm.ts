@@ -136,7 +136,8 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   }
 
   api.xmlhttpRequest = (d: any) => {
-    let aborted = false;
+    let aborted = false, ended = false;
+    const rid = Math.random().toString(36).slice(2) + Date.now(); // randomUUID needs a secure context
     const fire = (name: string, resp: unknown) => !aborted && typeof d[name] === 'function' && d[name](resp);
     (async () => {
       const data = d.data;
@@ -148,24 +149,43 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
       else if (ArrayBuffer.isView(data)) body = { b64: toB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)) };
       else throw new Error('GM_xmlhttpRequest: data must be a string, URLSearchParams, Blob or ArrayBuffer');
       const headers = Object.fromEntries(Object.entries(d.headers ?? {}).map(([k, v]) => [k, String(v)]));
-      const r = await call('xhr', { req: { method: String(d.method ?? 'GET'), url: abs(d.url), headers, body, timeout: Number(d.timeout) || 0, anonymous: !!d.anonymous } });
+      if (aborted) return;
+      const r = await call('xhr', { req: { method: String(d.method ?? 'GET'), url: abs(d.url), headers, body, timeout: Number(d.timeout) || 0, anonymous: !!d.anonymous }, rid });
+      ended = true;
       const raw = bytes(r.b64);
       const text = new TextDecoder().decode(raw);
       let response: unknown = text;
       if (d.responseType === 'json') try { response = JSON.parse(text); } catch { response = undefined; }
       else if (d.responseType === 'arraybuffer') response = raw.buffer;
       else if (d.responseType === 'blob') response = new Blob([raw], { type: r.mime });
-      const resp = { readyState: 4, status: r.status, statusText: r.statusText, finalUrl: r.finalUrl, responseHeaders: r.headers, responseText: text, response, context: d.context };
+      let responseXML: unknown = null;
+      if (d.responseType === 'document') {
+        const m = String(r.mime).split(';')[0]!.trim().toLowerCase();
+        const xml = /[/+]xml$/.test(m);
+        const type = xml ? (['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(m) ? m : 'application/xml') : 'text/html';
+        response = new DOMParser().parseFromString(text, type as DOMParserSupportedType);
+        if (xml) responseXML = response;
+      }
+      const resp = { readyState: 4, status: r.status, statusText: r.statusText, finalUrl: r.finalUrl, responseHeaders: r.headers, responseText: text, response, responseXML, context: d.context };
       fire('onreadystatechange', resp);
       fire('onload', resp);
       fire('onloadend', resp);
     })().catch((e) => {
+      ended = true;
       const error = String(e?.message ?? e);
       const resp = { readyState: 4, status: 0, statusText: '', finalUrl: d.url, responseHeaders: '', responseText: '', response: null, error, context: d.context };
       if (!fire(/timed out/.test(error) ? 'ontimeout' : 'onerror', resp)) warn(e);
       fire('onloadend', resp);
     });
-    return { abort: () => ((aborted = true), d.onabort?.()) };
+    return {
+      abort: () => {
+        if (aborted || ended) return;
+        ended = aborted = true;
+        call('xhrAbort', { rid }).catch(() => {});
+        const resp = { readyState: 4, status: 0, statusText: '', finalUrl: d.url, responseHeaders: '', responseText: '', response: null, context: d.context };
+        for (const n of ['onabort', 'onloadend']) typeof d[n] === 'function' && d[n](resp);
+      },
+    };
   };
   api.download = (a: any, name?: string) => {
     const o = typeof a === 'object' && a ? a : { url: a, name };
@@ -181,7 +201,12 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
     out['GM_' + k] = fn;
     // GM.* is the promise flavour of the same calls.
     GM[asGM[k] ?? k] = k === 'xmlhttpRequest'
-      ? (d: any) => new Promise((res, rej) => fn({ ...d, onload: (r: unknown) => (d.onload?.(r), res(r)), onerror: (r: any) => (d.onerror?.(r), rej(r)), ontimeout: (r: any) => (d.ontimeout?.(r), rej(r)) }))
+      ? (d: any) => {
+          let h: any;
+          const p: any = new Promise((res, rej) => (h = fn({ ...d, onload: (r: unknown) => (d.onload?.(r), res(r)), onerror: (r: any) => (d.onerror?.(r), rej(r)), onabort: (r: any) => (d.onabort?.(r), rej(r)), ontimeout: (r: any) => (d.ontimeout?.(r), rej(r)) })));
+          p.abort = () => h.abort(); // Tampermonkey's promise carries abort too
+          return p;
+        }
       : async (...a: unknown[]) => fn(...a);
   }
   return out;

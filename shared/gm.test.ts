@@ -13,7 +13,7 @@ async function run(code: string, answer: (m: any) => unknown, connect?: (o: any)
     console, setTimeout, URL, TextDecoder, Uint8Array, ArrayBuffer, Blob, URLSearchParams, atob, btoa, AbortController, JSON, Object, Promise, Error, String, Number,
     location: { href: 'https://a.com/p' },
     window: {},
-    chrome: { runtime: { sendMessage: async (m: any) => (sent.push(m), { result: answer(m) }), connect } },
+    chrome: { runtime: { sendMessage: async (m: any) => (sent.push(m), { result: await answer(m) }), connect } },
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -37,6 +37,19 @@ GM_xmlhttpRequest({ url: '/api', responseType: 'json', onload: (r) => (globalThi
   assert.ok(sent.every((m) => m.id === 's' && m.token === 'tok'));
   assert.deepEqual({ ...JSON.parse(JSON.stringify(sent.find((m) => m.op === 'set'))), src: 0 }, { id: 's', token: 'tok', op: 'set', key: 'n', value: { a: 1 }, src: 0 });
   assert.equal(sent.find((m) => m.op === 'xhr').req.url, 'https://a.com/api');
+});
+
+test('GM_xmlhttpRequest: abort tells the background, fires onabort+onloadend once, never onload', async () => {
+  const body = `globalThis.ev = [];
+const h = GM_xmlhttpRequest({ url: '/slow', onload: () => ev.push('load'), onerror: () => ev.push('error'), onabort: () => ev.push('abort'), onloadend: () => ev.push('end') });
+setTimeout(() => { h.abort(); h.abort(); }, 3);
+const p = GM.xmlHttpRequest({ url: '/slow2' }); p.catch(() => ev.push('rejected')); setTimeout(() => p.abort(), 3);`;
+  const { regs } = buildState([{ id: 's', code: hdr('// @grant GM_xmlhttpRequest', '// @grant GM.xmlHttpRequest') + '\n' + body, enabled: true }], () => 'tok');
+  const { ctx, sent } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'xhr' ? new Promise(() => {}) : null)); // a request that never answers
+  assert.deepEqual([...ctx.ev].sort(), ['abort', 'end', 'rejected']);
+  const aborts = sent.filter((m) => m.op === 'xhrAbort');
+  assert.equal(aborts.length, 2); // one per request, the double abort() sent once
+  assert.deepEqual(aborts.map((a) => a.rid), sent.filter((m) => m.op === 'xhr').map((x) => x.rid));
 });
 
 test('GM runtime: @grant none runs in the page with no token and no messaging', async () => {

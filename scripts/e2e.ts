@@ -190,6 +190,7 @@ throw new Error('boom-e2e');
 
 let chrome: ChildProcess | undefined;
 let server: http.Server | undefined;
+const slow = { started: 0, finished: 0, closedEarly: 0 };
 try {
   server = http.createServer((req, res) => {
     const u = (req.url ?? '/').split('?')[0];
@@ -200,6 +201,14 @@ try {
     if (u === '/app.js') return send('text/javascript', APP_JS);
     if (u === '/min.js') return send('text/javascript', MIN_JS);
     if (u === '/report') return send('text/csv', 'a,b\n1,2\n', { 'content-disposition': `attachment; filename*=UTF-8''r%C3%A9port.csv` });
+    if (u === '/slow') {
+      slow.started++;
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.write('start');
+      const t = setTimeout(() => (res.end('end'), slow.finished++), 3000);
+      return void res.on('close', () => !res.writableFinished && (clearTimeout(t), slow.closedEarly++));
+    }
+    if (u === '/doc') return send('application/xml', '<root><item id="a">x</item></root>');
     if (u === '/redir') return (res.writeHead(302, { location: '/api/items' }), res.end());
     if (u === '/api/items') return send('application/json', JSON.stringify({ items: [{ id: 1, promoted: true }, { id: 2, promoted: false }] }));
     if (u === '/api/post') {
@@ -400,6 +409,31 @@ ${setter ? `window.addEventListener('message', (e) => e.data === 'set' && GM_set
     for (const t of [a, b]) await cdp.send('Target.closeTarget', { targetId: t.targetId });
     await da('rm', 'e2e-live');
     await da('rm', 'e2e-live2');
+  });
+
+  await check('6f. GM_xmlhttpRequest abort cancels the request; responseType document parses', async () => {
+    await put('e2e-xhr', `// ==UserScript==
+// @name        e2e xhr abort
+// @match       http://127.0.0.1/*
+// @grant       GM_xmlhttpRequest
+// @noframes
+// ==/UserScript==
+const ev = [];
+const h = GM_xmlhttpRequest({ url: '/slow', onload: () => ev.push('load'), onerror: () => ev.push('error'), onabort: () => ev.push('abort'), onloadend: () => ev.push('end') });
+setTimeout(() => { h.abort(); h.abort(); }, 500);
+setTimeout(() => (document.body.dataset.xhrEv = ev.join()), 1500);
+GM_xmlhttpRequest({ url: '/doc', responseType: 'document', onload: (r) => (document.body.dataset.xhrDoc = [r.response instanceof Document, r.response.querySelector('item')?.getAttribute('id'), r.responseXML === r.response].join()) });
+GM_xmlhttpRequest({ url: '/', responseType: 'document', onload: (r) => (document.body.dataset.xhrHtml = r.response.documentElement.localName + ',' + String(r.responseXML)) });
+`);
+    const ds = (k: string) => page.eval(`document.body.dataset.${k} ?? ''`);
+    await page.eval('location.reload()');
+    await until('script ran its checks', async () => (await ds('xhrEv')) !== '');
+    eq(await ds('xhrEv'), 'abort,end', 'callbacks after abort');
+    await until('server saw the connection close early', async () => slow.closedEarly === 1);
+    eq([slow.finished], [0], 'server never finished the slow response');
+    eq(await ds('xhrDoc'), 'true,a,true', 'xml document');
+    eq(await ds('xhrHtml'), 'html,null', 'html document');
+    await da('rm', 'e2e-xhr');
   });
 
   await check('6d. regex @include runs on a matching page only', async () => {
