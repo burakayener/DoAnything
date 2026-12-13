@@ -10,6 +10,13 @@ const HELP = `da - DoAnything CLI
   da shot <tab> <out.png>      screenshot a tab to a PNG file
   da open <url>                open a URL in a background tab, wait for load: id<TAB>url<TAB>title
   da close <tab>               close a tab (never a window)
+  da watch <tab> [--reload]    start capturing network + console (attaches the debugger; always unwatch after)
+  da unwatch <tab>             stop capturing, detach, drop the log
+  da net <tab> [--all] [--grep <re>] [--json]
+                               requests: n METHOD status type ms size url <- initiator (API traffic unless --all)
+  da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (secrets redacted)
+  da har <tab> <out.har> [--raw]  export the log as HAR 1.2
+  da console <tab> [--clear]   console output and uncaught errors since watch
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
@@ -56,6 +63,20 @@ const readInput = (src: string) => fs.readFileSync(src === '-' ? 0 : src, 'utf8'
 const tab = (s: string) => (/^\d+$/.test(s) ? Number(s) : s);
 const arg = (a: string[], i: number, usage: string) => a[i] ?? fail(`usage: da ${usage}`);
 
+// Minimal flag parser: bool flags and value flags are listed; everything else is positional.
+function flags(a: string[], bool: string[], val: string[] = []) {
+  const pos: string[] = [];
+  const f: Record<string, string | true> = {};
+  for (let i = 1; i < a.length; i++) {
+    const x = a[i]!;
+    if (bool.includes(x)) f[x] = true;
+    else if (val.includes(x)) f[x] = a[++i] ?? fail(`${x} needs a value`);
+    else if (x.startsWith('--')) fail(`unknown flag: ${x}`);
+    else pos.push(x);
+  }
+  return { pos, f };
+}
+
 async function main(a: string[]): Promise<void> {
   const [cmd] = a;
   switch (cmd) {
@@ -92,6 +113,31 @@ async function main(a: string[]): Promise<void> {
     case 'close':
       await call({ op: 'close', tab: tab(arg(a, 1, 'close <tab>')) });
       return;
+    case 'watch':
+    case 'unwatch':
+    case 'net':
+    case 'req':
+    case 'har':
+    case 'console': {
+      const { pos, f } = flags(a, ['--reload', '--all', '--json', '--raw', '--clear'], ['--grep']);
+      const u = `${cmd} <tab>`;
+      const t = tab(arg(pos, 0, u));
+      if (cmd === 'watch' || cmd === 'unwatch') await call({ op: cmd, tab: t, ...(f['--reload'] ? { reload: true } : {}) });
+      else if (cmd === 'net' || cmd === 'console') {
+        const r = (await call({ op: cmd, tab: t, all: f['--all'], grep: f['--grep'], json: f['--json'], clear: f['--clear'] })) as string;
+        if (r) console.log(r);
+      } else if (cmd === 'req') {
+        const n = Number(arg(pos, 1, 'req <tab> <n>'));
+        if (!Number.isInteger(n)) fail('usage: da req <tab> <n>');
+        console.log(await call({ op: 'req', tab: t, n, raw: f['--raw'] }));
+      } else {
+        const out = arg(pos, 1, 'har <tab> <out.har>');
+        const har = (await call({ op: 'har', tab: t, raw: f['--raw'] })) as { log: { entries: unknown[] } };
+        fs.writeFileSync(out, JSON.stringify(har));
+        console.log(`${out}  ${har.log.entries.length} entries`);
+      }
+      return;
+    }
     case 'ls':
       for (const s of store.list()) {
         const name = /^\s*\/\/\s*@name\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';

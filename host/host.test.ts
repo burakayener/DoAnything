@@ -94,6 +94,44 @@ test('da open and close are forwarded', async () => {
   assert.equal((await c).code, 0);
 });
 
+test('da watch/net/req/har/console forward and format', async () => {
+  const answer = async (op: string, result: unknown) => {
+    const q = await next((m) => m.op === op);
+    toHost({ id: q.id, ok: true, result });
+    return q;
+  };
+  const w = da('watch', '5', '--reload');
+  assert.deepEqual((({ op, tab, reload }) => ({ op, tab, reload }))(await answer('watch', { tabId: 5, watching: true })), { op: 'watch', tab: 5, reload: true });
+  assert.equal((await w).code, 0);
+
+  const n = da('net', 'a.com', '--all', '--grep', 'api', '--json');
+  const q = await answer('net', '[{"n":1}]');
+  assert.deepEqual([q.tab, q.all, q.grep, q.json], ['a.com', true, 'api', true]);
+  assert.equal((await n).out.trim(), '[{"n":1}]');
+
+  const r = da('req', '5', '3', '--raw');
+  const rq = await answer('req', 'GET https://a.com/api');
+  assert.deepEqual([rq.tab, rq.n, rq.raw], [5, 3, true]);
+  assert.equal((await r).out.trim(), 'GET https://a.com/api');
+
+  const file = path.join(home, 'out.har');
+  const h = da('har', '5', file);
+  await answer('har', { log: { entries: [{}, {}] } });
+  assert.equal((await h).out.trim(), `${file}  2 entries`);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).log.entries.length, 2);
+
+  const c = da('console', '5', '--clear');
+  assert.equal((await answer('console', 'error  boom  (u:1)')).clear, true);
+  assert.equal((await c).out.trim(), 'error  boom  (u:1)');
+
+  const bad = await da('req', '5', 'x');
+  assert.equal(bad.code, 1);
+
+  const u = da('unwatch', '5');
+  assert.equal((await answer('unwatch', { tabId: 5, watching: false })).tab, 5);
+  assert.equal((await u).code, 0);
+});
+
 test('extension error and request timeout', async () => {
   const p = da('eval', '1', 'boom');
   const q = await next((m) => m.op === 'eval');
