@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createNetLog } from './netlog.ts';
+import { buildHar } from './har.ts';
+
+function sample() {
+  const log = createNetLog();
+  log.handle('Network.requestWillBeSent', {
+    requestId: '1', timestamp: 10, wallTime: 1700000000, type: 'Fetch', initiator: { type: 'other' },
+    request: { url: 'https://a.com/api?x=1&y=2', method: 'POST', headers: { Authorization: 'Bearer s', 'Content-Type': 'application/json' }, postData: '{"a":1}', hasPostData: true },
+  });
+  log.handle('Network.responseReceived', { requestId: '1', timestamp: 10.1, type: 'Fetch', response: { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json', Location: 'z' }, mimeType: 'application/json', protocol: 'h2', timing: { requestTime: 10, sendStart: 1, sendEnd: 2, receiveHeadersEnd: 80 } } });
+  log.handle('Network.loadingFinished', { requestId: '1', timestamp: 10.2, encodedDataLength: 50 });
+  log.handle('Network.requestWillBeSent', { requestId: '2', timestamp: 11, wallTime: 1700000001, type: 'XHR', request: { url: 'https://a.com/bad', method: 'GET', headers: {} } });
+  log.handle('Network.loadingFailed', { requestId: '2', timestamp: 11.1, errorText: 'net::ERR_FAILED' });
+  return log.entries();
+}
+
+test('valid HAR 1.2 shape with required fields', () => {
+  const har = buildHar(sample(), { bodies: new Map([[1, { text: 'e30=', base64Encoded: true }]]) });
+  assert.equal(har.log.version, '1.2');
+  assert.ok(har.log.creator.name && har.log.creator.version);
+  assert.equal(har.log.entries.length, 2);
+  for (const e of har.log.entries) {
+    assert.ok(!Number.isNaN(Date.parse(e.startedDateTime)));
+    for (const k of ['method', 'url', 'httpVersion', 'cookies', 'headers', 'queryString', 'headersSize', 'bodySize']) assert.ok(k in e.request, k);
+    for (const k of ['status', 'statusText', 'httpVersion', 'cookies', 'headers', 'content', 'redirectURL', 'headersSize', 'bodySize']) assert.ok(k in e.response, k);
+    assert.ok('size' in e.response.content && 'mimeType' in e.response.content);
+    for (const k of ['send', 'wait', 'receive']) assert.ok((e.timings as any)[k] >= 0, k);
+    assert.equal(e.time, e.timings.send + e.timings.wait + e.timings.receive);
+  }
+  const [a, b] = har.log.entries;
+  assert.deepEqual(a!.request.queryString, [{ name: 'x', value: '1' }, { name: 'y', value: '2' }]);
+  assert.equal(a!.request.headers.find((h) => h.name === 'Authorization')!.value, '<redacted 8 chars>');
+  assert.equal(a!.request.postData!.mimeType, 'application/json');
+  assert.equal(a!.response.content.encoding, 'base64');
+  assert.equal(a!.response.redirectURL, 'z');
+  assert.equal(a!.timings.send, 1);
+  assert.equal(a!.timings.wait, 78);
+  assert.equal(b!.response.status, 0);
+  JSON.parse(JSON.stringify(har));
+});
+
+test('raw keeps credentials', () => {
+  assert.equal(buildHar(sample(), { raw: true }).log.entries[0]!.request.headers.find((h) => h.name === 'Authorization')!.value, 'Bearer s');
+});
