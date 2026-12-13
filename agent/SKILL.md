@@ -56,7 +56,8 @@ window.fetch = async function (...a) {
 const ox = XMLHttpRequest.prototype.open;
 XMLHttpRequest.prototype.open = function (m, u, ...r) {
   if (hit(u)) this.addEventListener('readystatechange', () => {
-    if (this.readyState !== 4) return;
+    if (this.readyState !== 4 || !this.response) return;
+    if (this.responseType === 'json') return void Object.defineProperty(this, 'response', { value: patch(this.response) }); // already parsed; responseText would throw
     const t = JSON.stringify(patch(JSON.parse(this.responseText)));
     Object.defineProperty(this, 'responseText', { value: t });
     Object.defineProperty(this, 'response', { value: t });
