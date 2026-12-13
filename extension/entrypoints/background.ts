@@ -291,6 +291,24 @@ export default defineBackground(() => {
       fn(v);
       await chrome.storage.local.set({ [k]: v });
     }));
+  // Open value ports per script id; a port is stored only after the same id+token check as a GM call.
+  const valuePorts = new Map<string, Set<chrome.runtime.Port>>();
+  const VALUE_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener'];
+  chrome.runtime.onUserScriptConnect.addListener(async (port) => {
+    let gone = false;
+    let id = '';
+    port.onDisconnect.addListener(() => ((gone = true), valuePorts.get(id)?.delete(port)));
+    try {
+      const m = JSON.parse(port.name);
+      const meta = await grantedMeta(m);
+      if (!VALUE_GRANTS.some((g) => meta.grants.includes(g))) throw new Error('no value grant');
+      id = m.id;
+      if (!gone) valuePorts.set(id, (valuePorts.get(id) ?? new Set()).add(port));
+    } catch {
+      port.disconnect();
+    }
+  });
+  const broadcast = (id: string, msg: unknown) => valuePorts.get(id)?.forEach((p) => p.postMessage(msg));
   const MAX_BODY = 16 * 1024 * 1024;
   const b64 = (u8: Uint8Array) => {
     let s = '';
@@ -336,10 +354,12 @@ export default defineBackground(() => {
         return (await chrome.storage.local.get('gm:' + m.id))['gm:' + m.id] ?? {};
       case 'set':
         need('setValue');
-        return void (await editValues(m.id, (v) => void (v[String(m.key)] = m.value)));
+        await editValues(m.id, (v) => void (v[String(m.key)] = m.value));
+        return void broadcast(m.id, { key: String(m.key), value: m.value, src: m.src });
       case 'del':
         need('deleteValue');
-        return void (await editValues(m.id, (v) => void delete v[String(m.key)]));
+        await editValues(m.id, (v) => void delete v[String(m.key)]);
+        return void broadcast(m.id, { key: String(m.key), del: true, src: m.src });
       case 'openInTab': {
         need('openInTab');
         const t = sender.tab;

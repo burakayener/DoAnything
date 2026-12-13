@@ -38,7 +38,7 @@ const WORLD: Record<string, World> = { user: 'USER_SCRIPT', main: 'MAIN', page: 
 // Grants that work in any world: done in the page, no extension involved.
 export const LOCAL_GRANTS = ['none', 'unsafeWindow', 'info', 'log', 'addStyle', 'addElement', 'setClipboard', 'getResourceText', 'getResourceURL', 'getResourceUrl'];
 // Grants answered by the extension: the script gets its own world and a token, so the page and other scripts cannot use them.
-export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'openInTab', 'notification', 'registerMenuCommand', 'unregisterMenuCommand', 'xmlhttpRequest', 'xmlHttpRequest', 'download'];
+export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener', 'openInTab', 'notification', 'registerMenuCommand', 'unregisterMenuCommand', 'xmlhttpRequest', 'xmlHttpRequest', 'download'];
 export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
 const grantName = (g: string) => g.replace(/^GM[._]/, '');
 

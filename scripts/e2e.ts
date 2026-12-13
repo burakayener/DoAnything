@@ -371,6 +371,37 @@ document.body.dataset.gmN = String(n);
     await until('values dropped with the script', async () => (await mgr.eval(`chrome.storage.local.get('gm:e2e-gm').then(r => Object.keys(r).length)`)) === 0);
   });
 
+  await check('6e. values are live across tabs: listener remote=true, other scripts not told', async () => {
+    const mk = (id: string, key: string, setter: boolean) => put(id, `// ==UserScript==
+// @name        ${id}
+// @match       http://127.0.0.1/*
+// @grant       GM_getValue
+// @grant       GM_setValue
+// @grant       GM_addValueChangeListener
+// @noframes
+// ==/UserScript==
+document.body.dataset.${key}Ready = '1';
+GM_addValueChangeListener('k', (n, o, v, r) => (document.body.dataset.${key}Seen = JSON.stringify([n, o, v, r, GM_getValue('k')])));
+${setter ? `window.addEventListener('message', (e) => e.data === 'set' && GM_setValue('k', 'hello'));` : ''}
+`);
+    await mk('e2e-live', 'one', true);
+    await mk('e2e-live2', 'two', false);
+    await sleep(500);
+    const a = await cdp.open_(base);
+    const b = await cdp.open_(base);
+    const ds = (t: typeof a, k: string) => t.eval(`document.body.dataset.${k} ?? ''`);
+    await until('both tabs run both scripts', async () => (await Promise.all([ds(a, 'oneReady'), ds(a, 'twoReady'), ds(b, 'oneReady'), ds(b, 'twoReady')])).every((v) => v === '1'));
+    await sleep(500); // the value ports open just after the scripts start
+    await a.eval(`window.postMessage('set', '*')`);
+    await until('tab B sees it live, remote=true, via GM_getValue too', async () => (await ds(b, 'oneSeen')) === '["k",null,"hello",true,"hello"]');
+    eq(await ds(a, 'oneSeen'), '["k",null,"hello",false,"hello"]', 'tab A fires locally');
+    await sleep(300);
+    eq([await ds(a, 'twoSeen'), await ds(b, 'twoSeen')], ['', ''], 'another script is not notified');
+    for (const t of [a, b]) await cdp.send('Target.closeTarget', { targetId: t.targetId });
+    await da('rm', 'e2e-live');
+    await da('rm', 'e2e-live2');
+  });
+
   await check('6d. regex @include runs on a matching page only', async () => {
     const other = base.replace('127.0.0.1', 'localhost');
     await put('e2e-re', `// ==UserScript==

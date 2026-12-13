@@ -7,13 +7,13 @@ import { buildState } from './sync.ts';
 const hdr = (...l: string[]) => ['// ==UserScript==', '// @name G', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n');
 
 // Runs a registration's code in a fake page whose chrome.runtime answers like background.ts would.
-async function run(code: string, answer: (m: any) => unknown) {
+async function run(code: string, answer: (m: any) => unknown, connect?: (o: any) => unknown) {
   const sent: any[] = [];
   const ctx: any = {
-    console, URL, TextDecoder, Uint8Array, ArrayBuffer, Blob, URLSearchParams, atob, btoa, AbortController, JSON, Object, Promise, Error, String, Number,
+    console, setTimeout, URL, TextDecoder, Uint8Array, ArrayBuffer, Blob, URLSearchParams, atob, btoa, AbortController, JSON, Object, Promise, Error, String, Number,
     location: { href: 'https://a.com/p' },
     window: {},
-    chrome: { runtime: { sendMessage: async (m: any) => (sent.push(m), { result: answer(m) }) } },
+    chrome: { runtime: { sendMessage: async (m: any) => (sent.push(m), { result: answer(m) }), connect } },
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -35,7 +35,7 @@ GM_xmlhttpRequest({ url: '/api', responseType: 'json', onload: (r) => (globalThi
   assert.equal(ctx.__da.errors.s, undefined);
   assert.deepEqual({ ...ctx.out, xhr: { ...ctx.out.xhr } }, { v: 'stored', missing: 7, download: 'undefined', info: 'G', xhr: { ok: true } });
   assert.ok(sent.every((m) => m.id === 's' && m.token === 'tok'));
-  assert.deepEqual(JSON.parse(JSON.stringify(sent.find((m) => m.op === 'set'))), { id: 's', token: 'tok', op: 'set', key: 'n', value: { a: 1 } });
+  assert.deepEqual({ ...JSON.parse(JSON.stringify(sent.find((m) => m.op === 'set'))), src: 0 }, { id: 's', token: 'tok', op: 'set', key: 'n', value: { a: 1 }, src: 0 });
   assert.equal(sent.find((m) => m.op === 'xhr').req.url, 'https://a.com/api');
 });
 
@@ -72,4 +72,48 @@ test('connectAllows', () => {
     assert.ok(!connectAllows(['*'], new URL(u).hostname, 'a.com'), u);
   assert.ok(connectAllows(['*', 'localhost'], 'localhost', 'a.com'));
   assert.ok(connectAllows(['*'], 'fcdn.example', 'a.com')); // a name, not an IPv6 range
+});
+
+// A fake port: the test plays the background by calling push() / drop().
+function fakePorts() {
+  const ports: any[] = [];
+  const connect = (o: any) => {
+    const p: any = { name: o.name, msg: [] as any[], dis: [] as any[], onMessage: { addListener: (f: any) => p.msg.push(f) }, onDisconnect: { addListener: (f: any) => p.dis.push(f) }, disconnect() {} };
+    ports.push(p);
+    return p;
+  };
+  return { ports, connect };
+}
+
+test('value change listeners: local set is remote=false, another tab arrives on the port, a restart re-reads', async () => {
+  const body = `globalThis.log = [];
+globalThis.id = GM_addValueChangeListener('k', (n, o, v, r) => log.push([n, o, v, r]));
+GM_setValue('k', 1);`;
+  const { regs } = buildState([{ id: 's', code: hdr('// @grant GM_setValue', '// @grant GM_getValue', '// @grant GM_addValueChangeListener') + '\n' + body, enabled: true }], () => 'tok');
+  let stored: Record<string, unknown> = {};
+  const { ports, connect } = fakePorts();
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'values' ? stored : null), connect);
+  const log = () => JSON.parse(JSON.stringify(ctx.log));
+  assert.deepEqual(log(), [['k', null, 1, false]]);
+  assert.deepEqual(JSON.parse(ports[0].name), { id: 's', token: 'tok' });
+  const own = (m: any) => ports[0].msg.forEach((f: any) => f(m));
+  own({ key: 'k', value: 2, src: 'someone else' });
+  assert.deepEqual(log().at(-1), ['k', 1, 2, true]);
+  const n = log().length;
+  own({ key: 'k', value: 9, src: 'x' });
+  own({ key: 'other', value: 1, src: 'x' });
+  assert.equal(log().length, n + 1, 'other keys do not fire');
+  // Worker restart: the port drops; the script reconnects and sees what changed meanwhile.
+  stored = { k: 5 };
+  ports[0].dis.forEach((f: any) => f());
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(ports.length, 2);
+  assert.deepEqual(log().at(-1), ['k', 9, 5, true]);
+});
+
+test('no port without a value grant', async () => {
+  const { regs } = buildState([{ id: 'n', code: hdr('// @grant GM_notification') + '\nglobalThis.out = 1;', enabled: true }], () => 'tok');
+  const f = fakePorts();
+  await run(regs[0]!.js.map((j) => j.code) as never, () => null, f.connect);
+  assert.equal(f.ports.length, 0);
 });

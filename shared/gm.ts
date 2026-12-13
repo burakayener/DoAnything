@@ -6,7 +6,7 @@ export type GmCtx = { id: string; token: string; grants: string[]; info: unknown
 // The names a script body sees; the ones not granted are undefined, as in Tampermonkey.
 export const GM_NAMES = [
   'GM_info', 'GM_log', 'GM_addStyle', 'GM_addElement', 'GM_setClipboard', 'GM_getResourceText', 'GM_getResourceURL',
-  'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_openInTab', 'GM_notification',
+  'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_removeValueChangeListener', 'GM_openInTab', 'GM_notification',
   'GM_registerMenuCommand', 'GM_unregisterMenuCommand', 'GM_xmlhttpRequest', 'GM_download', 'GM', 'unsafeWindow',
 ];
 
@@ -28,7 +28,9 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   };
   const abs = (u: string) => new URL(u, location.href).href;
   const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-  const values: Record<string, unknown> = has('getValue', 'setValue', 'deleteValue', 'listValues') ? await call('values') : {};
+  const hasValues = has('getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener');
+  const values: Record<string, unknown> = hasValues ? await call('values') : {};
+  const src = Math.random().toString(36).slice(2); // tells this tab's own sets apart from other tabs' on the port
 
   const api: Record<string, any> = {};
   api.info = ctx.info;
@@ -51,17 +53,66 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   api.getResourceText = (name: string) => (ctx.resources[name] ? new TextDecoder().decode(bytes(ctx.resources[name].b64)) : null);
   api.getResourceURL = (name: string) => (ctx.resources[name] ? `data:${ctx.resources[name].mime};base64,${ctx.resources[name].b64}` : null);
 
-  // shortcut: values are read once per page load; a change made in another tab shows after a reload. Add a change event if scripts need it live.
+  const listeners = new Map<number, { name: string; cb: (...a: unknown[]) => void }>();
+  let lid = 0;
+  const notify = (k: string, was: unknown, now: unknown, remote: boolean) =>
+    listeners.forEach((l) => {
+      if (l.name === k) try { l.cb(k, copy(was), copy(now), remote); } catch (e) { warn(e); }
+    });
   api.getValue = (k: string, d?: unknown) => (k in values ? copy(values[k]) : d);
   api.setValue = (k: string, v: unknown) => {
+    k = String(k);
+    const was = values[k];
     values[k] = copy(v);
-    call('set', { key: String(k), value: values[k] }).catch(warn);
+    call('set', { key: k, value: values[k], src }).catch(warn);
+    notify(k, was, values[k], false);
   };
   api.deleteValue = (k: string) => {
+    k = String(k);
+    const was = values[k];
     delete values[k];
-    call('del', { key: String(k) }).catch(warn);
+    call('del', { key: k, src }).catch(warn);
+    notify(k, was, undefined, false);
   };
   api.listValues = () => Object.keys(values);
+  api.addValueChangeListener = (name: string, cb: (...a: unknown[]) => void) => (listeners.set(++lid, { name: String(name), cb }), lid);
+  api.removeValueChangeListener = (id: number) => void listeners.delete(id);
+
+  // Other tabs' changes arrive on a port to the background. If the worker restarts the port drops: reconnect with
+  // backoff, re-read the values and fire listeners for what changed meanwhile. Stops when the script is removed.
+  if (hasValues && rt?.connect) {
+    const remoteSet = (k: string, now: unknown, gone: boolean) => {
+      const was = values[k];
+      if (gone) delete values[k];
+      else values[k] = now;
+      notify(k, was, gone ? undefined : now, true);
+    };
+    let fails = 0;
+    const open = async () => {
+      if (signal.aborted) return;
+      const port = rt.connect({ name: JSON.stringify({ id: ctx.id, token: ctx.token }) });
+      port.onMessage.addListener((m: any) => m.src !== src && remoteSet(m.key, m.value, !!m.del));
+      let retried = false;
+      const retry = () => {
+        if (retried) return;
+        retried = true;
+        // shortcut: gives up after 8 failed reconnects in a row (script off or extension gone); a page reload starts over.
+        if (!signal.aborted && ++fails < 8) setTimeout(open, Math.min(30000, 500 * 2 ** fails));
+      };
+      port.onDisconnect.addListener(retry);
+      signal.addEventListener('abort', () => port.disconnect(), { once: true });
+      try {
+        const fresh: Record<string, unknown> = await call('values');
+        fails = 0;
+        for (const k of new Set([...Object.keys(values), ...Object.keys(fresh)]))
+          if (JSON.stringify(values[k]) !== JSON.stringify(fresh[k])) remoteSet(k, fresh[k], !(k in fresh));
+      } catch {
+        port.disconnect();
+        retry();
+      }
+    };
+    open();
+  }
 
   api.openInTab = (url: string, o?: boolean | { active?: boolean }) => {
     call('openInTab', { url: abs(url), active: typeof o === 'object' ? !!o.active : !o }).catch(warn);
