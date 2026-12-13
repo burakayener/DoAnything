@@ -18,9 +18,29 @@ pnpm() { if command -v pnpm >/dev/null 2>&1; then command pnpm "$@"; else npx -y
 
 case " $* " in *" --uninstall "*) exec node host/install.ts "$@" ;; esac
 
-# Server deps (workerd etc., ~350 MB) are only needed to test/deploy the sync server.
-pnpm install --frozen-lockfile --filter '!@doanything/server'
-pnpm build
+VERSION=$(node -p 'require("./extension/package.json").version')
+URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##') || URL=""
+REL="$URL/releases/download/v$VERSION"
+# Tests (--home) download nothing and open nothing.
+HOME_GIVEN=""
+case " $* " in *" --home "*) HOME_GIVEN=1; NO_OPEN=1 ;; esac
+
+# The release's prebuilt extension when the extension sources match tag v$VERSION; otherwise (local changes) build here.
+PREBUILT=""
+ZIP="$ROOT/extension/.output/chrome.zip"
+mkdir -p extension/.output
+if [ -z "$HOME_GIVEN" ] && [ -n "$URL" ] && git diff --quiet "v$VERSION" -- extension shared pnpm-lock.yaml 2>/dev/null \
+  && curl -fsSL -o "$ZIP" "$REL/doanything-$VERSION-chrome.zip" 2>/dev/null; then
+  rm -rf extension/.output/chrome-mv3
+  unzip -q "$ZIP" -d extension/.output/chrome-mv3
+  PREBUILT=1
+  echo "Using the prebuilt v$VERSION release."
+else
+  # Server deps (workerd etc., ~350 MB) are only needed to test/deploy the sync server.
+  pnpm install --frozen-lockfile --filter '!@doanything/server'
+  pnpm build
+fi
+rm -f "$ZIP"
 
 # Browsers found (same detection as host/install.ts): chrome via its data dir, gecko via firefox/apps.ts.
 has() { echo "$GECKO" | grep -qx "$1"; }
@@ -34,12 +54,18 @@ if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
 fi
 node host/install.ts "$@" ${UNSIGNED:+--allow-unsigned}
 
-VERSION=$(node -p 'require("./extension/package.json").version')
 XPI="$ROOT/firefox/dist/doanything-$VERSION-unsigned.xpi"
+SIGNED="$ROOT/firefox/dist/doanything-$VERSION.xpi"
 if [ -n "$GECKO" ]; then
   mkdir -p firefox/dist
-  rm -f "$XPI"
-  (cd extension/.output/firefox-mv3 && zip -qr "$XPI" .)
+  rm -f "$XPI" "$SIGNED"
+  [ -n "$HOME_GIVEN" ] || [ -z "$URL" ] || curl -fsSL -o "$SIGNED" "$REL/doanything-$VERSION.xpi" 2>/dev/null || rm -f "$SIGNED"
+  if [ -n "$PREBUILT" ]; then
+    [ -f "$SIGNED" ] || die "could not download $REL/doanything-$VERSION.xpi"
+    XPI=$SIGNED # nothing built here, so Zen takes the signed build too
+  else
+    (cd extension/.output/firefox-mv3 && zip -qr "$XPI" .)
+  fi
 fi
 
 EXT="$ROOT/extension/.output/chrome-mv3"
@@ -56,9 +82,6 @@ After an update (git pull && ./install.sh) click the reload icon on the extensio
 MSG
 
 # Convenience only; skipped in tests (--home) or with NO_OPEN=1, and never fatal.
-HOME_GIVEN=""
-case " $* " in *" --home "*) HOME_GIVEN=1; NO_OPEN=1 ;; esac
-
 if has zen && [ -z "$HOME_GIVEN" ] && [ -t 0 ] && [ -t 1 ]; then
   echo
   node host/da.ts start zen --restart --install "$XPI" || echo "Retry: da start zen --restart --install \"$XPI\""
@@ -71,13 +94,10 @@ MSG
 fi
 
 if has firefox; then
-  SIGNED="$ROOT/firefox/dist/doanything-$VERSION.xpi"
-  URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##') || URL=""
-  if [ -z "$HOME_GIVEN" ] && [ -n "$URL" ] && curl -fsSL -o "$SIGNED" "$URL/releases/download/v$VERSION/doanything-$VERSION.xpi" 2>/dev/null; then
+  if [ -f "$SIGNED" ]; then
     printf '\nFirefox: open the signed add-on: open -a Firefox "%s"\n' "$SIGNED"
   else
-    rm -f "$SIGNED"
-    [ -n "$HOME_GIVEN" ] || echo "no signed build for $VERSION; maintainers: pnpm firefox:sign"
+    [ -n "$HOME_GIVEN" ] || echo "no signed build for $VERSION; maintainers: push tag v$VERSION to release it"
   fi
 fi
 

@@ -6,3 +6,4 @@ dist/
 .DS_Store
 .hallmark/
 firefox/dist/
+.env

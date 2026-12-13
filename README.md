@@ -12,7 +12,7 @@ git clone <this repo> && cd DoAnything
 da doctor
 ```
 
-`./install.sh` builds, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
+`./install.sh` takes the prebuilt extension from this repo's GitHub release for your version (or builds it when your checkout changed the extension), registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
 
 **Chrome.** Once, in Chrome (the script opens `chrome://extensions` and shows the folder on macOS):
 
@@ -22,12 +22,12 @@ da doctor
 
 **Zen.** Zen is built without add-on signature enforcement, so install.sh asks "Allow unsigned add-ons in Zen? [Y/n]" (it sets `xpinstall.signatures.required=false` in your Zen profile; DoAnything is not signed by Mozilla). Then it runs `da start zen --restart --install <xpi>`: it asks you to quit Zen (Cmd+Q; your tabs come back), starts it with remote control on and installs the extension. Click "Grant permissions" on the page the extension opens, then run `da doctor`. Daily use: open "Zen (DoAnything)" from Applications, or run `da start zen`.
 
-**Firefox.** Needs a signed build: install.sh downloads the signed XPI from this repo's GitHub release for your version and prints the `open -a Firefox <xpi>` command. Click "Grant permissions" in the extension's page, then `da doctor`. For devtools commands start it with `da start firefox`.
+**Firefox.** Needs a signed build: install.sh downloads the signed XPI from the release and prints the `open -a Firefox <xpi>` command. Click "Grant permissions" in the extension's page, then `da doctor`. For devtools commands start it with `da start firefox`.
 
 Update: `git pull && ./install.sh`, then reload the extension in Chrome. Uninstall: `./install.sh --uninstall`.
 Options (passed through): `--user-data-dir <dir>` to also register the host for a custom Chrome profile dir, `--home <dir>` to install into another home. `NO_OPEN=1` skips opening Chrome/Finder.
 
-Maintainers: `pnpm firefox:sign` builds and signs the Firefox XPI (needs `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from addons.mozilla.org in the environment); attach `firefox/dist/doanything-<version>.xpi` to the GitHub release `v<version>`.
+Maintainers: bump `extension/package.json`, then push the tag `v<version>`; `.github/workflows/release.yml` tests, builds, signs the Firefox XPI and publishes the release (repo secrets `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from addons.mozilla.org). `pnpm firefox:sign` signs locally.
 
 ## Usage
 

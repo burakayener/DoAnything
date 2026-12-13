@@ -1,0 +1,49 @@
+# Push a tag v<version> (matching extension/package.json) to build, sign the Firefox add-on and publish a release.
+# Needs repo secrets WEB_EXT_API_KEY and WEB_EXT_API_SECRET (addons.mozilla.org > Tools > Manage API Keys).
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1; third-party, pinned since this job holds the AMO keys
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Tag matches the extension version
+        run: |
+          V=$(node -p 'require("./extension/package.json").version')
+          [ "$GITHUB_REF_NAME" = "v$V" ] || { echo "::error::tag $GITHUB_REF_NAME but extension/package.json is $V"; exit 1; }
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile --filter '!@doanything/server'
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      - name: Sign the Firefox add-on (AMO, unlisted)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+        run: pnpm exec web-ext sign --channel unlisted --source-dir extension/.output/firefox-mv3 --artifacts-dir firefox/dist
+
+      # install.sh downloads these two names.
+      - name: Package
+        run: |
+          mkdir out
+          (cd extension/.output/chrome-mv3 && zip -qr "$GITHUB_WORKSPACE/out/doanything-$VERSION-chrome.zip" .)
+          mv firefox/dist/*.xpi "out/doanything-$VERSION.xpi"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
