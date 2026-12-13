@@ -7,14 +7,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ask = (tabId: number, nonce: string) => async () => ({ tabId, url: 'http://a/', active: true, windowId: 1, nonce });
 
 // contexts: id -> value of the locate symbol there; evalErr: ids whose evaluate throws
-function fake(contexts: Record<string, string | undefined>, evalErr: Record<string, string> = {}) {
+function fake(contexts: Record<string, string | undefined>, evalErr: Record<string, string> = {}, urls: Record<string, string> = {}) {
   const calls: [string, any][] = [];
   const subs = new Set<(e: BidiEvent) => void>();
   let ended = 0;
   const bidi = {
     async send(method: string, params: any = {}) {
       calls.push([method, params]);
-      if (method === 'browsingContext.getTree') return { contexts: Object.keys(contexts).map((context) => ({ context })) };
+      if (method === 'browsingContext.getTree') return { contexts: Object.keys(contexts).filter((c) => !params.root || c === params.root).map((context) => ({ context, url: urls[context] ?? 'http://a/' })) };
       if (method === 'script.evaluate') {
         const c = params.target.context;
         if (evalErr[c]) throw new Error(evalErr[c]);
@@ -117,4 +117,25 @@ test('shutdown ends the session once', async () => {
   await g.shutdown();
   await g.shutdown();
   assert.equal(ended(), 1);
+});
+
+test('locate: a context echoing the nonce with another URL is rejected; hash differences are fine', async () => {
+  const { g } = fake({ evil: 'n', real: 'n' }, {}, { evil: 'http://evil/', real: 'http://a/#frag' });
+  assert.equal((await g.locate(5, ask(5, 'n'))).context, 'real');
+  await g.shutdown();
+  const only = fake({ evil: 'n' }, {}, { evil: 'http://evil/' });
+  await assert.rejects(only.g.locate(5, ask(5, 'n')), /could not match tab 5/);
+  await only.g.shutdown();
+});
+
+test('locate: cache hit with a mismatching URL is dropped and rescanned', async () => {
+  const ctxs: Record<string, string | undefined> = { a: 'n1' };
+  const urls: Record<string, string> = {};
+  const { g } = fake(ctxs, {}, urls);
+  assert.equal((await g.locate(5, ask(5, 'n1'))).context, 'a');
+  ctxs.a = 'n2';
+  urls.a = 'http://evil/';
+  await assert.rejects(g.locate(5, ask(5, 'n2')), /could not match tab 5/);
+  assert.equal(g.cache.has(5), false);
+  await g.shutdown();
 });

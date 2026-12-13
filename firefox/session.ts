@@ -11,6 +11,8 @@ const COLLECTOR_BYTES = 20_000_000;
 const EVENTS = ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded'];
 export const LOCATE_EXPR = "globalThis[Symbol.for('doanything.locate')]";
 const CLEAR_EXPR = "delete globalThis[Symbol.for('doanything.locate')]";
+// the nonce is page-visible, so a match must also show the URL the extension saw (hash may change between the reads)
+const sameUrl = (a: unknown, b: string) => typeof a === 'string' && a.split('#')[0] === b.split('#')[0];
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Located = LocateResult & { context: string };
@@ -159,12 +161,12 @@ export function createGecko(open: () => Promise<Opened>) {
     touch(s);
   }
 
-  async function scan(nonce: string): Promise<string> {
+  async function scan(nonce: string, url: string): Promise<string> {
     const { contexts } = await send('browsingContext.getTree', { maxDepth: 0 });
     const hits = await Promise.all((Array.isArray(contexts) ? contexts : []).map(async (c: any) => {
       try {
         const r = await send('script.evaluate', { expression: LOCATE_EXPR, target: { context: c.context }, awaitPromise: false });
-        return r?.type === 'success' && r.result?.value === nonce ? String(c.context) : undefined;
+        return r?.type === 'success' && r.result?.value === nonce && sameUrl(c.url, url) ? String(c.context) : undefined;
       } catch { return undefined; } // pages scripts cannot reach (about:, extension pages) never match
     }));
     const found = hits.filter((c): c is string => !!c);
@@ -182,14 +184,17 @@ export function createGecko(open: () => Promise<Opened>) {
     if (cached) {
       try {
         const v = await send('script.evaluate', { expression: LOCATE_EXPR, target: { context: cached }, awaitPromise: false });
-        if (v?.type === 'success' && v.result?.value === r.nonce) context = cached;
+        if (v?.type === 'success' && v.result?.value === r.nonce) {
+          const t = await send('browsingContext.getTree', { root: cached, maxDepth: 0 });
+          if (sameUrl(t?.contexts?.[0]?.url, r.url)) context = cached;
+        }
       } catch (e) {
         if (!/no such frame/i.test(errMsg(e))) throw e;
       }
       if (!context) cache.delete(r.tabId);
     }
     if (!context) {
-      try { context = await scan(r.nonce); } catch { throw fail(); }
+      try { context = await scan(r.nonce, r.url); } catch { throw fail(); }
       cache.set(r.tabId, context);
     }
     await clearNonce(context);
