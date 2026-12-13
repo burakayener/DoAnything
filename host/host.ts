@@ -108,7 +108,7 @@ const server = net.createServer((sock) => {
         reply(sock, { id: null, ok: false, error: 'bad json' });
         continue;
       }
-      if (!['tabs', 'eval', 'shot', 'open', 'close'].includes(String(req.op))) {
+      if (!(EXTENSION_OPS as readonly string[]).includes(String(req.op))) {
         reply(sock, { id: req.id, ok: false, error: `unknown op: ${req.op}` });
         continue;
       }
