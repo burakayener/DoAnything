@@ -357,8 +357,7 @@ try {
   await check('16. GM_setValue/getValue persist, GM_xmlhttpRequest reaches the local server', async () => {
     await put('e2e-gm', `// ==UserScript==\n// @name e2e gm\n// @match http://127.0.0.1/*\n// @grant GM_getValue\n// @grant GM_setValue\n// @grant GM_xmlhttpRequest\n// @noframes\n// ==/UserScript==\nconst n = GM_getValue('n', 0) + 1;\nGM_setValue('n', n);\nGM_xmlhttpRequest({ url: '/api/items', responseType: 'json', onload: (r) => (document.body.dataset.gmXhr = String(r.response.items.length)) });\ndocument.body.dataset.gmN = String(n);\n`);
     const ds = async (k: string) => JSON.parse(await da('eval', T2, `document.body.dataset.${k} ?? ''`));
-    await da('nav', T2, base);
-    await until('first run', async () => (await ds('gmN')) === '1');
+    await until('first run (injected into the open tab)', async () => (await ds('gmN')) === '1');
     await until('xhr to the local server', async () => (await ds('gmXhr')) === '2');
     await da('nav', T2, base);
     await until('value persisted', async () => (await ds('gmN')) === '2');
