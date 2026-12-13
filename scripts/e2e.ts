@@ -436,6 +436,101 @@ GM_xmlhttpRequest({ url: '/', responseType: 'document', onload: (r) => (document
     await da('rm', 'e2e-xhr');
   });
 
+  // The scripts below patch their own world's chrome.runtime.sendMessage, the one place a script can speak to the extension directly.
+  const PATCH = (rewrite: string) => `const rt = chrome.runtime, send = rt.sendMessage.bind(rt);
+rt.sendMessage = (m, ...r) => send(${rewrite}, ...r);`;
+
+  await check('6g. a script cannot abort another script\'s in-flight request', async () => {
+    const hdr = (n: string) => `// ==UserScript==
+// @name        ${n}
+// @match       http://127.0.0.1/*
+// @grant       GM_xmlhttpRequest
+// @noframes
+// ==/UserScript==
+`;
+    await put('e2e-abort-a', hdr('e2e abort a') + PATCH(`(m?.op === 'xhr' && (document.body.dataset.ridA = m.rid), m)`) + `
+GM_xmlhttpRequest({ url: '/slow', onload: () => (document.body.dataset.aEv = 'load'), onabort: () => (document.body.dataset.aEv = 'abort'), onerror: () => (document.body.dataset.aEv = 'error') });
+`);
+    await put('e2e-abort-b', hdr('e2e abort b') + PATCH(`m?.op === 'xhrAbort' ? (document.body.dataset.ridSent = document.body.dataset.ridA, { ...m, rid: document.body.dataset.ridA }) : m`) + `
+window.addEventListener('message', (e) => e.data === 'abortA' && GM_xmlhttpRequest({ url: '/api/items' }).abort());
+`);
+    await sleep(500);
+    const t = await cdp.open_(base);
+    const ds = (k: string) => t.eval(`document.body.dataset.${k} ?? ''`);
+    const early = slow.closedEarly;
+    await until("A's request is in flight", async () => (await ds('ridA')) !== '');
+    await sleep(500); // B registers its listener at document-idle too
+    await t.eval(`window.postMessage('abortA', '*')`);
+    await until("B sent xhrAbort with A's rid", async () => (await ds('ridSent')) === (await ds('ridA')));
+    await until('A finished normally', async () => (await ds('aEv')) === 'load', 8000);
+    eq([slow.closedEarly - early, await ds('aEv')], [0, 'load'], "A's request was not cancelled");
+    await cdp.send('Target.closeTarget', { targetId: t.targetId });
+    await da('rm', 'e2e-abort-a');
+    await da('rm', 'e2e-abort-b');
+  });
+
+  await check('6h. a value port with a wrong token is disconnected and hears nothing', async () => {
+    const hdr = (n: string) => `// ==UserScript==
+// @name        ${n}
+// @match       http://127.0.0.1/*
+// @grant       GM_getValue
+// @grant       GM_setValue
+// @noframes
+// ==/UserScript==
+`;
+    await put('e2e-vict', hdr('e2e vict') + `window.addEventListener('message', (e) => e.data === 'set' && GM_setValue('secret', 'v1'));\n`);
+    await put('e2e-forge', hdr('e2e forge') + `const p = chrome.runtime.connect({ name: JSON.stringify({ id: 'e2e-vict', token: 'wrong' }) });
+document.body.dataset.fMsgs = '0';
+p.onMessage.addListener(() => (document.body.dataset.fMsgs = String(+document.body.dataset.fMsgs + 1)));
+p.onDisconnect.addListener(() => (document.body.dataset.fGone = '1'));
+`);
+    await sleep(500);
+    const t = await cdp.open_(base);
+    const ds = (k: string) => t.eval(`document.body.dataset.${k} ?? ''`);
+    await until('forged port refused', async () => (await ds('fGone')) === '1');
+    await sleep(500);
+    await t.eval(`window.postMessage('set', '*')`);
+    await until('the value was saved', async () => (await mgr.eval(`chrome.storage.local.get('gm:e2e-vict').then(r => r['gm:e2e-vict']?.secret)`)) === 'v1');
+    await sleep(500);
+    eq([await ds('fMsgs'), await ds('fGone')], ['0', '1'], 'forged port: messages, disconnected');
+    await cdp.send('Target.closeTarget', { targetId: t.targetId });
+    await da('rm', 'e2e-vict');
+    await da('rm', 'e2e-forge');
+  });
+
+  await check('6i. a restarted service worker: values still reach the other tab', async () => {
+    const swTargets = async () => ((await cdp.send('Target.getTargets')).targetInfos as { targetId: string; type: string; url: string }[]).filter((x) => x.type === 'service_worker' && x.url.startsWith(`chrome-extension://${EXTENSION_ID}/`));
+    await put('e2e-sw', `// ==UserScript==
+// @name        e2e sw
+// @match       http://127.0.0.1/*
+// @grant       GM_getValue
+// @grant       GM_setValue
+// @grant       GM_addValueChangeListener
+// @noframes
+// ==/UserScript==
+document.body.dataset.ready = '1';
+GM_addValueChangeListener('k', (n, o, v, r) => (document.body.dataset.seen = JSON.stringify([v, r, GM_getValue('k')])));
+window.addEventListener('message', (e) => e.data === 'set' && GM_setValue('k', 'after-restart'));
+`);
+    await sleep(500);
+    const a = await cdp.open_(base);
+    const b = await cdp.open_(base);
+    const ds = (t: typeof a, k: string) => t.eval(`document.body.dataset.${k} ?? ''`);
+    await until('both tabs run it', async () => (await ds(a, 'ready')) === '1' && (await ds(b, 'ready')) === '1');
+    await sleep(500);
+    const before = await swTargets();
+    if (!before.length) throw new Error('no extension service worker target to stop');
+    for (const x of before) await cdp.send('Target.closeTarget', { targetId: x.targetId });
+    await until('the worker is gone', async () => !(await swTargets()).some((x) => before.some((o) => o.targetId === x.targetId)));
+    await sleep(2500); // past the first reconnect backoff (1 s); the port wakes the worker
+    await a.eval(`window.postMessage('set', '*')`);
+    await until('tab B sees it after the restart', async () => (await ds(b, 'seen')) === '["after-restart",true,"after-restart"]', 20000);
+    for (const t of [a, b]) await cdp.send('Target.closeTarget', { targetId: t.targetId });
+    await da('rm', 'e2e-sw');
+    await reconnect();
+    await until('host connected again', async () => (await status())?.connected, 30000);
+  });
+
   await check('6d. regex @include runs on a matching page only', async () => {
     const other = base.replace('127.0.0.1', 'localhost');
     await put('e2e-re', `// ==UserScript==
