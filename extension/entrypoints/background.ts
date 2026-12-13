@@ -1,6 +1,7 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { matchesAny } from '../../shared/matchPattern.ts';
-import { REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { CDP_OPS, handleCdp, initCdp } from '../lib/cdp.ts';
+import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
 import type { Reg, Status } from '../../shared/sync.ts';
@@ -101,7 +102,7 @@ export default defineBackground(() => {
     if (m?.op === 'scripts') {
       const all = merge(m);
       if (all) syncQueue = syncQueue.then(() => sync(all)).catch((e) => log('sync', e));
-    } else if (['tabs', 'eval', 'shot', 'open', 'close'].includes(m?.op)) {
+    } else if ((EXTENSION_OPS as readonly string[]).includes(m?.op)) {
       const req = m as ExtensionRequest;
       handle(req).then(
         (result) => port?.postMessage({ id: req.id, ok: true, result }),
@@ -214,6 +215,7 @@ export default defineBackground(() => {
       return { id, url: t.url, title: t.title };
     }
     const tab = await resolveTab(req.tab);
+    if ((CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
     if (req.op === 'close') {
       await chrome.tabs.remove(tab.id!);
       return null;
@@ -225,6 +227,7 @@ export default defineBackground(() => {
       if (first.error) throw new Error(first.error);
       return capResult(first.result);
     }
+    if (req.op !== 'shot') throw new Error(`op not implemented yet: ${req.op}`);
     if (!tab.active) throw new Error(`tab ${tab.id} is not the active tab of its window; screenshots only work for visible tabs (ask the user to switch to it)`);
     return chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
   }
@@ -256,6 +259,7 @@ export default defineBackground(() => {
     return true;
   });
 
+  initCdp();
   chrome.runtime.onStartup.addListener(connect);
   chrome.runtime.onInstalled.addListener(connect);
   connect();
