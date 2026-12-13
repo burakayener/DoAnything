@@ -3,6 +3,7 @@ import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { Push, ScriptFile } from '../shared/protocol.ts';
+import { withAssets } from './assets.ts';
 import * as store from './store.ts';
 
 // stdout is reserved for native-messaging frames: log to stderr only.
@@ -18,7 +19,7 @@ store.ensureDirs();
 // ---- scripts push ----
 let lastPushed = '';
 function push(): void {
-  const scripts = store.list();
+  const scripts = store.list().map((s) => withAssets(s, safePush));
   const key = JSON.stringify(scripts);
   if (key === lastPushed) return;
   lastPushed = key;
