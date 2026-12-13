@@ -7,6 +7,20 @@ import { matchesAny } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
+function Action({ icon, label, hint, busy, ...p }: { icon: string; label: string; hint: string; busy?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-busy={busy || undefined} className="act" {...p}>
+      <span className="flex w-9 shrink-0 justify-center pt-0.5">
+        <Icon d={icon} />
+      </span>
+      <span className="min-w-0 text-sm">
+        <span className="block">{label}</span>
+        <span className="block text-muted">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
 const openManager = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') + hash });
 
 function App() {
@@ -94,7 +108,7 @@ function App() {
                   </span>
                   <button type="button" aria-expanded={expanded} aria-controls={`act-${s.id}`} onClick={() => setOpen(expanded ? null : s.id)} className="link flex min-w-0 flex-1 items-start gap-2">
                     <span className="min-w-0 flex-1 space-y-0.5">
-                      <span className={`block truncate ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
+                      <span className={`block truncate font-medium ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
                       <Sites matches={s.matches} excludes={s.excludeMatches} max={2} />
                     </span>
                     <Icon d={ICON.chevron} className={`mt-1 text-muted transition-transform duration-[var(--dur-short)] ${expanded ? 'rotate-180' : ''}`} />
@@ -106,20 +120,14 @@ function App() {
                   </div>
                 )}
                 {expanded && (
-                  <div id={`act-${s.id}`} className="flex flex-wrap gap-2 bg-paper-3 px-4 py-3 pl-[64px]">
+                  <div id={`act-${s.id}`} role="group" aria-label={`${s.name} actions`} className="border-t border-rule bg-paper-3 py-1">
                     {!onlyHere && site && (
                       <>
-                        <Button disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)}>
-                          Only on this site
-                        </Button>
-                        <Button disabled={!status.connected || busy === s.id} onClick={() => scope(s, false)}>
-                          Not on this site
-                        </Button>
+                        <Action icon={ICON.target} label="Only on this site" hint="Drops its other sites" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)} />
+                        <Action icon={ICON.ban} label="Not on this site" hint="Skips this site, keeps the rest" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, false)} />
                       </>
                     )}
-                    <Button quiet onClick={() => openManager('#/s/' + encodeURIComponent(s.id))}>
-                      Edit code
-                    </Button>
+                    <Action icon={ICON.code} label="Edit code" hint="Opens the script page" onClick={() => openManager('#/s/' + encodeURIComponent(s.id))} />
                   </div>
                 )}
               </li>

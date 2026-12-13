@@ -87,6 +87,15 @@
   /* A row that opens something: the hover is a step of paper, never a lift. */
   .row { transition: background-color var(--dur-short) var(--ease-out); }
   .row:hover { background: color-mix(in oklab, var(--color-paper-2) 50%, var(--color-paper)); }
+  /* An action inside an opened row: the whole row is the target, the icon sits in the toggle's column. */
+  .act { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out); }
+  .act svg { color: var(--color-muted); transition: color var(--dur-short) var(--ease-out); }
+  .act:hover:not(:disabled) { background: var(--color-paper-2); }
+  .act:hover:not(:disabled) svg { color: var(--color-accent); }
+  .act:active:not(:disabled) { background: var(--color-paper); }
+  .act:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+  .act:disabled { opacity: 0.55; cursor: not-allowed; }
+  .act[aria-busy="true"] { cursor: progress; }
   .link { color: var(--color-ink); text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
   .link:hover { color: var(--color-accent); text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 0.18em; }
 }
