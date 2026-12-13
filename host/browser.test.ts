@@ -25,6 +25,22 @@ test('sockPath names', () => {
   assert.equal(store.sockPath('firefox'), '/h/da-firefox.sock');
 });
 
+// A gecko host must never fall back to a default BiDi port (9333-9346): the user's real Zen may listen there.
+async function closedPort(): Promise<number> {
+  const srv = net.createServer();
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const port = (srv.address() as net.AddressInfo).port;
+  await new Promise((r) => srv.close(r));
+  return port;
+}
+async function geckoHome(): Promise<string> {
+  const home = fs.mkdtempSync('/tmp/da-');
+  const port = await closedPort();
+  fs.writeFileSync(path.join(home, 'gecko.json'), JSON.stringify({ firefox: { bin: '', profileRoot: '', port }, zen: { bin: '', profileRoot: '', port } }));
+  assert.ok(port < 9333 || port > 9346);
+  return home;
+}
+
 function da(home: string, args: string[], env: Record<string, string> = {}) {
   return new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
     const p = spawn(process.execPath, [path.join(here, 'da.ts'), ...args], { env: { ...process.env, DOANYTHING_HOME: home, ...env } });
@@ -65,7 +81,7 @@ test('da picks the browser that is connected', async () => {
 });
 
 test('a gecko host listens on its own socket and removes only that', async () => {
-  const home = fs.mkdtempSync('/tmp/da-');
+  const home = await geckoHome();
   const other = path.join(home, 'da.sock');
   fs.writeFileSync(other, '');
   const h = spawn(process.execPath, [path.join(here, 'host.ts')], { env: { ...process.env, DOANYTHING_HOME: home, DOANYTHING_BROWSER: 'gecko' }, stdio: ['pipe', 'pipe', 'inherit'] });
@@ -80,7 +96,7 @@ test('a gecko host listens on its own socket and removes only that', async () =>
 });
 
 test('a gecko host locates devtools ops through the extension, forwards the rest', async () => {
-  const home = fs.mkdtempSync('/tmp/da-');
+  const home = await geckoHome();
   const h = spawn(process.execPath, [path.join(here, 'host.ts')], { env: { ...process.env, DOANYTHING_HOME: home, DOANYTHING_BROWSER: 'gecko', DOANYTHING_TIMEOUT_MS: '2000' }, stdio: ['pipe', 'pipe', 'inherit'] });
   const frames: any[] = [];
   const dec = createFrameDecoder((m) => frames.push(m));
