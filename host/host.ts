@@ -3,6 +3,7 @@ import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { Push, ScriptFile } from '../shared/protocol.ts';
+import { withAssets } from './assets.ts';
 import * as store from './store.ts';
 import { lockedSync, syncConfigured } from './sync.ts';
 
@@ -19,7 +20,8 @@ store.ensureDirs();
 // ---- scripts push ----
 let lastPushed = '';
 function push(): void {
-  const scripts = store.list();
+  // Files are fetched only for scripts that are on: installing one turned off downloads nothing.
+  const scripts = store.list().map((s) => (s.enabled ? withAssets(s, safePush) : s));
   const key = JSON.stringify(scripts);
   if (key === lastPushed) return;
   lastPushed = key;
@@ -81,11 +83,11 @@ const watcher = fs.watch(store.scriptsDir(), () => {
 watcher.on('error', (e) => log('watch error', e));
 
 // ---- requests from the extension ----
-function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean }): void {
+function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean }): void {
   try {
     let result: unknown = null;
     if (m.op === 'list') result = store.list();
-    else if (m.op === 'write') store.write(String(m.scriptId), String(m.code));
+    else if (m.op === 'write') store.write(String(m.scriptId), String(m.code), m.startOff === true);
     else if (m.op === 'setEnabled') store.setEnabled(String(m.scriptId), !!m.enabled);
     else if (m.op === 'remove') store.remove(String(m.scriptId));
     else throw new Error(`unknown op: ${m.op}`);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Status } from '../../shared/sync.ts';
 
 export type Action =
-  | { op: 'write'; scriptId: string; code: string }
+  | { op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { op: 'remove'; scriptId: string }
   | { op: 'reconnect' };
@@ -15,6 +15,19 @@ export async function send(action: Action): Promise<string | null> {
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
+}
+
+// Newer versions the background found (never applied without review): script id -> version and source.
+export function useUpdates(): Record<string, { version: string; url: string }> {
+  const [u, setU] = useState({});
+  useEffect(() => {
+    const read = () => chrome.storage.local.get('updates').then((v) => setU(v.updates ?? {}));
+    void read();
+    const on = (c: Record<string, unknown>, area: string) => area === 'local' && 'updates' in c && void read();
+    chrome.storage.onChanged.addListener(on);
+    return () => chrome.storage.onChanged.removeListener(on);
+  }, []);
+  return u;
 }
 
 const EMPTY: Status = { connected: false, lastError: null, userScriptsAvailable: true, scripts: [] };

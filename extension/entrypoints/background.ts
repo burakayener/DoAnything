@@ -1,5 +1,6 @@
 import { HOST_NAME } from '../../shared/constants.ts';
-import { matchesAny } from '../../shared/matchPattern.ts';
+import { connectAllows } from '../../shared/gm.ts';
+import { runsAt } from '../../shared/matchPattern.ts';
 import { ACTION_OPS, handleActions } from '../lib/actions.ts';
 import { CDP_OPS, handleCdp, initCdp } from '../lib/cdp.ts';
 import { INSPECT_OPS, handleInspect } from '../lib/inspect.ts';
@@ -7,7 +8,8 @@ import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
 import type { Reg, Status } from '../../shared/sync.ts';
-import { abortSnippet } from '../../shared/userscript.ts';
+import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
+import type { Meta } from '../../shared/userscript.ts';
 
 const STATUS_KEY = 'status';
 const log = (...a: unknown[]) => console.warn('[da]', ...a);
@@ -121,28 +123,45 @@ export default defineBackground(() => {
   }
 
   // ---- scripts sync ----
+  let live: Status['scripts'] | null = null; // this worker's view; after a restart, the stored status
   let syncQueue: Promise<unknown> = Promise.resolve();
 
   async function tabsFor(r: Reg): Promise<number[]> {
     try {
       const tabs = await chrome.tabs.query({ url: r.matches });
-      return tabs.filter((t) => t.id != null && t.url && !matchesAny(r.excludeMatches, t.url)).map((t) => t.id!);
+      return tabs.filter((t) => t.id != null && t.url && runsAt(r, t.url)).map((t) => t.id!);
     } catch {
       return [];
     }
   }
-  async function runIn(tabs: number[], code: string, world: Reg['world'], allFrames: boolean): Promise<void> {
+  async function runIn(tabs: number[], r: Reg, js: Reg['js'] = r.js, allFrames = r.allFrames): Promise<void> {
     await Promise.all(
       tabs.map((tabId) =>
         chrome.userScripts
-          .execute({ target: { tabId, allFrames }, js: [{ code }], world, injectImmediately: true })
+          .execute({ target: { tabId, allFrames }, js: js as [Reg['js'][0]], world: r.world, ...(r.worldId ? { worldId: r.worldId } : {}), injectImmediately: true })
           .catch(() => {}), // chrome:// pages, discarded tabs...
       ),
     );
   }
+  const abortJs = (r: Reg) => [{ code: abortSnippet(r.id) }];
+
+  // ---- GM tokens: a script proves which script it is with HMAC(secret, id), baked into its own world's code ----
+  let secret: Promise<CryptoKey> | undefined;
+  const key = () =>
+    (secret ??= (async () => {
+      let raw = (await chrome.storage.local.get('gmSecret')).gmSecret as string | undefined;
+      if (!raw) await chrome.storage.local.set({ gmSecret: (raw = crypto.randomUUID() + crypto.randomUUID()) });
+      return crypto.subtle.importKey('raw', new TextEncoder().encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    })());
+  async function tokenFor(id: string): Promise<string> {
+    const sig = await crypto.subtle.sign('HMAC', await key(), new TextEncoder().encode(id));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
 
   async function sync(files: ScriptFile[]): Promise<void> {
-    const { regs, infos } = buildState(files);
+    const tokens = new Map(await Promise.all(files.map(async (f) => [f.id, await tokenFor(f.id)] as const)));
+    const { regs, infos } = buildState(files, (id) => tokens.get(id)!);
+    live = infos; // before any injection: a script's first GM call must find itself
     const available = await userScriptsAvailable();
     if (!available) return void (await patchStatus({ userScriptsAvailable: false, scripts: infos }));
     const current = (await chrome.userScripts.getScripts()) as Reg[];
@@ -157,21 +176,27 @@ export default defineBackground(() => {
         return false;
       }
     };
-    for (const r of add) if (await attempt(r.id, () => chrome.userScripts.register([r]))) await runIn(await tabsFor(r), r.js[0]!.code, r.world, r.allFrames);
+    // Granted scripts' own worlds may message the extension; the default world may not.
+    for (const r of regs) if (r.worldId) await attempt(r.id, () => chrome.userScripts.configureWorld({ worldId: r.worldId, messaging: true }));
+    for (const r of add) if (await attempt(r.id, () => chrome.userScripts.register([r]))) await runIn(await tabsFor(r), r);
     for (const { old, next } of update) {
       if (!(await attempt(next.id, () => chrome.userScripts.update([next])))) continue;
       const nowTabs = new Set(await tabsFor(next));
       const oldTabs = await tabsFor(old);
-      const abort = old.world !== next.world ? oldTabs : oldTabs.filter((t) => !nowTabs.has(t));
-      await runIn(abort, abortSnippet(old.id), old.world, true);
-      await runIn([...nowTabs], next.js[0]!.code, next.world, next.allFrames);
+      const moved = old.world !== next.world || old.worldId !== next.worldId;
+      await runIn(moved ? oldTabs : oldTabs.filter((t) => !nowTabs.has(t)), old, abortJs(old), true);
+      await runIn([...nowTabs], next);
     }
     if (remove.length) {
       const oldTabs = await Promise.all(remove.map(async (r) => [r, await tabsFor(r)] as const));
       for (const [r, tabs] of oldTabs) {
-        if (await attempt(r.id, () => chrome.userScripts.unregister({ ids: [r.id] }))) await runIn(tabs, abortSnippet(r.id), r.world, true);
+        if (await attempt(r.id, () => chrome.userScripts.unregister({ ids: [r.id] }))) await runIn(tabs, r, abortJs(r), true);
       }
     }
+    for (const r of current) if (r.worldId && !regs.some((x) => x.worldId === r.worldId)) await chrome.userScripts.resetWorldConfiguration(r.worldId).catch(() => {});
+    // A deleted script's stored values go with it; a disabled one keeps them.
+    const gone = (await chrome.storage.local.getKeys()).filter((k) => k.startsWith('gm:') && !files.some((f) => 'gm:' + f.id === k));
+    if (gone.length) await chrome.storage.local.remove(gone);
     const scripts = infos.map((i) => (failed.has(i.id) ? { ...i, error: failed.get(i.id) } : i));
     await patchStatus({ userScriptsAvailable: true, scripts });
   }
@@ -234,6 +259,120 @@ export default defineBackground(() => {
     throw new Error(`op not implemented yet: ${req.op}`);
   }
 
+  // ---- GM_* calls from granted scripts (each in its own world, proving itself with its token) ----
+  async function grantedMeta(m: any): Promise<Meta> {
+    if (typeof m?.id !== 'string' || !isValidId(m.id) || typeof m.token !== 'string' || m.token !== (await tokenFor(m.id))) throw new Error('not allowed');
+    const scripts = live ?? ((await chrome.storage.session.get(STATUS_KEY))[STATUS_KEY] as Status | undefined)?.scripts ?? [];
+    const s = scripts.find((x) => x.id === m.id && x.enabled && !x.error);
+    const p = s && parseHeader(s.code);
+    if (!p?.ok) throw new Error('script is off or gone');
+    return p.meta;
+  }
+  const httpUrl = (u: unknown) => {
+    const url = new URL(String(u));
+    if (!/^https?:$/.test(url.protocol)) throw new Error(`only http(s) URLs: ${url.protocol}`);
+    return url;
+  };
+  const pageHost = (sender: chrome.runtime.MessageSender) => {
+    try {
+      return new URL(sender.url ?? sender.tab?.url ?? '').hostname;
+    } catch {
+      return '';
+    }
+  };
+  const reach = (meta: Meta, url: URL, sender: chrome.runtime.MessageSender) => {
+    if (!connectAllows(meta.connects, url.hostname, pageHost(sender))) throw new Error(`@connect does not allow ${url.hostname}; add // @connect ${url.hostname}`);
+  };
+  let valueChain: Promise<unknown> = Promise.resolve();
+  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) =>
+    (valueChain = valueChain.then(async () => {
+      const k = 'gm:' + id;
+      const v = ((await chrome.storage.local.get(k))[k] ?? {}) as Record<string, unknown>;
+      fn(v);
+      await chrome.storage.local.set({ [k]: v });
+    }));
+  const MAX_BODY = 16 * 1024 * 1024;
+  const b64 = (u8: Uint8Array) => {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+
+  async function gm(m: any, sender: chrome.runtime.MessageSender): Promise<unknown> {
+    const meta = await grantedMeta(m);
+    const need = (...g: string[]) => {
+      if (!g.some((x) => meta.grants.includes(x))) throw new Error(`add // @grant GM_${g[0]}`);
+    };
+    switch (m.op) {
+      case 'values':
+        need('getValue', 'setValue', 'deleteValue', 'listValues');
+        return (await chrome.storage.local.get('gm:' + m.id))['gm:' + m.id] ?? {};
+      case 'set':
+        need('setValue');
+        return void (await editValues(m.id, (v) => void (v[String(m.key)] = m.value)));
+      case 'del':
+        need('deleteValue');
+        return void (await editValues(m.id, (v) => void delete v[String(m.key)]));
+      case 'openInTab': {
+        need('openInTab');
+        const t = sender.tab;
+        return void (await chrome.tabs.create({ url: httpUrl(m.url).href, active: !!m.active, ...(t?.id != null ? { openerTabId: t.id, index: t.index + 1, windowId: t.windowId } : {}) }));
+      }
+      case 'notification':
+        need('notification');
+        return void (await chrome.notifications.create({ type: 'basic', iconUrl: chrome.runtime.getURL('/icon-128.png'), title: String(m.title).slice(0, 200), message: String(m.text).slice(0, 1000) }));
+      case 'download': {
+        need('download');
+        const url = httpUrl(m.url);
+        reach(meta, url, sender);
+        // shortcut: chrome.downloads follows redirects itself, so an allowed host that redirects can send the download elsewhere; fetch it here with redirect 'error' if that matters.
+        // A bare file name: the downloads API refuses paths that climb out of the folder anyway.
+        const filename = String(m.name).split(/[\\/]/).pop()!.replace(/^\.+/, '').slice(0, 200);
+        return void (await chrome.downloads.download({ url: url.href, ...(filename ? { filename } : {}) }));
+      }
+      case 'xhr': {
+        need('xmlhttpRequest', 'xmlHttpRequest');
+        const q = m.req ?? {};
+        const url = httpUrl(q.url);
+        reach(meta, url, sender);
+        const ac = new AbortController();
+        const timer = q.timeout > 0 ? setTimeout(() => ac.abort(new Error('timed out')), Math.min(q.timeout, 120_000)) : undefined;
+        try {
+          const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
+          const headers = Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)] as [string, string]);
+          // A redirect would carry the request, cookies and all, to a host never checked (a worker cannot read where it
+          // points), so none is followed: the script gets an error and requests the final URL itself.
+          const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: 'error' }).catch((e) => {
+            throw ac.signal.aborted ? e : new Error(`request failed (redirects are not followed): ${errMsg(e)}`);
+          });
+          const buf = new Uint8Array(await r.arrayBuffer());
+          if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
+          return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };
+        } catch (e) {
+          throw ac.signal.aborted ? new Error('timed out') : e;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+    throw new Error(`unknown GM call: ${m.op}`);
+  }
+  chrome.runtime.onUserScriptMessage.addListener((m, sender, reply) => {
+    gm(m, sender).then(
+      (result) => reply({ result }),
+      (e) => reply({ error: errMsg(e) }),
+    );
+    return true;
+  });
+
+  // Menu commands live in the script's own world; the popup reads and runs them there.
+  async function inWorld(tabId: number, scriptId: string, code: string): Promise<unknown> {
+    if (!isValidId(scriptId)) throw new Error('bad script id');
+    const [r] = await chrome.userScripts.execute({ target: { tabId }, worldId: scriptId, js: [{ code }], injectImmediately: true });
+    if (r?.error) throw new Error(r.error);
+    return r?.result ?? null;
+  }
+
   // ---- UI bridge (own extension pages only) ----
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
@@ -250,9 +389,11 @@ export default defineBackground(() => {
         connect();
         job = Promise.resolve(null);
       }
-    } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code) });
+    } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code), startOff: msg.startOff === true });
     else if (msg?.op === 'setEnabled') job = hostRequest({ op: 'setEnabled', scriptId: String(msg.scriptId), enabled: !!msg.enabled });
     else if (msg?.op === 'remove') job = hostRequest({ op: 'remove', scriptId: String(msg.scriptId) });
+    else if (msg?.op === 'menus') job = inWorld(Number(msg.tabId), String(msg.scriptId), 'globalThis.__daMenu?.list() ?? []');
+    else if (msg?.op === 'runMenu') job = inWorld(Number(msg.tabId), String(msg.scriptId), `void globalThis.__daMenu?.run(${Number(msg.cmd)})`);
     else return false;
     job.then(
       (result) => sendResponse({ ok: true, result }),
@@ -260,6 +401,37 @@ export default defineBackground(() => {
     );
     return true;
   });
+
+  // ---- install from a .user.js link, and updates ----
+  // Opening a userscript URL shows our install page beside it, where a person sees what it can do before it runs.
+  const offered = new Set<string>();
+  chrome.tabs.onUpdated.addListener((tabId, c, tab) => {
+    const url = c.url ?? (c.status === 'loading' ? tab.url : undefined);
+    if (!url || !/^https:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId + url)) return;
+    offered.add(tabId + url);
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId });
+  });
+
+  // Once a day: note newer versions in storage ("updates"). Never applied here: a person reviews each one on the install page.
+  async function checkUpdates(): Promise<void> {
+    const st = (await chrome.storage.session.get(STATUS_KEY))[STATUS_KEY] as Status | undefined;
+    const updates: Record<string, { version: string; url: string }> = {};
+    for (const s of st?.scripts ?? []) {
+      const p = parseHeader(s.code);
+      if (!p.ok) continue;
+      const code = p.meta.downloadURL || p.meta.updateURL;
+      const check = p.meta.updateURL || code;
+      if (!check?.startsWith('https://') || !code.startsWith('https://')) continue;
+      try {
+        const r = await fetch(check, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+        const v = r.ok ? headerVersion((await r.text()).slice(0, 200_000)) : '';
+        if (v && isNewer(v, p.meta.version)) updates[s.id] = { version: v, url: code };
+      } catch {} // offline, moved: try again tomorrow
+    }
+    await chrome.storage.local.set({ updates });
+  }
+  chrome.alarms.onAlarm.addListener((a) => a.name === 'updates' && void checkUpdates());
+  void chrome.alarms.get('updates').then((a) => void (a ?? chrome.alarms.create('updates', { delayInMinutes: 1, periodInMinutes: 24 * 60 })));
 
   initCdp();
   chrome.runtime.onStartup.addListener(connect);

@@ -50,3 +50,11 @@ test('invalid id and header rejected, nothing lands', () => {
   assert.deepEqual(store.list(), []);
   assert.deepEqual(fs.readdirSync(store.scriptsDir()), []);
 });
+
+test('write with startOff: a new script lands disabled, an existing one keeps its state', () => {
+  store.write('n', code(), true);
+  assert.deepEqual(store.list().map((s) => [s.id, s.enabled]), [['n', false]]);
+  store.write('e', code());
+  store.write('e', code('y'), true);
+  assert.equal(store.read('e').enabled, true);
+});

@@ -1,7 +1,8 @@
 export const EVAL_RESULT_CAP = 100_000;
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-export type ScriptFile = { id: string; code: string; enabled: boolean };
+// `requires` and `resources` are the downloaded @require/@resource files; `error` is set while they cannot be had.
+export type ScriptFile = { id: string; code: string; enabled: boolean; requires?: string[]; resources?: Record<string, { mime: string; b64: string }>; error?: string };
 
 type Tab = number | string;
 
@@ -39,7 +40,7 @@ export const EXTENSION_OPS = [
 // extension -> host
 export type HostRequest =
   | { id: number; op: 'list' }
-  | { id: number; op: 'write'; scriptId: string; code: string }
+  | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { id: number; op: 'remove'; scriptId: string };
 

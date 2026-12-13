@@ -3,11 +3,11 @@ import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
-import { matchesAny } from '../../../shared/matchPattern.ts';
+import { runsAt, shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
-function Action({ icon, label, hint, busy, ...p }: { icon: string; label: string; hint: string; busy?: boolean; disabled?: boolean; onClick: () => void }) {
+function Action({ icon, label, hint, busy, ...p }: { icon: string; label: string; hint?: string; busy?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-busy={busy || undefined} className="act" {...p}>
       <span className="flex w-9 shrink-0 justify-center pt-0.5">
@@ -15,7 +15,7 @@ function Action({ icon, label, hint, busy, ...p }: { icon: string; label: string
       </span>
       <span className="min-w-0 text-sm">
         <span className="block">{label}</span>
-        <span className="block text-muted">{hint}</span>
+        {hint && <span className="block text-muted">{hint}</span>}
       </span>
     </button>
   );
@@ -25,13 +25,21 @@ const openManager = (hash = '') => chrome.tabs.create({ url: chrome.runtime.getU
 
 function App() {
   const status = useStatus();
-  const [tab, setTab] = useState<{ url: string | null; icon: string | null }>({ url: null, icon: null });
+  const [tab, setTab] = useState<{ id: number | null; url: string | null; icon: string | null }>({ id: null, url: null, icon: null });
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab({ url: t?.url ?? null, icon: t?.favIconUrl ?? null }));
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab({ id: t?.id ?? null, url: t?.url ?? null, icon: t?.favIconUrl ?? null }));
   }, []);
+  // The opened script's GM_registerMenuCommand entries, read from its world in this tab.
+  const [menus, setMenus] = useState<[number, string][]>([]);
+  const menuScript = status?.scripts.find((x) => x.id === open && x.grants?.includes('registerMenuCommand'))?.id;
+  useEffect(() => {
+    setMenus([]);
+    if (!menuScript || tab.id == null) return;
+    chrome.runtime.sendMessage({ op: 'menus', tabId: tab.id, scriptId: menuScript }).then((r) => r?.ok && setMenus(r.result), () => {});
+  }, [menuScript, tab.id]);
   if (!status) return null;
 
   const url = tab.url;
@@ -41,7 +49,7 @@ function App() {
     hostname = u && /^https?:$/.test(u.protocol) ? u.hostname : null;
   } catch {}
   const site = hostname ? `*://${hostname}/*` : null;
-  const here = url ? status.scripts.filter((s) => matchesAny(s.matches, url) && !matchesAny(s.excludeMatches, url)) : [];
+  const here = url ? status.scripts.filter((s) => runsAt(s, url)) : [];
   const on = here.filter((s) => s.enabled).length;
 
   const act = async (id: string, p: Promise<string | null>) => {
@@ -99,7 +107,7 @@ function App() {
         <ul aria-label="Scripts on this page" className="border-y border-rule">
           {here.map((s) => {
             const expanded = open === s.id;
-            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0;
+            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0 && !s.includeGlobs?.length;
             return (
               <li key={s.id} className="border-b border-rule last:border-b-0">
                 <div className="row flex items-start gap-3 px-4 py-3">
@@ -109,7 +117,7 @@ function App() {
                   <button type="button" aria-expanded={expanded} aria-controls={`act-${s.id}`} onClick={() => setOpen(expanded ? null : s.id)} className="link flex min-w-0 flex-1 items-start gap-2">
                     <span className="min-w-0 flex-1 space-y-0.5">
                       <span className={`block truncate font-medium ${s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
-                      <Sites matches={s.matches} excludes={s.excludeMatches} max={2} />
+                      <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} max={2} />
                     </span>
                     <Icon d={ICON.chevron} className={`mt-1 text-muted transition-transform duration-[var(--dur-short)] ${expanded ? 'rotate-180' : ''}`} />
                   </button>
@@ -121,6 +129,10 @@ function App() {
                 )}
                 {expanded && (
                   <div id={`act-${s.id}`} role="group" aria-label={`${s.name} actions`} className="border-t border-rule bg-paper-3 py-1">
+                    {menus.map(([cmd, name]) => (
+                      <Action key={cmd} icon={ICON.play} label={name} onClick={() => chrome.runtime.sendMessage({ op: 'runMenu', tabId: tab.id, scriptId: s.id, cmd }).then(() => close())} />
+                    ))}
+                    {menus.length > 0 && <hr className="mx-4 my-1 border-rule" />}
                     {!onlyHere && site && (
                       <>
                         <Action icon={ICON.target} label="Only on this site" hint="Drops its other sites" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)} />

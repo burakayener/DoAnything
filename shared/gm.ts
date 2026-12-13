@@ -1,0 +1,155 @@
+// Tampermonkey's GM_* API for one script. `gmRuntime` runs in the page, in the script's own world: it is stringified
+// into the registered code, so it must not reference anything outside its own body.
+export type GmResource = { mime: string; b64: string };
+export type GmCtx = { id: string; token: string; grants: string[]; info: unknown; resources: Record<string, GmResource> };
+
+// The names a script body sees; the ones not granted are undefined, as in Tampermonkey.
+export const GM_NAMES = [
+  'GM_info', 'GM_log', 'GM_addStyle', 'GM_addElement', 'GM_setClipboard', 'GM_getResourceText', 'GM_getResourceURL',
+  'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_openInTab', 'GM_notification',
+  'GM_registerMenuCommand', 'GM_unregisterMenuCommand', 'GM_xmlhttpRequest', 'GM_download', 'GM', 'unsafeWindow',
+];
+
+export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const has = (...g: string[]) => g.some((x) => ctx.grants.includes(x));
+  const rt = (globalThis as any).chrome?.runtime;
+  const call = async (op: string, args: Record<string, unknown> = {}): Promise<any> => {
+    if (!rt?.sendMessage) throw new Error('DoAnything: this grant needs the extension, and it is not reachable here');
+    const r = await rt.sendMessage({ id: ctx.id, token: ctx.token, op, ...args });
+    if (!r || 'error' in r) throw new Error(r?.error ?? 'DoAnything: no answer from the extension');
+    return r.result;
+  };
+  const warn = (e: unknown) => console.error('[da]', ctx.id, e);
+  const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const toB64 = (u8: Uint8Array) => {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const abs = (u: string) => new URL(u, location.href).href;
+  const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  const values: Record<string, unknown> = has('getValue', 'setValue', 'deleteValue', 'listValues') ? await call('values') : {};
+
+  const api: Record<string, any> = {};
+  api.info = ctx.info;
+  api.log = (...a: unknown[]) => console.log(...a);
+  api.addStyle = (css: string) => {
+    const s = document.createElement('style');
+    s.textContent = css;
+    (document.head ?? document.documentElement).append(s);
+    return s;
+  };
+  api.addElement = (a: any, b: any, c?: any) => {
+    const [parent, tag, attrs] = typeof a === 'string' ? [document.head ?? document.body ?? document.documentElement, a, b] : [a, b, c];
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs ?? {})) k === 'textContent' ? (el.textContent = String(v)) : el.setAttribute(k, String(v));
+    parent.append(el);
+    return el;
+  };
+  // shortcut: the page's clipboard needs focus and a recent click; move to an offscreen document if scripts copy from timers.
+  api.setClipboard = (data: unknown) => navigator.clipboard.writeText(String(data)).catch(warn);
+  api.getResourceText = (name: string) => (ctx.resources[name] ? new TextDecoder().decode(bytes(ctx.resources[name].b64)) : null);
+  api.getResourceURL = (name: string) => (ctx.resources[name] ? `data:${ctx.resources[name].mime};base64,${ctx.resources[name].b64}` : null);
+
+  // shortcut: values are read once per page load; a change made in another tab shows after a reload. Add a change event if scripts need it live.
+  api.getValue = (k: string, d?: unknown) => (k in values ? copy(values[k]) : d);
+  api.setValue = (k: string, v: unknown) => {
+    values[k] = copy(v);
+    call('set', { key: String(k), value: values[k] }).catch(warn);
+  };
+  api.deleteValue = (k: string) => {
+    delete values[k];
+    call('del', { key: String(k) }).catch(warn);
+  };
+  api.listValues = () => Object.keys(values);
+
+  api.openInTab = (url: string, o?: boolean | { active?: boolean }) => {
+    call('openInTab', { url: abs(url), active: typeof o === 'object' ? !!o.active : !o }).catch(warn);
+    return { closed: false };
+  };
+  api.notification = (d: any, title?: string) => {
+    const o = typeof d === 'object' && d ? d : { text: d, title };
+    call('notification', { text: String(o.text ?? ''), title: String(o.title ?? (ctx.info as any).script.name) }).catch(warn);
+  };
+
+  const menu = new Map<number, { name: string; fn: () => void }>();
+  let next = 0;
+  api.registerMenuCommand = (name: string, fn: () => void) => (menu.set(++next, { name: String(name), fn }), next);
+  api.unregisterMenuCommand = (id: number) => void menu.delete(id);
+  // The popup lists and runs commands by executing code in this script's own world, which the page cannot see.
+  if (has('registerMenuCommand')) {
+    const g = globalThis as any;
+    const own = { list: () => [...menu].map(([id, m]) => [id, m.name]), run: (id: number) => menu.get(id)?.fn() };
+    g.__daMenu = own;
+    signal.addEventListener('abort', () => g.__daMenu === own && delete g.__daMenu);
+  }
+
+  api.xmlhttpRequest = (d: any) => {
+    let aborted = false;
+    const fire = (name: string, resp: unknown) => !aborted && typeof d[name] === 'function' && d[name](resp);
+    (async () => {
+      const data = d.data;
+      let body: { text?: string; b64?: string } | undefined;
+      if (data == null) body = undefined;
+      else if (typeof data === 'string' || data instanceof URLSearchParams) body = { text: String(data) };
+      else if (data instanceof Blob) body = { b64: toB64(new Uint8Array(await data.arrayBuffer())) };
+      else if (data instanceof ArrayBuffer) body = { b64: toB64(new Uint8Array(data)) };
+      else if (ArrayBuffer.isView(data)) body = { b64: toB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)) };
+      else throw new Error('GM_xmlhttpRequest: data must be a string, URLSearchParams, Blob or ArrayBuffer');
+      const headers = Object.fromEntries(Object.entries(d.headers ?? {}).map(([k, v]) => [k, String(v)]));
+      const r = await call('xhr', { req: { method: String(d.method ?? 'GET'), url: abs(d.url), headers, body, timeout: Number(d.timeout) || 0, anonymous: !!d.anonymous } });
+      const raw = bytes(r.b64);
+      const text = new TextDecoder().decode(raw);
+      let response: unknown = text;
+      if (d.responseType === 'json') try { response = JSON.parse(text); } catch { response = undefined; }
+      else if (d.responseType === 'arraybuffer') response = raw.buffer;
+      else if (d.responseType === 'blob') response = new Blob([raw], { type: r.mime });
+      const resp = { readyState: 4, status: r.status, statusText: r.statusText, finalUrl: r.finalUrl, responseHeaders: r.headers, responseText: text, response, context: d.context };
+      fire('onreadystatechange', resp);
+      fire('onload', resp);
+      fire('onloadend', resp);
+    })().catch((e) => {
+      const error = String(e?.message ?? e);
+      const resp = { readyState: 4, status: 0, statusText: '', finalUrl: d.url, responseHeaders: '', responseText: '', response: null, error, context: d.context };
+      if (!fire(/timed out/.test(error) ? 'ontimeout' : 'onerror', resp)) warn(e);
+      fire('onloadend', resp);
+    });
+    return { abort: () => ((aborted = true), d.onabort?.()) };
+  };
+  api.download = (a: any, name?: string) => {
+    const o = typeof a === 'object' && a ? a : { url: a, name };
+    call('download', { url: abs(o.url), name: String(o.name ?? '') }).then(() => o.onload?.(), (e) => (o.onerror ? o.onerror({ error: e.message }) : warn(e)));
+  };
+
+  const GM: Record<string, unknown> = { info: ctx.info };
+  const asGM: Record<string, string> = { xmlhttpRequest: 'xmlHttpRequest', getResourceURL: 'getResourceUrl' };
+  const out: Record<string, unknown> = { GM_info: ctx.info, GM, unsafeWindow: window };
+  for (const [k, fn] of Object.entries(api)) {
+    const granted = k === 'info' || has(k, asGM[k] ?? k);
+    if (!granted || typeof fn !== 'function') continue;
+    out['GM_' + k] = fn;
+    // GM.* is the promise flavour of the same calls.
+    GM[asGM[k] ?? k] = k === 'xmlhttpRequest'
+      ? (d: any) => new Promise((res, rej) => fn({ ...d, onload: (r: unknown) => (d.onload?.(r), res(r)), onerror: (r: any) => (d.onerror?.(r), rej(r)), ontimeout: (r: any) => (d.ontimeout?.(r), rej(r)) }))
+      : async (...a: unknown[]) => fn(...a);
+  }
+  return out;
+}
+
+// This machine or its network, by name or literal address.
+// Takes a URL's hostname (already canonical: numeric IPv4 forms are dotted, IPv6 compressed). By name only: a public
+// name that resolves to a private address is not caught here (the host resolves before it downloads; a worker cannot).
+export function isLocalHost(hostname: string): boolean {
+  const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  return h.includes(':')
+    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local, NAT64
+    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(h);
+}
+
+// Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
+// host and its subdomains; `*` any host except local ones, which must be listed by name.
+export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
+  host = host.toLowerCase();
+  if (host === pageHost.toLowerCase()) return true;
+  return connects.some((c) => (c === '*' ? !isLocalHost(host) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
+}

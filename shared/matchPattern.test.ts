@@ -77,3 +77,15 @@ test('sharedSites names the narrower site and respects excludes', () => {
   assert.deepEqual(sharedSites(every, { matches: ['*://www.youtube.com/*'], excludeMatches: [] }), []);
   assert.deepEqual(sharedSites({ matches: ['*://a.com/*'], excludeMatches: [] }, { matches: ['*://b.com/*'], excludeMatches: [] }), []);
 });
+
+test('globs and runsAt', async () => {
+  const { globMatch, runsAt } = await import('./matchPattern.ts');
+  assert.ok(globMatch('https://*.a.com/*', 'https://x.a.com/p'));
+  assert.ok(!globMatch('https://a.com/?', 'https://a.com/ab'));
+  assert.ok(globMatch('*a.com/x.y*', 'https://a.com/x.y?z'));
+  assert.ok(!globMatch('*a.com/x.y*', 'https://a.com/xzy'));
+  const s = { matches: ['*://*/*'], excludeMatches: [], includeGlobs: ['https://a.com/*'], excludeGlobs: ['*/private*'] };
+  assert.ok(runsAt(s, 'https://a.com/x'));
+  assert.ok(!runsAt(s, 'https://b.com/x'));
+  assert.ok(!runsAt(s, 'https://a.com/private/1'));
+});

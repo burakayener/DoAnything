@@ -92,12 +92,24 @@ Always write `@description`: one sentence in English, saying what the script doe
 
 Id = file name without `.user.js`: `[a-z0-9-]+`, not starting with `_`. One file per site+feature, e.g. `youtube-title-font`. The body runs in a wrapper that provides `signal` (an AbortSignal, aborted when the script is updated, disabled or removed).
 
+### Tampermonkey compatibility
+
+Tampermonkey headers work too: `@include`/`@exclude` (globs, not regex), `@noframes`, `@version`, `@namespace`, `@require`/`@resource` (https; downloaded once and pinned, `#sha256=` checked), and `@grant` for `GM_info`, `GM_addStyle`, `GM_addElement`, `GM_setClipboard`, `GM_getResourceText/URL`, `GM_getValue/setValue/deleteValue/listValues`, `GM_openInTab`, `GM_notification`, `GM_registerMenuCommand` (shown in the popup), `GM_xmlhttpRequest` and `GM_download` (only to the page's own host and the hosts in `@connect`), plus their `GM.*` promise forms and `unsafeWindow`.
+
+- A script with any `@grant` follows Tampermonkey: every frame unless `@noframes`; `@grant none` (or only page-side grants) runs in the page.
+- Grants that reach the extension (storage, tabs, notifications, menu, requests, downloads) run the script in its own world, never `@world main`. Its errors are not in `__da.errors` of `da eval`; read them with `da console <tab>`.
+- Use a grant only when the task needs it, e.g. `GM_setValue` to remember a choice, `GM_xmlhttpRequest` with the narrowest `@connect` when the user wants data from another site.
+
+### Reviewing a script someone else wrote
+
+When the user installed a script from a link (it has `@downloadURL`) or asks whether a script is safe: `da cat <id>`, then report in plain words what it does and anything that reaches past the page: `@connect` hosts (`*` is any site, with the user's cookies), `@require` sources, `fetch`/`sendBeacon`/image or form posts to other hosts, reads of form fields, passwords or cookies, `eval`/`new Function`/injected `<script>` with remote text, obfuscated code. Say whether you would keep it on; never turn it on yourself without the user's yes. Code by others on greasyfork.org can be a reference when a site is hard, but read it, never install it unasked.
+
 ## Rules
 
 - Prefer CSS: zero runtime cost. At document-start append the `<style>` to `document.documentElement` (`head` may not exist yet).
 - Everything that listens, observes or times must be bound to `signal`: `addEventListener(type, fn, { signal })`, `signal.addEventListener('abort', () => observer.disconnect())`.
 - MutationObserver on the narrowest stable container, not `document` when avoidable; keep observing for elements that can come back (modals on every SPA step); disconnect on abort, and after the first success only for one-shot elements.
-- No `setInterval` polling. No network requests, no remote code.
+- No `setInterval` polling. No network requests and no remote code, except `GM_xmlhttpRequest` with a narrow `@connect` when the task needs another site's data.
 - Robust selectors: aria/role/text/data attributes over hashed class names.
 - `@world main` only when page JS itself must be patched; otherwise the default isolated world.
 

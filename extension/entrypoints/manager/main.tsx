@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
-import { send, useStatus } from '~/components/api';
+import { send, useStatus, useUpdates } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, Sites, ThemeToggle, Toggle } from '~/components/ui';
-import { isEverySite, runsOn, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
+import { isEverySite, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
+import { Install } from './Install';
 
-// Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>.
+// Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>, #/install?url=<userscript URL>.
 function parse(hash: string) {
   const [path = '', q = ''] = hash.replace(/^#\/?/, '').split('?');
   const params = new URLSearchParams(q);
   if (path === 'sites') return { view: 'sites' as const, params };
   if (path === 'new') return { view: 'new' as const, params };
+  if (path === 'install') return { view: 'install' as const, params };
   if (path.startsWith('s/')) return { view: 'script' as const, id: decodeURIComponent(path.slice(2)), params };
   return { view: 'scripts' as const, params };
 }
@@ -92,6 +94,18 @@ function App() {
             {actionError}
           </p>
         )}
+        {route.view === 'install' && (
+          <Install
+            key={route.params.get('url') ?? ''}
+            url={route.params.get('url') ?? ''}
+            scripts={scripts}
+            connected={status.connected}
+            onInstalled={(id) => {
+              justSaved.current = id;
+              leave(href('s/' + encodeURIComponent(id)));
+            }}
+          />
+        )}
         {route.view === 'scripts' && <ScriptList scripts={scripts} connected={status.connected} toggle={toggle} q={route.params.get('q') ?? ''} />}
         {route.view === 'sites' && <SiteList scripts={scripts} connected={status.connected} toggle={toggle} skip={async (s, p) => setActionError(await send({ op: 'write', scriptId: s.id, code: writeHeader(s.code, { excludes: [...readSites(s.code)!.excludes, p] }) }))} />}
         {(route.view === 'new' || route.view === 'script') &&
@@ -138,9 +152,10 @@ const scriptHref = (s: ScriptInfo) => href('s/' + encodeURIComponent(s.id));
 
 function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; connected: boolean; toggle: (s: ScriptInfo, v: boolean) => void; q: string }) {
   const [query, setQuery] = useState(q);
+  const updates = useUpdates();
   const needle = query.trim().toLowerCase();
   const site = needle.includes('.') ? toPattern(needle) : null;
-  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.description?.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(s, site))) : scripts;
+  const shown = needle ? scripts.filter((s) => s.name.toLowerCase().includes(needle) || s.description?.toLowerCase().includes(needle) || s.id.includes(needle) || (site && runsOn(shownSites(s), site))) : scripts;
   const filter = (v: string) => {
     setQuery(v);
     history.replaceState(null, '', href(v ? '?q=' + encodeURIComponent(v) : ''));
@@ -184,8 +199,13 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                       {s.name}
                     </a>
                     <span className="measured block truncate text-sm text-muted">{s.id}.user.js</span>
+                    {updates[s.id] && (
+                      <a href={href('install?url=' + encodeURIComponent(updates[s.id]!.url))} className="link mt-1 block w-fit text-sm text-accent">
+                        Review version {updates[s.id]!.version}
+                      </a>
+                    )}
                     <span className="mt-1 block md:hidden">
-                      <Sites matches={s.matches} excludes={s.excludeMatches} />
+                      <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} />
                     </span>
                     {s.error && (
                       <span className="mt-1.5 block">
@@ -194,7 +214,7 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
                     )}
                   </td>
                   <td className="hidden px-4 py-3 align-top md:table-cell">
-                    <Sites matches={s.matches} excludes={s.excludeMatches} />
+                    <Sites matches={shownSites(s).matches} excludes={s.excludeMatches} />
                   </td>
                 </tr>
               ))}
@@ -212,7 +232,7 @@ function SiteList({ scripts, connected, toggle, skip }: { scripts: ScriptInfo[];
   for (const s of scripts) for (const m of s.matches) if (!bySite.has(siteLabel(m))) bySite.set(siteLabel(m), m);
   const rows = [...bySite]
     .sort(([a, pa], [b, pb]) => +isEverySite(pb) - +isEverySite(pa) || a.localeCompare(b))
-    .map(([label, p]) => ({ label, p, list: scripts.filter((s) => (isEverySite(p) ? s.matches.some(isEverySite) : runsOn(s, p))) }));
+    .map(([label, p]) => ({ label, p, list: scripts.filter((s) => (isEverySite(p) ? shownSites(s).matches.some(isEverySite) : runsOn(shownSites(s), p))) }));
 
   return (
     <section aria-labelledby="sites-h" className="flex flex-col gap-4">
