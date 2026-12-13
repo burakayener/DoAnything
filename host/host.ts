@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
-import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
+import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { Push, ScriptFile } from '../shared/protocol.ts';
 import * as store from './store.ts';
 
