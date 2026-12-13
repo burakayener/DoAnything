@@ -137,11 +137,13 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
 }
 
 // This machine or its network, by name or literal address.
+// Takes a URL's hostname (already canonical: numeric IPv4 forms are dotted, IPv6 compressed). By name only: a public
+// name that resolves to a private address is not caught here (the host resolves before it downloads; a worker cannot).
 export function isLocalHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   return h.includes(':')
-    ? /^(::1?$|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/.test(h)
-    : /^(localhost$|.*\.localhost$|.*\.local$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/.test(h);
+    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local, NAT64
+    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(h);
 }
 
 // Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed

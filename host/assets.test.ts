@@ -23,20 +23,21 @@ const served = (files: Record<string, string>, redirects: Record<string, string>
   }) as typeof fetch;
   return { f, calls };
 };
+const pub = async () => ['93.184.216.34'];
 const settle = () => new Promise<void>((r) => setTimeout(r, 20));
 
 test('downloads once, then serves from the cache in header order', async () => {
   const { f, calls } = served({ 'https://x/a.js': 'A', 'https://x/b.js': 'B', 'https://x/c.css': 'body{}' });
   const s = script('// @require https://x/a.js', '// @require https://x/b.js', '// @resource css https://x/c.css');
   let ready = 0;
-  assert.match(withAssets(s, () => ready++, f).error!, /downloading/);
+  assert.match(withAssets(s, () => ready++, f, pub).error!, /downloading/);
   await settle();
   assert.equal(ready, 3);
-  const done = withAssets(s, () => {}, f);
+  const done = withAssets(s, () => {}, f, pub);
   assert.equal(done.error, undefined);
   assert.deepEqual(done.requires, ['A', 'B']);
   assert.deepEqual(done.resources, { css: { mime: 'text/css', b64: Buffer.from('body{}').toString('base64') } });
-  withAssets(s, () => {}, f);
+  withAssets(s, () => {}, f, pub);
   assert.equal(calls.length, 3); // pinned: never fetched again
 });
 
@@ -46,27 +47,28 @@ test('a wrong sha256 or a missing file becomes the script error', async () => {
   const ok = script(`// @require https://x/a.js#sha256=${good}`);
   const bad = script(`// @require https://x/a.js#sha256=${'0'.repeat(64)}`);
   const gone = script('// @require https://x/missing.js');
-  for (const s of [ok, bad, gone]) withAssets(s, () => {}, f);
+  for (const s of [ok, bad, gone]) withAssets(s, () => {}, f, pub);
   await settle();
-  assert.deepEqual(withAssets(ok, () => {}, f).requires, ['A']);
-  assert.match(withAssets(bad, () => {}, f).error!, /sha256 does not match/);
-  assert.match(withAssets(gone, () => {}, f).error!, /HTTP 404/);
+  assert.deepEqual(withAssets(ok, () => {}, f, pub).requires, ['A']);
+  assert.match(withAssets(bad, () => {}, f, pub).error!, /sha256 does not match/);
+  assert.match(withAssets(gone, () => {}, f, pub).error!, /HTTP 404/);
 });
 
 test('scripts without files pass through untouched', () => {
   const s = script('// @name plain');
-  assert.equal(withAssets(s, () => assert.fail(), (() => assert.fail()) as never), s);
+  assert.equal(withAssets(s, () => assert.fail(), (() => assert.fail()) as never, pub), s);
 });
 
 test('redirects must stay on https and off local addresses; size is capped while reading', async () => {
   const { download } = await import('./assets.ts');
   const { f } = served({ 'https://y/ok.js': 'OK', 'http://y/a.js': 'EVIL' }, { 'https://x/1.js': 'http://y/a.js', 'https://x/2.js': 'https://y/ok.js', 'https://x/3.js': 'https://127.0.0.1/a.js' });
-  await assert.rejects(download('https://x/1.js', f), /not https/);
-  await assert.rejects(download('https://x/3.js', f), /local address/);
-  await assert.rejects(download('https://192.168.1.2/a.js', f), /local address/);
-  await download('https://x/2.js', f);
-  await assert.rejects(download('https://[::1]/a.js', f), /local address/);
-  await assert.rejects(download('https://fcdn.example/none.js', f), /HTTP 404/); // a name, not an IPv6 range
+  await assert.rejects(download('https://x/1.js', f, pub), /not https/);
+  await assert.rejects(download('https://x/3.js', f, pub), /local address/);
+  await assert.rejects(download('https://192.168.1.2/a.js', f, pub), /local address/);
+  await download('https://x/2.js', f, pub);
+  await assert.rejects(download('https://[::1]/a.js', f, pub), /local address/);
+  await assert.rejects(download('https://fcdn.example/none.js', f, pub), /HTTP 404/); // a name, not an IPv6 range
+  await assert.rejects(download('https://evil.example/a.js', f, async () => ['10.0.0.7']), /local address: evil.example \(10.0.0.7\)/);
   const big = (async () => new Response('x'.repeat(2 * 1024 * 1024 + 1))) as unknown as typeof fetch;
-  await assert.rejects(download('https://x/big.js', big), /over/);
+  await assert.rejects(download('https://x/big.js', big, pub), /over/);
 });

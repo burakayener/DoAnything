@@ -340,13 +340,11 @@ export default defineBackground(() => {
         try {
           const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
           const headers = Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)] as [string, string]);
-          // A redirect could carry the request, cookies and all, to a host @connect does not list, and a worker cannot
-          // read where it points; so only a script allowed everywhere follows redirects. Any final host is checked again.
-          const follow = meta.connects.includes('*');
-          const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: follow ? 'follow' : 'error' }).catch((e) => {
-            throw follow || ac.signal.aborted ? e : new Error(`request failed; redirects are not followed unless // @connect * (${errMsg(e)})`);
+          // A redirect would carry the request, cookies and all, to a host never checked (a worker cannot read where it
+          // points), so none is followed: the script gets an error and requests the final URL itself.
+          const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: 'error' }).catch((e) => {
+            throw ac.signal.aborted ? e : new Error(`request failed (redirects are not followed): ${errMsg(e)}`);
           });
-          reach(meta, new URL(r.url), sender);
           const buf = new Uint8Array(await r.arrayBuffer());
           if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
           return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };

@@ -1,6 +1,7 @@
 // @require and @resource files: downloaded once over https into ~/.doanything/cache and pinned there by URL,
 // so a page load never fetches code. A `#sha256=<hex|base64>` suffix on the URL is checked, as in Tampermonkey.
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isLocalHost } from '../shared/gm.ts';
@@ -19,10 +20,14 @@ const inflight = new Set<string>();
 const failed = new Map<string, { error: string; at: number }>();
 
 // https only, on every hop, and never this machine or its network by a literal address.
-function checkUrl(u: URL): void {
+// shortcut: the name is resolved here and again by fetch, so DNS rebinding between the two is not caught; pin the address with an undici dispatcher if that matters.
+async function checkUrl(u: URL, lookup: (h: string) => Promise<string[]>): Promise<void> {
   if (u.protocol !== 'https:') throw new Error(`not https: ${u.href}`);
-  if (isLocalHost(u.hostname)) throw new Error(`refusing a local address: ${u.hostname}`);
+  const ips = isLocalHost(u.hostname) ? [u.hostname] : await lookup(u.hostname).catch(() => []);
+  const bad = ips.find(isLocalHost);
+  if (bad) throw new Error(`refusing a local address: ${u.hostname}${bad === u.hostname ? '' : ` (${bad})`}`);
 }
+const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
 
 // Reads at most MAX_FILE bytes, whatever content-length says.
 async function readCapped(r: Response): Promise<Buffer> {
@@ -36,12 +41,12 @@ async function readCapped(r: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-export async function download(url: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function download(url: string, fetchImpl: typeof fetch = fetch, lookup = resolveAll): Promise<void> {
   const u = new URL(url);
   let at = u;
   let r: Response;
   for (let hop = 0; ; hop++) {
-    checkUrl(at);
+    await checkUrl(at, lookup);
     r = await fetchImpl(at.href, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
     const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
     if (!next) break;
@@ -66,7 +71,7 @@ export async function download(url: string, fetchImpl: typeof fetch = fetch): Pr
 
 // Adds a script's files from the cache. Missing ones start downloading and `onReady` fires when each settles;
 // until then the script carries an error and is not registered.
-export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof fetch = fetch): ScriptFile {
+export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof fetch = fetch, lookup = resolveAll): ScriptFile {
   const p = parseHeader(s.code);
   if (!p.ok || (!p.meta.requires.length && !p.meta.resources.length)) return s;
   const read = (url: string): Buffer | null => {
@@ -77,7 +82,7 @@ export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof
     if (f && Date.now() - f.at < RETRY_MS) throw new Error(`could not download ${url}: ${f.error}`);
     if (!inflight.has(url)) {
       inflight.add(url);
-      download(url, fetchImpl)
+      download(url, fetchImpl, lookup)
         .then(() => failed.delete(url), (e) => failed.set(url, { error: e instanceof Error ? e.message : String(e), at: Date.now() }))
         .finally(() => (inflight.delete(url), onReady()));
     }

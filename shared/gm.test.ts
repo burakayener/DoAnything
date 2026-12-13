@@ -68,7 +68,8 @@ test('connectAllows', () => {
   assert.ok(connectAllows(['b.com'], 'api.b.com', 'a.com'));
   assert.ok(!connectAllows(['b.com'], 'evilb.com', 'a.com'));
   assert.ok(connectAllows(['*'], 'x.y', 'a.com'));
-  for (const h of ['localhost', '127.0.0.1', '192.168.1.5', '10.0.0.1', '[::1]', 'printer.local']) assert.ok(!connectAllows(['*'], h, 'a.com'), h);
+  for (const u of ['http://localhost./', 'http://127.1/', 'http://2130706433/', 'http://192.168.1.5/', 'http://10.0.0.1/', 'http://[::1]/', 'http://[::127.0.0.1]/', 'http://[::ffff:10.0.0.1]/', 'http://[64:ff9b::a00:1]/', 'http://[fe80::1]/', 'http://printer.local/'])
+    assert.ok(!connectAllows(['*'], new URL(u).hostname, 'a.com'), u);
   assert.ok(connectAllows(['*', 'localhost'], 'localhost', 'a.com'));
   assert.ok(connectAllows(['*'], 'fcdn.example', 'a.com')); // a name, not an IPv6 range
 });
