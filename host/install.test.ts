@@ -90,8 +90,18 @@ test('gecko: manifest, launcher, user.js, idempotent, uninstall', () => {
   assert.match(js, /xpinstall\.signatures\.required", false/);
   assert.ok(js.startsWith('user_pref("mine", 1);\n'));
 
+  const cmd = `"${process.execPath}" "${path.join(import.meta.dirname, 'da.ts')}" start zen`;
+  const la = path.join(home, mac ? 'Applications/Zen (DoAnything).app' : '.local/share/applications/doanything-zen.desktop');
+  assert.ok(fs.existsSync(la));
+  if (!mac) assert.ok(fs.readFileSync(la, 'utf8').includes(`\nExec=${cmd}\n`));
+  else {
+    const src = spawnSync('osadecompile', [path.join(la, 'Contents/Resources/Scripts/main.scpt')], { encoding: 'utf8' }).stdout;
+    assert.ok(src.includes(cmd.replace(/"/g, '\\"')), src);
+    assert.match(src, /display alert "DoAnything" message msg/);
+  }
+
   assert.equal(go('--uninstall').status, 0);
-  assert.ok(!fs.existsSync(nm) && !fs.existsSync(gl));
+  assert.ok(!fs.existsSync(nm) && !fs.existsSync(gl) && !fs.existsSync(la));
   assert.equal(fs.readFileSync(uj, 'utf8'), 'user_pref("mine", 1);\n');
   fs.rmSync(home, { recursive: true, force: true });
 });

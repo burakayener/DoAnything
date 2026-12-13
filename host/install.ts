@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +54,10 @@ const geckoApps = installed({
     ? (b) => (isFake((a) => a.linux.bin, b) ? b : undefined)
     : (b) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, b)).find((p) => fs.existsSync(p)),
 });
+const apps = path.join(home, 'Applications');
+const desktops = path.join(home, '.local', 'share', 'applications');
+const launcherApp = (a: { app: App; name: string }) =>
+  process.platform === 'darwin' ? path.join(apps, `${a.name} (DoAnything).app`) : path.join(desktops, `doanything-${a.app}.desktop`);
 const manifestPath = (d: string) => path.join(d, `${HOST_NAME}.json`);
 
 const block = `${START}
@@ -79,6 +84,24 @@ function installGecko() {
     writeUserJs(prof, userPrefs({ allowUnsigned: allowUnsigned && a.app === 'zen' }));
     log(`${a.name}: user.js in ${prof}`);
   }
+  for (const a of geckoApps) makeLauncher(a);
+}
+
+// A click starts the app with remote control on (da start works whether it runs or not).
+function makeLauncher(a: { app: App; name: string }) {
+  const out = launcherApp(a);
+  const cmd = `"${process.execPath}" "${daTs}" start ${a.app}`;
+  if (process.platform !== 'darwin') {
+    fs.mkdirSync(desktops, { recursive: true });
+    fs.writeFileSync(out, `[Desktop Entry]\nType=Application\nName=${a.name} (DoAnything)\nExec=${cmd}\nTerminal=false\n`);
+    return log(`launcher: ${out}`);
+  }
+  const q = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`;
+  const script = `try\ndo shell script ${q(`${cmd} 2>&1`)}\non error msg\ndisplay alert "DoAnything" message msg\nend try`;
+  fs.mkdirSync(apps, { recursive: true });
+  fs.rmSync(out, { recursive: true, force: true });
+  const r = spawnSync('osacompile', ['-e', script, '-o', out], { encoding: 'utf8' });
+  log(r.status === 0 ? `launcher: ${out}` : `warning: osacompile failed, no launcher for ${a.name}: ${r.stderr.trim()}`);
 }
 
 function install() {
@@ -129,6 +152,7 @@ function remove() {
   fs.rmSync(geckoLauncher, { force: true });
   fs.rmSync(manifestPath(geckoNm), { force: true });
   for (const a of geckoApps) {
+    fs.rmSync(launcherApp(a), { recursive: true, force: true });
     const prof = defaultProfile(a.profileRoot);
     if (prof) removeUserJs(prof);
   }

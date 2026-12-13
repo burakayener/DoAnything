@@ -33,6 +33,8 @@ const HELP = `da - DoAnything CLI
   da key <tab> <key>           press a key: Enter, Escape, Tab, Backspace, Delete, Arrow*, Home, End, PageUp, PageDown, Space, or a char
   da nav <tab> <url>           navigate (http(s) or about:blank), wait for load: url<TAB>title
   da wait <tab> <selector> [ms]  wait for an element to exist (default 5000 ms): found|timeout <ms>
+  da start [zen|firefox|firefox-developer-edition|nightly] [--restart] [--install <xpi>] [--port n] [--bin path]
+                               start the browser with remote control (needed for watch, net, shot... on Zen/Firefox)
   da ls                        list scripts: id<TAB>enabled|disabled<TAB>name
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
@@ -285,6 +287,19 @@ async function main(a: string[]): Promise<void> {
       };
       console.log(formatDiff(diffCaptures(load(arg(a, 1, 'net-diff <a.json> <b.json>')), load(arg(a, 2, 'net-diff <a.json> <b.json>')))));
       return;
+    }
+    case 'start': {
+      const o: Record<string, string | undefined> = {};
+      let app: string | undefined;
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] === '--restart') o.restart = '1';
+        else if (['--install', '--port', '--bin', '--profile'].includes(a[i]!)) o[a[i]!.slice(2)] = a[++i] ?? fail(`${a[i - 1]} needs a value`);
+        else if (!a[i]!.startsWith('--') && !app) app = a[i];
+        else fail('usage: da start [app] [--restart] [--install <xpi>] [--port n] [--bin path]');
+      }
+      const port = o.port === undefined ? undefined : Number(o.port);
+      if (port !== undefined && !(port > 0 && port < 65536)) fail('--port must be 1-65535');
+      return (await import('../firefox/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
     }
     case 'sync':
       return sync(a);

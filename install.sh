@@ -59,7 +59,10 @@ MSG
 HOME_GIVEN=""
 case " $* " in *" --home "*) HOME_GIVEN=1; NO_OPEN=1 ;; esac
 
-if has zen; then
+if has zen && [ -z "$HOME_GIVEN" ] && [ -t 0 ] && [ -t 1 ]; then
+  echo
+  node host/da.ts start zen --restart --install "$XPI" || echo "Retry: da start zen --restart --install \"$XPI\""
+elif has zen; then
   cat <<MSG
 
 Zen: quit it if it is running, then:
