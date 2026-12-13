@@ -178,40 +178,72 @@ async function source(s: CdpSession, query: string, grep?: string, range?: strin
   });
 }
 
+// chrome.debugger does not expose the Profiler domain, so "what ran" is measured with breakpoints at
+// function starts: each pause is resumed at once, hit locations are counted, a hot one is removed after HIT_CAP.
+const HIT_CAP = 20;
+const MAX_BREAKPOINTS = 2000;
+const COV_SCRIPTS = 80;
+
 async function coverage(s: CdpSession, action: 'start' | 'stop'): Promise<string> {
   if (action === 'start') {
-    await s.send('Profiler.enable');
+    if (s.cov) throw new Error('coverage is already running: run "da coverage stop" first');
+    const scripts: (Script & { endColumn?: number })[] = [];
+    const hits: NonNullable<CdpSession['cov']>['hits'] = new Map();
+    const bps = new Map<string, string>(); // breakpointId -> hit key
+    const stopListen = s.listen((m, p) => {
+      if (m === 'Debugger.scriptParsed') scripts.push({ id: p.scriptId, url: p.url, length: p.length, endLine: p.endLine, endColumn: p.endColumn });
+      if (m !== 'Debugger.paused') return;
+      for (const id of p.hitBreakpoints ?? []) {
+        const f = p.callFrames[0];
+        const key = bps.get(id) ?? `${f.location.scriptId}:${f.location.lineNumber}`;
+        const h = hits.get(key) ?? { name: f.functionName, scriptId: f.location.scriptId, line: f.location.lineNumber + 1, n: 0 };
+        hits.set(key, h);
+        if (++h.n >= HIT_CAP) void s.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => {});
+      }
+      void s.send('Debugger.resume').catch(() => {}); // never leave the user's tab frozen (also covers `debugger;`)
+    });
+    const urls = new Map<string, string>();
     try {
-      await s.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+      await s.send('Debugger.enable');
+      await s.send('Debugger.setSkipAllPauses', { skip: false });
+      let left = MAX_BREAKPOINTS;
+      for (const sc of scripts.filter((x) => /^https?:/.test(x.url)).slice(0, COV_SCRIPTS)) {
+        if (left <= 0) break;
+        urls.set(sc.id, sc.url);
+        const { locations } = await s.send('Debugger.getPossibleBreakpoints', {
+          start: { scriptId: sc.id, lineNumber: 0, columnNumber: 0 },
+          end: { scriptId: sc.id, lineNumber: sc.endLine, columnNumber: sc.endColumn ?? 0 },
+          restrictToFunctionStart: true,
+        });
+        for (const loc of locations.slice(0, left)) {
+          const r = await s.send('Debugger.setBreakpoint', { location: loc }).catch(() => null);
+          if (r) bps.set(r.breakpointId, `${loc.scriptId}:${loc.lineNumber}`);
+          left--;
+        }
+      }
     } catch (e) {
-      await s.send('Profiler.disable').catch(() => {});
+      stopListen();
+      await s.send('Debugger.disable').catch(() => {});
       throw e;
     }
+    s.cov = { stop: stopListen, hits, urls };
     s.covering = true;
-    return 'coverage started';
+    return `coverage started (${bps.size} function breakpoints)`;
   }
+  const c = s.cov;
+  if (!c) throw new Error('coverage is not running: run "da coverage start" first');
+  s.cov = undefined;
   s.covering = false;
-  let result: any[];
-  try {
-    result = (await s.send('Profiler.takePreciseCoverage')).result;
-  } finally {
-    await s.send('Profiler.stopPreciseCoverage').catch(() => {});
-    await s.send('Profiler.disable').catch(() => {});
+  c.stop();
+  await s.send('Debugger.disable').catch(() => {});
+  const byScript = new Map<string, { functionName: string; ranges: { startOffset: number; endOffset: number; count: number }[] }[]>();
+  for (const h of c.hits.values()) {
+    const l = byScript.get(h.scriptId) ?? [];
+    byScript.set(h.scriptId, l);
+    l.push({ functionName: h.name, ranges: [{ startOffset: h.line, endOffset: h.line, count: h.n }] }); // the offset slot carries the line
   }
-  const ran = result.filter((r) => r.functions.some((f: any) => f.ranges[0]?.count > 0 && (f.functionName || f.ranges[0].startOffset > 0)));
-  const sources = new Map<string, string>(); // per call only
-  await withDebugger(s, async () => {
-    for (const r of ran.slice(0, 30)) {
-      try {
-        sources.set(r.scriptId, (await s.send('Debugger.getScriptSource', { scriptId: r.scriptId })).scriptSource);
-      } catch {}
-    }
-  });
-  const offsetToLine = (id: string, off: number) => {
-    const src = sources.get(id);
-    return src === undefined ? undefined : src.slice(0, off).split('\n').length;
-  };
-  return cap(formatCoverage(ran, {}, { offsetToLine })) || '(no functions ran)';
+  const result = [...byScript].map(([scriptId, functions]) => ({ scriptId, url: c.urls.get(scriptId) ?? '', functions }));
+  return cap(formatCoverage(result, {}, { offsetToLine: (_id, off) => off })) || '(no functions ran)';
 }
 
 export async function handleInspect(req: Req, tab: chrome.tabs.Tab): Promise<unknown> {

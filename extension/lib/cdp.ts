@@ -14,7 +14,8 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export type CdpSession = {
   tabId: number;
   watching: boolean;
-  covering?: boolean; // precise coverage running: keep the session as long as a watch
+  covering?: boolean; // coverage running: keep the session as long as a watch
+  cov?: { stop(): void; hits: Map<string, { name: string; scriptId: string; line: number; n: number }>; urls: Map<string, string> };
   listeners: Set<(method: string, params: any) => void>; // temporary hooks for one-shot calls
   listen(fn: (method: string, params: any) => void): () => void; // returns the remover
   net: ReturnType<typeof createNetLog>;
