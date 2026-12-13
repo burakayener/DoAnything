@@ -67,7 +67,7 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
   const cfg = readJson(syncJson());
   if (!cfg?.url || !cfg?.token) throw new Error(`sync not configured: ${syncJson()} needs { url, token }`);
   const call = (p: string, init?: RequestInit) =>
-    fetchFn(cfg.url.replace(/\/+$/, '') + p, { ...init, headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' } });
+    fetchFn(cfg.url.replace(/\/+$/, '') + p, { ...init, signal: AbortSignal.timeout(Number(process.env.DOANYTHING_SYNC_TIMEOUT_MS) || 30_000), headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' } });
 
   const base: Record<string, Base> = readJson(stateJson()) ?? {};
   try {

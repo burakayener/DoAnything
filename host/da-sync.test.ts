@@ -93,3 +93,17 @@ test('lock: a second concurrent sync is refused; a stale lock is taken over', as
   fs.writeFileSync(lock, '999999999'); // dead pid
   assert.ok(await lockedSync(async () => new Response('{"scripts":[]}')));
 });
+
+test('a hung request times out into errors and releases the lock', async () => {
+  await da('tok', 'sync', 'setup', url);
+  process.env.DOANYTHING_SYNC_TIMEOUT_MS = '100'; // test-only override
+  try {
+    const hung = ((_u: string, init: RequestInit) =>
+      new Promise((_, rej) => init.signal!.addEventListener('abort', () => rej(init.signal!.reason)))) as unknown as typeof fetch;
+    const s = await lockedSync(hung);
+    assert.equal(s!.errors.length, 1);
+    assert.ok(!fs.existsSync(path.join(process.env.DOANYTHING_HOME!, 'sync.lock')));
+  } finally {
+    delete process.env.DOANYTHING_SYNC_TIMEOUT_MS;
+  }
+});
