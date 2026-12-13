@@ -1,6 +1,20 @@
 // ---------- data: SABR, YouTube's own streaming protocol ----------
-// The googlevideo URL in the player response is useless on its own (403): the player rewrites its `n` parameter. So the page's own
-// first SABR request is recorded and its URL reused. Protobuf and UMP are hand-rolled, only the fields SABR needs.
+// How YouTube's web player gets video: it does not download files from URLs. It POSTs a small binary message to one streaming
+// URL ("I am at 1:23, I hold these ranges, send formats X and Y"), and the answer is a stream of UMP parts: media headers,
+// media bytes, and instructions (wait this long, use this URL from now on, send this cookie next time). Then it asks again.
+// This file does what that player does:
+//   1. hook()      copies the streaming URL from the page player's own first request. The URL in the player response gets
+//                  a 403: the player rewrites its `n` parameter first, with code that is not ours to run.
+//   2. sabr()      asks round after round (each request built by body(), each answer read by umpStream()) until from..to is held.
+//   3. run()       splits a long part into up to 4 windows fetched side by side, joins them, mux()es them (mp4.js), saves.
+//      preview()   the same for the one segment under the part picker's handle.
+// The request is protobuf and the answer is framed in UMP; both are hand-rolled here, with only the fields SABR needs.
+// Field numbers follow the .proto files of the googlevideo package (github.com/LuanRT/googlevideo).
+//
+// Protobuf in short: a message is a row of fields, each a key (field number * 8 + wire type) and a value. Wire type 0 is a
+// varint number, 2 is a length and that many bytes (a string or a nested message). A varint holds 7 bits per byte, low bits
+// first, with the top bit set on every byte but the last.
+// vi: a number as varint bytes; cat: joins byte arrays; F.v / F.b / F.s: one field holding a number, bytes or a string.
 const vi = (n) => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
 const cat = (...a) => { const r = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { r.set(x, o); o += x.length; } return r; };
 const F = {
@@ -8,6 +22,7 @@ const F = {
   b: (f, b) => cat(Uint8Array.from([...vi(f * 8 + 2), ...vi(b.length)]), b),
   s: (f, s) => F.b(f, new TextEncoder().encode(s)),
 };
+// A format's id as SABR wants it: 1 itag (the format's number, e.g. 137 = 1080p H.264), 2 its lastModified, 3 its xtags if any
 const fmtId = (f) => cat(F.v(1, f.itag), F.v(2, +f.lastModified), ...(f.xtags ? [F.s(3, f.xtags)] : []));
 function pb(u) { // -> { field: [value...] }; varint -> Number, everything else -> Uint8Array
   const m = {};
@@ -21,6 +36,7 @@ function pb(u) { // -> { field: [value...] }; varint -> Number, everything else 
   }
   return m;
 }
+// Packed repeated numbers: varints back to back inside one bytes field
 const pbPacked = (u) => { const r = []; for (let i = 0, v = 0, s = 1; i < u.length; i++) { v += (u[i] & 127) * s; s *= 128; if (u[i] < 128) { r.push(v); v = 0; s = 1; } } return r; };
 const ints = (xs = []) => xs.flatMap((x) => (typeof x === 'number' ? [x] : pbPacked(x))); // repeated int32: packed or not
 console.assert(pb(cat(F.v(1, 300), F.s(2, 'hi')))[1][0] === 300 && pb(F.s(2, 'hi'))[2][0].length === 2, 'youtube-sabr: pb');
@@ -35,6 +51,9 @@ const uv = (u, i) => {
   return [v, i + n];
 };
 console.assert(uv(Uint8Array.of(5), 0)[0] === 5 && uv(Uint8Array.of(0x88, 3, 9), 0).join() === '200,2' && !uv(Uint8Array.of(0x88), 0), 'youtube-sabr: uv');
+// UMP, the answer's framing: parts back to back, each a type, a size and that many bytes. The types sabr() reads:
+// 20 media header, 21 media bytes, 22 media end, 35 next request policy, 43 redirect, 44 error, 45 seek, 46 reload,
+// 57 / 59 context update / context sending policy, 58 stream protection status.
 function* ump(u) { // UMP parts: varint type, varint size, payload
   for (let i = 0; ;) {
     const t = uv(u, i), n = t && uv(u, t[1]);
@@ -43,6 +62,7 @@ function* ump(u) { // UMP parts: varint type, varint size, payload
     yield [t[0], u.subarray(n[1], i)];
   }
 }
+// The network hands bytes over in chunks that can end in the middle of a part, so the unread tail waits for the next chunk.
 async function* umpStream(body) { // ump() over a response as it arrives; leaving the loop early cancels the download
   const rd = body.getReader();
   let q = [], have = 0, need = 1;
@@ -67,6 +87,7 @@ async function* umpStream(body) { // ump() over a response as it arrives; leavin
   for await (const [t, p] of umpStream(new Response(new ReadableStream({ start(c) { for (let i = 0; i < m.length; i++) c.enqueue(m.subarray(i, i + 1)); c.close(); } })).body)) got.push(`${t}:${p.join()}`);
   console.assert(got.join(' ') === '1:7,8 3:9', 'youtube-sabr: umpStream');
 })();
+// b64u: base64url to bytes; rnd: a random id like the player's cpn (client playback nonce); key: bytes as a string, for Map keys
 const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[x & 63]).join('');
 const key = (u) => String.fromCharCode(...u);
@@ -74,6 +95,8 @@ const sleep = (ms, sig) => new Promise((ok, no) => { const t = setTimeout(ok, ms
 
 // Capture: the player's own SABR requests (hover previews on other pages send them too), keyed by the video's ustreamer config
 // (body field 5), which the player response carries as well. Bounded, newest last.
+// window.fetch is replaced by hook(): every request goes through unchanged, but from a SABR POST (its URL has sabr=1) it copies
+// the URL (without the per-request cpn, cver, rn and alr) and the PO token in the body. `mine` marks our own requests, skipped.
 const caps = new Map(), mine = new WeakSet(), nativeFetch = window.fetch;
 const hook = function (input, init) { // fetch(Request) or fetch(url, { method, body })
   try {
@@ -98,6 +121,7 @@ const hook = function (input, init) { // fetch(Request) or fetch(url, { method, 
 window.fetch = hook;
 signal.addEventListener('abort', () => { if (window.fetch === hook) window.fetch = nativeFetch; });
 
+// The ustreamer config: an opaque per-video blob in the player response, sent with every request (field 5)
 const ustOf = (pr) => b64u(pr.playerConfig.mediaCommonConfig.mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig);
 // A captured URL stops working at its `expire` (unix seconds); an old one is passed over, so ready() makes the player send a fresh one.
 const live = (c) => { const x = c && +new URL(c.url).searchParams.get('expire'); return c && (!x || x * 1000 > Date.now() + 60000) ? c : undefined; };
@@ -143,6 +167,7 @@ function preview(vp, pr, f, len, d) {
   const opened = once(ms, 'sourceopen');
   const at = (t) => [...have.values()].find((s) => s.startMs <= t && t < s.startMs + s.durMs);
   const miss = (t) => t < len * 1000 - 1000 && !at(t);
+  // want: the newest time asked for; busy: a fetch is running (it picks `want` up when done); have: segments already appended
   return async (t) => {
     want = t;
     if (busy || dead) return;
@@ -181,6 +206,13 @@ function preview(vp, pr, f, len, d) {
   };
 }
 
+// One request (VideoPlaybackAbrRequest): 1 the player's state, 3 the ranges already held, 5 the ustreamer config,
+// 16 / 17 the audio / video formats wanted, 19 the streamer context.
+// The state (ClientAbrState): 21 sticky resolution and 18 / 19 viewport width / height (the size we want), 28 the play head
+// in ms, 40 enabled track types (1 = audio only); 29 time since the last seek, 34 visibility, 36 elapsed wall time: fixed.
+// The context: 1 client info (language, client 1 = WEB, its version, the OS), 2 the PO token, 3 the playback cookie from
+// the last answer, 5 the context updates the server wants echoed, 6 the types of the ones held but not sent.
+// A held range (field 3): 1 format id, 2 start ms, 3 duration ms, 4 / 5 first / last segment number, 6 the same as a time range.
 function body(c) {
   const abr = cat(F.v(21, c.height), F.v(28, c.timeMs), F.v(34, 2), F.v(29, 0), F.v(36, 0), F.v(40, c.audioOnly ? 1 : 0), F.v(18, c.width), F.v(19, c.height));
   const ci = cat(F.s(1, c.hl), F.v(16, 1), F.s(17, c.client), F.s(18, 'Macintosh'), F.s(19, '10_15_7'));
@@ -201,6 +233,8 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
   const ctx = new Map(), active = new Set(); // SABR_CONTEXT_UPDATE values, and which of them the server wants echoed
   const end = (f) => { const s = out.get(f.itag).segs.at(-1); return s ? s.startMs + s.durMs : 0; };
   let url = new URL(cap.url), cookie = null, rn = 1, head = fromMs, seek = null, stall = 0, bytes = 0, fail = 0;
+  // Each round: report the held ranges (buffered) and the play head (head), read the answer, keep the new segments, and stop
+  // once every format reaches `to`. fresh: segments this round brought; stall: rounds in a row that brought none.
   for (;;) {
     const buffered = fmts.flatMap((f) => {
       const s = out.get(f.itag).segs;
@@ -257,6 +291,7 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
       }
     } catch (e) { if (sig?.aborted || e.name !== 'TypeError' || ++fail > 2) throw e; } // the connection dropped mid-answer: what arrived is kept, the next request asks for the rest
     if (prot === 3) throw new Error(cap.po ? `${PROT}, and refused the page's own` : `${PROT}, which this page did not give`);
+    // the next play head: where the server said to seek, else the end of the format that is furthest behind
     head = sought ? seek : Math.max(fromMs, Math.min(...fmts.map(end)));
     const have = fmts.every((f) => out.get(f.itag).init);
     tick?.(Math.min(1, ...fmts.map((f) => Math.max(0, end(f) - fromMs) / Math.max(1, toMs - fromMs))), bytes);

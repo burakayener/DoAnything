@@ -1,9 +1,21 @@
 // ---------- MP4 ----------
+// An MP4 file is a row of boxes: a 4-byte size, a 4-letter type, then the contents, which for some types are more boxes.
+// YouTube sends fragmented MP4: an init part (ftyp + moov: the track and codec setup, but no sample list), then moof + mdat
+// pairs, each moof listing the samples (video frames or audio packets) in the mdat after it. mux() turns one such file per
+// track into one plain MP4: ftyp, a moov listing every sample of every track, then a single mdat with all the bytes.
+// Boxes used: mvhd / tkhd / mdhd the movie / track / media headers (duration, timescale, track id); trak a track; mdia, minf,
+// stbl media info and sample tables: stsd codec setup, stts durations, ctts display offsets (B-frames), stss keyframes, stsc
+// samples per chunk, stsz sizes, co64 chunk offsets; edts / elst the edit list (which stretch of the media plays); sidx the
+// segment index; moof / traf / tfhd / tfdt / trun one fragment's samples. Times are in timescale ticks per second (e.g. 48000
+// for 48 kHz audio). "Full" boxes start with a version byte and 3 flag bytes; version 1 has 64-bit times, which moves the
+// fields after them, hence the `? 28 : 20` style offsets below.
+// u32 / w32: read / write a big-endian 32-bit number; rN / wN: 32 or 64 bits (wide); scaleOf: a header's timescale.
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const w32 = (b, o, x) => { b[o] = x >>> 24; b[o + 1] = (x >>> 16) & 255; b[o + 2] = (x >>> 8) & 255; b[o + 3] = x & 255; };
 const rN = (b, o, wide) => (wide ? u32(b, o) * 2 ** 32 + u32(b, o + 4) : u32(b, o));
 const wN = (b, o, wide, x) => (wide ? (w32(b, o, Math.floor(x / 2 ** 32)), w32(b, o + 4, x % 2 ** 32)) : w32(b, o, x));
 const scaleOf = (b, x) => u32(b, x.o + (b[x.o + 8] ? 28 : 20)); // mvhd/mdhd timescale
+// The boxes in b from s to e: [{ t: type, o: offset, n: size }]. A size of 1 means a 64-bit size follows; 0 means up to e.
 function boxes(b, s = 0, e = b.length) {
   const out = [];
   for (let o = s; o + 8 <= e;) {
@@ -16,6 +28,7 @@ function boxes(b, s = 0, e = b.length) {
   }
   return out;
 }
+// kid: the first child box of a type; path: kid after kid (moov > trak > mdia ...); sub: a box's bytes; wrapBox: a new box around parts
 const kid = (b, box, t) => boxes(b, box.o + 8, box.o + box.n).find((x) => x.t === t);
 const path = (b, box, ...ts) => ts.reduce((x, t) => x && kid(b, x, t), box);
 const sub = (b, x) => b.subarray(x.o, x.o + x.n);
@@ -27,6 +40,8 @@ const wrapBox = (t, parts) => {
   return [h, ...parts];
 };
 
+// sidx: version + flags, reference id, timescale, then (32 or 64 bit) the earliest time and the first offset, 2 reserved bytes,
+// the entry count, and one 12-byte entry per segment: its size (low 31 bits), its duration, and keyframe (SAP) flags.
 function segments(b, s) { // sidx box at offset s -> [{ t, end (seconds), off, size (bytes) }]
   const v = b[s + 8], scale = u32(b, s + 16);
   let p = s + 20;
@@ -55,6 +70,9 @@ function samples(b) {
   const s = [];
   let o;
   const rd = () => { o += 4; return u32(b, o - 4); };
+  // Per fragment: tfhd gives defaults (flags: 1 base offset, 2 sample description, 8 / 0x10 / 0x20 default duration / size /
+  // flags, otherwise trex's), tfdt the start time, trun the samples (flags: 1 data offset, 4 the first sample's flags,
+  // 0x100 / 0x200 / 0x400 / 0x800 each sample's duration / size / flags / display offset). Sample flag 0x10000: not a keyframe.
   for (const m of top.filter((x) => x.t === 'moof')) {
     for (const traf of boxes(b, m.o + 8, m.o + m.n).filter((x) => x.t === 'traf')) {
       const tfhd = kid(b, traf, 'tfhd'), tfdt = kid(b, traf, 'tfdt'), tf = u32(b, tfhd.o + 8) & 0xffffff;
@@ -85,6 +103,7 @@ function samples(b) {
   return { b, moov, trak, mdhd, scale: scaleOf(b, mdhd), lead, s };
 }
 
+// fullBox: a version 0 or 1 box of 32-bit words; runs: [a, a, b] -> [[2, a], [1, b]], the run-length form stts and ctts use
 const fullBox = (t, ver, words) => {
   const b = new Uint8Array(12 + words.length * 4);
   w32(b, 0, b.length);
@@ -102,6 +121,8 @@ function mux(bufs, from, to) {
   const ts = bufs.map(samples), v = ts[0], mvhd = kid(v.b, v.moov, 'mvhd'), M = scaleOf(v.b, mvhd);
   to = Math.min(to, Math.max(...ts.map((t) => (t.s.at(-1).dts + t.s.at(-1).dur) / t.scale))); // lengthSeconds is rounded
   const D = Math.round((to - from) * M);
+  // Per track: the samples from..to (video from the keyframe before `from`), grouped into chunks, then a new trak whose
+  // sample tables list them and whose edit list starts playback at exactly `from`.
   const traks = ts.map((t, id) => {
     const a = Math.round(from * t.scale), e = Math.round(to * t.scale);
     let k = t.s.findIndex((x) => x.dts + x.dur > a);
@@ -145,6 +166,8 @@ function mux(bufs, from, to) {
   const w = v.b[mvhd.o + 8] === 1;
   wN(v.b, mvhd.o + (w ? 32 : 24), w, D);
   w32(v.b, mvhd.o + mvhd.n - 4, ts.length + 1); // next_track_ID
+  // The file: ftyp, moov, then one mdat with every chunk in time order. The chunk offsets depend on moov's size, so co64 was
+  // written with zeros and is filled in now that moov is built.
   const ftyp = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 2, 0, 105, 115, 111, 109, 109, 112, 52, 49]); // isom, compat isom mp41
   const moov = wrapBox('moov', [sub(v.b, mvhd), traks]);
   const all = ts.flatMap((t) => t.chunks).sort((x, y) => x.t - y.t); // interleave tracks by time

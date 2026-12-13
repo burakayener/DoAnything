@@ -1,3 +1,7 @@
+// The look: one <style> element with every rule, drawn with YouTube's own colour variables so it follows its light and dark
+// themes. In order: the button and its progress ring, the colour tokens, the dialog, the quality picker (a customizable
+// <select>: appearance: base-select), the buttons, the part picker (film strip, blue frame, two range handles), the times,
+// the footer, the progress bar, the toast. NS, ICON and CLOSE are the SVG data of the button's icon and the close button.
 const NS = 'http://www.w3.org/2000/svg';
 const ICON = 'M12 2a1 1 0 00-1 1v11.586l-4.293-4.293a1 1 0 10-1.414 1.414L12 18.414l6.707-6.707a1 1 0 10-1.414-1.414L13 14.586V3a1 1 0 00-1-1Zm7 18H5a1 1 0 000 2h14a1 1 0 000-2Z';
 const CLOSE = 'm12.71 12 8.15 8.15-.71.71L12 12.71l-8.15 8.15-.71-.71L11.29 12 3.15 3.85l.71-.71L12 11.29l8.15-8.15.71.71L12.71 12z';

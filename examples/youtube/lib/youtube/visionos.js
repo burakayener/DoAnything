@@ -1,10 +1,16 @@
 // The media through the VISIONOS client: the player API's plain googlevideo URLs, fetched by byte range.
+// load() asks YouTube's player API for the video as the Apple Vision Pro app, which still gets plain file URLs and needs no
+// PO token. Each format is one fragmented MP4 file: the init segment (codec setup, bytes 0..initRange.end), the sidx index
+// (indexRange: which byte range holds which seconds), then the media segments. run() reads the index, fetches only the
+// segments covering from..to (10 MB pieces, 4 at a time) and hands them to mux() (mp4.js). preview() does the same for the
+// one segment under the part picker's handle.
 
 // shortcut: YouTube keeps changing which clients need a PO token; VISIONOS needs none as of 2026-12.
 // When downloads start 403-ing after ~1 minute, take a token-free client from yt-dlp's INNERTUBE_CLIENTS.
 const CLIENT = { clientName: 'VISIONOS', clientVersion: '1.02', deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471' };
 const CHUNK = 10 << 20;
 
+// SABR's formats have no url; these must have one, and the init and index ranges
 const usable = (f) => f.url && f.indexRange && f.initRange;
 
 // The large frame, sharp: a ~480p picture-only stream fed through MediaSource (as YouTube's own players do) and only ever seeked.
@@ -31,6 +37,7 @@ function preview(vp, pr, f, len, d) { // pr: unused here, sabr.js needs it
     await Promise.all(Array.from({ length: n }, async (_, k) => buf.set(await get(f, off + k * step, Math.min(off + (k + 1) * step, off + size) - 1, sig), k * step)));
     return buf;
   };
+  // want: the newest time asked for; busy: a fetch is running (it picks `want` up when done); have: segments already appended
   return async (t) => {
     want = t;
     if (busy || dead) return;
@@ -40,6 +47,7 @@ function preview(vp, pr, f, len, d) { // pr: unused here, sabr.js needs it
       while (want !== null) {
         const x = want;
         want = null;
+        // the segment holding x, or the last one
         let i = segs.findIndex((s) => s.end > x);
         if (i < 0) i = segs.length - 1;
         const s = segs[i], last = i === segs.length - 1;

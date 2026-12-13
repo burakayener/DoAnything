@@ -8,6 +8,37 @@
 
 Install one with `da write <id> <file>`. Both downloaders are split into files under `lib/youtube/` (`@require lib/...`), so copy those first: `cp -R lib/youtube ~/.doanything/lib/`. They share the page side (`style.js`, `ui.js`) and the MP4 writer (`mp4.js`); only the media source differs: `visionos.js` or `sabr.js`. Run only one of the two downloaders at a time: both add a Download button.
 
+## Reading the code
+
+Start with `lib/youtube/ui.js`: it is the part you see, and its first lines list what the media file (`sabr.js` or `visionos.js`) has to provide. Each file opens with a comment that explains, in plain words, the protocol or the file format it deals with.
+
+| File | What it holds |
+| --- | --- |
+| `youtube-sabr.user.js`, `youtube-download.user.js` | The script header (which files to load), then mounting the button and cleaning up |
+| `lib/youtube/style.js` | The CSS, in YouTube's own colours |
+| `lib/youtube/ui.js` | The Download button, the dialog, and the part picker with its storyboard frames |
+| `lib/youtube/sabr.js` | The media through SABR: the fetch hook, protobuf and UMP, the request rounds |
+| `lib/youtube/visionos.js` | The media through the VISIONOS client: the player API and byte ranges |
+| `lib/youtube/mp4.js` | Joining the downloaded pieces into one MP4, cut to the chosen part |
+
+What happens on a click:
+
+1. `open()` (ui.js) calls `load()` for the player response: the title, the length, the list of formats and the storyboard.
+2. It picks one audio format and the best video per resolution, and shows the dialog. Moving a handle calls `preview()` for a sharp frame.
+3. Download calls `run()`. It fetches only the part (SABR: request rounds; VISIONOS: the byte ranges the index names) and shows the progress on the button's ring.
+4. `mux()` (mp4.js) turns the fragmented pieces into one plain MP4 cut to the part, and the browser saves it.
+
+Words the code uses:
+
+- **format, itag**: one encoding of the video, numbered: itag 137 is 1080p H.264, itag 140 is AAC audio. YouTube keeps video and audio in separate files; the script fetches one of each and joins them.
+- **player response**: the JSON YouTube's player gets for a video: title, length, formats, storyboard spec.
+- **storyboard**: the JPEG grids of small frames the seek bar shows on hover. The film strip and the large frame's first look come from them.
+- **SABR, UMP**: the web player's streaming protocol (one protobuf request per round) and the framing of its answers.
+- **PO token**: a proof-of-origin token YouTube can require as proof that a request comes from a real player.
+- **fMP4, init segment, segment**: fragmented MP4, the form YouTube streams in: a setup part, then pieces of a few seconds each.
+- **sidx**: the index at the start of a fragmented file: which byte range holds which seconds.
+- **mux**: putting the video and audio pieces into one file.
+
 ## Two ways to get the media
 
 **`youtube-download` (VISIONOS).** The script asks YouTube's player API (`/youtubei/v1/player`) for the video as the Apple Vision Pro app. That client still gets plain googlevideo URLs that need no PO token. It then reads each format's index (sidx) and fetches only the byte ranges of the chosen part, 4 requests at a time.

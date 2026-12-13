@@ -14,6 +14,10 @@
 
 // shortcut: VISIONOS needs no PO token as of 2026-12 (see lib/youtube/visionos.js).
 
+// The files: style.js (the CSS), ui.js (the button, the dialog, the part picker), visionos.js (the media, through the VISIONOS
+// client) and mp4.js (joins the pieces into one MP4). DoAnything runs them in this order in one scope, then this file, which
+// only mounts the button and cleans up. Start reading at ui.js; examples/youtube/README.md explains the two ways to get the media.
+
 // ---------- mount ----------
 ensure();
 const mo = new MutationObserver(ensure); // returns at once while the right button is in place

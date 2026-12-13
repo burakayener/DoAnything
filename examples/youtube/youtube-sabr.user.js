@@ -16,6 +16,10 @@
 // shortcut: SABR needs the page's own first fetch (see lib/youtube/sabr.js; an XHR one would be missed) and sends the player's PO token,
 // if it had one; when YouTube changes the protocol, compare with the googlevideo package's SabrStream.
 
+// The files: style.js (the CSS), ui.js (the button, the dialog, the part picker), sabr.js (the media, through SABR) and mp4.js
+// (joins the pieces into one MP4). DoAnything runs them in this order in one scope, then this file, which only mounts the
+// button and cleans up. Start reading at ui.js; examples/youtube/README.md explains the two ways to get the media.
+
 // ---------- mount ----------
 // The fetch hook (sabr.js) is live from document-start; the page's elements only exist later.
 const mo = new MutationObserver(ensure); // returns at once while the right button is in place

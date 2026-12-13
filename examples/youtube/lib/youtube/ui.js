@@ -1,6 +1,14 @@
-// The page side of both downloaders. The script's media file (sabr.js or visionos.js) defines load(short, id) -> player response,
-// usable(format), preview(vp, pr, format, len, dialog) and run(title, pr, formats, from, to, filename, estimatedSize).
-let wrap, dlg, job, opening; // job: { ctl, pct, title, got, total }
+// The page side of both downloaders: the Download button, the dialog and the part picker. It fetches nothing but YouTube's
+// storyboard images; the media comes from the script's media file (sabr.js or visionos.js), which defines:
+//   load(short, id)                 -> the player response: title, length, formats, storyboard spec
+//   usable(format)                  -> true if that file can fetch this format
+//   preview(vp, pr, format, len, d) -> a function show(t) that puts the frame at t seconds into the <video> vp
+//   run(title, pr, formats, from, to, filename, estimatedSize) -> fetches from..to, saves the file, reports progress in `job`
+// The flow: ensure() puts the button next to Share -> a click calls open() -> open() builds the dialog -> Download calls run().
+// While run() works, `job` holds its progress and paint() draws it on the button's ring and in the Downloading dialog.
+// `signal` comes from DoAnything: it aborts when the script is updated, turned off or removed, and everything here stops with it.
+// From style.js: NS, ICON, CLOSE (SVG data) and css (the <style> element).
+let wrap, dlg, job, opening; // wrap: our button; dlg: the open dialog; job: { ctl, pct, title, got, total }; opening: open() is loading
 
 // ---------- small helpers ----------
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -21,6 +29,8 @@ const clock = (s) => {
 console.assert(clock(3723) === '1:02:03' && clock(75) === '1:15' && clock(0) === '0:00', 'youtube: clock');
 
 // ---------- the button ----------
+// The button is a copy of YouTube's own Share button, so it gets YouTube's size, shape and theme for free; only the icon,
+// the label and the click are ours. The ring drawn around it shows a running download (stroke-dasharray: percent of 100).
 function build(share, short) {
   const w = el('div', short ? 'da-dl short' : 'da-dl');
   w.dataset.kind = short ? 'short' : 'watch';
@@ -44,6 +54,7 @@ function build(share, short) {
   return w;
 }
 
+// Draws the current download (job) on the button's ring and, if it is open, in the Downloading dialog. Called on every progress step.
 function paint() {
   if (wrap) {
     wrap.classList.toggle('busy', !!job);
@@ -58,6 +69,9 @@ function paint() {
 }
 
 const isShort = () => location.pathname.startsWith('/shorts/');
+// Adds the button if it is missing. A MutationObserver calls this on every DOM change, so it returns at once while the button
+// is in place. YouTube is a single-page app: going to another video, or between /watch and /shorts, swaps the action bar
+// without a page load, so the button has to be put back whenever it is gone.
 function ensure() {
   const short = isShort();
   if (!short && location.pathname !== '/watch') return;
@@ -75,6 +89,8 @@ function ensure() {
 
 // Storyboard sprite sheets: what the scrubber shows on hover. spec is "baseUrl|W#H#count#cols#rows#intervalMs#name#sigh|...",
 // one level per |, sharper levels last. Used for the film strip along the part picker and the large frame above it.
+// A sheet is one JPEG holding a grid of small frames (cols x rows, each W x H px): frame k is on sheet floor(k / per), in cell
+// k % per. To show one frame, an element gets the sheet as its background, scaled and shifted so only that cell is visible.
 const board = (spec) => {
   const [base, ...lv] = spec.split('|');
   return lv.map((x, L) => {
@@ -82,12 +98,14 @@ const board = (spec) => {
     return { W: +W, H: +H, count: +count, cols: +cols, per: cols * rows, ms: +ms, url: (n) => `${base.replace('$L', L).replace('$N', name.replace('$M', n))}&sigh=${sigh}` };
   });
 };
+// k: which frame (one every intervalMs, or spread evenly over the video when the level has no interval); i: its cell on its sheet
 const frame = (e, lv, t, len, w) => { // draw the frame at t seconds into e, w px wide
   const k = Math.min(lv.count - 1, Math.floor(lv.ms ? (t * 1000) / lv.ms : (t / len) * lv.count)), i = k % lv.per;
   e.style.backgroundImage = `url("${lv.url(Math.floor(k / lv.per))}")`;
   e.style.backgroundSize = `${lv.cols * w}px auto`; // auto: the last sheet can have fewer rows
   e.style.backgroundPosition = `${-(i % lv.cols) * w}px ${(-Math.floor(i / lv.cols) * w * lv.H) / lv.W}px`;
 };
+// The film strip under the part picker: as many 40 px tall frames as fit in `width`, each showing the moment under its middle.
 function strip(lvs, len, width) {
   const lv = lvs.find((x) => x.H >= 80) || lvs.at(-1); // 80px tall frames stay sharp at 2x
   const tw = (40 * lv.W) / lv.H, box = el('div', 'film');
@@ -101,6 +119,7 @@ function strip(lvs, len, width) {
 }
 
 // ---------- the dialog ----------
+// An empty <dialog> with a title, a subtitle and a close button; open() and showBusy() fill in the rest. view: 'form' or 'busy'.
 function dialog(title, sub, view) {
   dlg?.remove();
   dlg = el('dialog', 'da-dlg');
@@ -119,6 +138,7 @@ function dialog(title, sub, view) {
   return dlg;
 }
 
+// What a click on the button shows while a download runs: the progress bar and Cancel.
 function showBusy() {
   const d = dialog('Downloading', job.title, 'busy');
   const bar = el('div', 'bar'), foot = el('div', 'foot'), cancel = el('button', 'pill ghost', 'Cancel download');
@@ -130,6 +150,8 @@ function showBusy() {
   paint();
 }
 
+// The Download dialog. In order: load the player response, pick the formats, build the quality picker, the part picker
+// (large frame + film strip + two handles) and the footer, then wire them up so update() redraws everything on each change.
 async function open() {
   if (job) return showBusy();
   if (opening) return;
@@ -138,6 +160,8 @@ async function open() {
   let pr;
   opening = true;
   try { pr = await load(short, id); } catch (e) { return toast(`Download unavailable: ${e.message}`); } finally { opening = false; }
+  // Video and audio are separate files on YouTube; one of each is downloaded and joined. Audio: itag 140 (AAC, 128 kbit/s),
+  // not its DRC (loudness-levelled) copy and, on a dubbed video, the default track. Video: one per resolution.
   const fm = pr.streamingData.adaptiveFormats.filter(usable);
   const audio = fm.find((f) => f.itag === 140 && !f.isDrc && f.audioTrack?.audioIsDefault !== false) || fm.find((f) => /^audio\/mp4/.test(f.mimeType));
   if (!audio) return toast('Download unavailable: no MP4 audio for this video');
@@ -149,6 +173,7 @@ async function open() {
   const vids = [...best.values()].sort((a, b) => b.height - a.height || (b.fps || 0) - (a.fps || 0));
   const len = +pr.videoDetails.lengthSeconds, title = pr.videoDetails.title;
   const vc = vids.map((v) => ({ label: v.qualityLabel, fmts: [v, audio] })), ac = { label: 'Audio only', fmts: [audio] };
+  // vc: the video choices (each video + the audio), ac: audio only, def: the starting pick, the best at or under 1080p
   const def = vc.find((c) => c.fmts[0].height <= 1080) || vc[0];
   let pick = def || ac;
 
@@ -167,6 +192,8 @@ async function open() {
   res.addEventListener('change', () => mode(false));
   ab.addEventListener('click', () => mode(pick !== ac));
   quality.append(res, ab);
+  // The part picker: two <input type=range> (the start and end handles) stacked over the film strip. CSS draws the blue
+  // frame between them from --a and --b (start and end as 0..1 of the length), which update() sets.
   const video = document.querySelector(short ? '#shorts-player video' : '#movie_player video');
   const rng = el('div', 'range'), sel = el('div', 'sel');
   const knob = (label, value) => {
@@ -178,10 +205,13 @@ async function open() {
     return i;
   };
   const is = knob('Start', 0), ie = knob('End', len);
+  // cw: the dialog's content width (720 px, or 480 in a narrow window, minus 48 px padding): the film strip's width
   const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), wide = innerWidth >= 640, cw = Math.min(wide ? 720 : 480, innerWidth - 32) - 48; // content width
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
+  // The large frame above the strip shows the moment under the handle moved last: the storyboard image (big: the sharpest
+  // level) at once, then the sharp picture from preview() when it arrives. pv: the ~480p video preview() streams; ar: its width / height.
   const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
   const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
   if (ar) {
@@ -193,6 +223,7 @@ async function open() {
   const show = pv && window.MediaSource?.isTypeSupported(pv.mimeType) ? preview(vp, pr, pv, len, d) : null;
   track.append(sel);
   rng.append(track, is, ie);
+  // Now: puts a handle where the page's own player is
   const now = (i, what) => {
     const b = el('button', 'pill ghost', 'Now');
     b.setAttribute('aria-label', `Set ${what} to now`);
@@ -215,6 +246,7 @@ async function open() {
     ie.value = b;
     update();
   };
+  // Redraws everything that depends on the handles or the quality: the blue frame, the large frame, the times and the size.
   function update() {
     const a = +is.value, b = +ie.value;
     rng.style.setProperty('--a', a / len);
@@ -234,8 +266,11 @@ async function open() {
     ta.textContent = clock(a);
     tb.textContent = clock(b);
     span.textContent = a === 0 && b === len ? 'Whole video' : `${clock(b - a)} selected`;
+    // a guess: the whole files' size times the part's share of the length (the bitrate is not even over a video)
     note.textContent = `About ${mb((pick.fmts.reduce((s, f) => s + +f.contentLength, 0) * (b - a)) / len)}`;
   }
+  // Download: the file name is the title without characters file systems refuse, then the quality and the part, e.g.
+  // "Title (1080p, 1.00-2.30).mp4". The dialog closes; the button's ring shows the progress.
   go.addEventListener('click', () => {
     const r = [+is.value, +ie.value];
     const whole = r[0] === 0 && r[1] === len;
