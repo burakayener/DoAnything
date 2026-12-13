@@ -2,5 +2,7 @@ packages:
   - shared
   - host
   - extension
-onlyBuiltDependencies:
-  - esbuild
+  - server
+allowBuilds:
+  esbuild: true
+  workerd: true
