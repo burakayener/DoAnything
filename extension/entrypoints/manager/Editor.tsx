@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, ReviewChip, Toggle } from '~/components/ui';
 import { toPattern } from '../../../shared/matchPattern.ts';
+import type { Versions } from '../../../shared/protocol.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
 import { isValidId, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import { RunsOn } from './RunsOn';
@@ -138,6 +139,18 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
             </Button>
           </div>
         </div>
+        {script?.versions && (
+          <VersionPicker
+            versions={script.versions}
+            disabled={!connected || busy}
+            locked={dirty}
+            onPick={async (version) => {
+              setBusy(true);
+              setError(await send({ op: 'useVersion', scriptId: script.id, version }));
+              setBusy(false);
+            }}
+          />
+        )}
         <div aria-live="polite" className="flex min-h-[1lh] flex-wrap gap-x-5 gap-y-1 text-sm empty:hidden">
           {missing && <p className="text-muted">{missing}</p>}
           {!missing && !header.ok && <p className="text-bad">Header: {header.error}</p>}
@@ -227,5 +240,31 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
         </div>
       </div>
     </section>
+  );
+}
+
+const made = (v: Versions['list'][number]) => `Made ${v.by ? `by ${v.by} ` : ''}on ${v.at.slice(0, 10)}`;
+
+// Shown only for a script that has versions (an agent makes them on request); picking one runs it, and the editor loads it.
+function VersionPicker({ versions, disabled, locked, onPick }: { versions: Versions; disabled: boolean; locked: boolean; onPick: (n: number) => void }) {
+  const ids = useId();
+  const active = versions.list.find((v) => v.n === versions.active);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <fieldset className="seg flex-wrap" disabled={disabled || locked}>
+        <legend className="sr-only">Version that runs</legend>
+        {versions.list.map((v) => (
+          <span key={v.n} className="contents">
+            <input type="radio" name={`${ids}-v`} id={`${ids}-${v.n}`} checked={v.n === versions.active} onChange={() => onPick(v.n)} />
+            <label htmlFor={`${ids}-${v.n}`} title={`${v.note ? v.note + '\n' : ''}${made(v)}`}>
+              Version <span className="measured ml-1">{v.n}</span>
+            </label>
+          </span>
+        ))}
+      </fieldset>
+      <p className="min-w-0 text-sm text-muted">
+        {locked ? 'Save or discard your edits to switch versions.' : active && (active.note ? <><span className="text-ink-2">{active.note}</span>{active.by && ` by ${active.by}`}</> : made(active))}
+      </p>
+    </div>
   );
 }

@@ -23,6 +23,7 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 - code: `da listeners <tab> <selector> [--ancestors] | sources <tab> | source <tab> <id|url> [--grep re] [--lines a:b] | coverage start|stop <tab>`
 - actions (trusted input): `da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]`
 - scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id> | review <id> safe|caution|risky <note>`
+- versions: `da version <id> | version <id> new <file|-> [note] --by <you> | version <id> use <n>`. Only when the user asks for a new version of a script ("v2", "yeni versiyon", "keep the old one"): `new` keeps the current code as version 1 and runs the new one; the note is one short line saying what this version does differently, shown in the manager's version picker. `--by` is your own name as the user knows you (`--by Claude`, `--by Codex`), shown beside it. Otherwise `da write` as usual: it edits the version that runs. `use` switches back.
 - sync: `da sync | sync status | sync setup <url>` (token on stdin; the user does setup). A script `<id>-conflict` is a disabled copy of a local edit that lost a sync conflict: tell the user, never delete or merge it yourself; they decide which to keep.
 
 ## Investigate loop

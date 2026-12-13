@@ -12,7 +12,9 @@ export const ONE_SHOT_MS = 2 * 60_000;
 export const WATCH_MS = 15 * 60_000;
 
 // `requires` and `resources` are the downloaded @require/@resource files; `error` is set while they cannot be had.
-export type ScriptFile = { id: string; code: string; enabled: boolean; requires?: string[]; resources?: Record<string, { mime: string; b64: string }>; error?: string };
+export type ScriptFile = { id: string; code: string; enabled: boolean; requires?: string[]; resources?: Record<string, { mime: string; b64: string }>; error?: string; versions?: Versions };
+// Only scripts that were given a second version have these; `active` is the one in the script file.
+export type Versions = { active: number; list: { n: number; note?: string; by?: string; at: string }[] };
 
 type Tab = number | string;
 
@@ -62,7 +64,8 @@ export type HostRequest =
   | { id: number; op: 'resend' }
   | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
-  | { id: number; op: 'remove'; scriptId: string };
+  | { id: number; op: 'remove'; scriptId: string }
+  | { id: number; op: 'useVersion'; scriptId: string; version: number };
 
 export type Request = ExtensionRequest | HostRequest;
 

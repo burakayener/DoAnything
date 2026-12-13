@@ -1,4 +1,4 @@
-import type { ScriptFile } from './protocol.ts';
+import type { ScriptFile, Versions } from './protocol.ts';
 import { GM_NAMES, gmRuntime } from './gm.ts';
 import { needsExtension, parseHeader, wrapScript } from './userscript.ts';
 import type { RunAt, World } from './userscript.ts';
@@ -17,7 +17,7 @@ export type Reg = {
 };
 export type ScriptInfo = {
   id: string; name: string; description?: string; enabled: boolean; code: string;
-  matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; includeRegexes?: string[]; excludeRegexes?: string[]; anyOf?: boolean; grants?: string[]; error?: string;
+  matches: string[]; excludeMatches: string[]; includeGlobs?: string[]; excludeGlobs?: string[]; includeRegexes?: string[]; excludeRegexes?: string[]; anyOf?: boolean; grants?: string[]; error?: string; versions?: Versions;
 };
 export type Status = { connected: boolean; lastError: string | null; userScriptsAvailable: boolean; scripts: ScriptInfo[] };
 
@@ -41,7 +41,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
     const p = parseHeader(f.code);
     if (!p.ok || f.error) {
       const m = p.ok ? p.meta : null;
-      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: p.ok ? f.error : p.error });
+      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: p.ok ? f.error : p.error, versions: f.versions });
       continue;
     }
     const m = p.meta;
@@ -63,7 +63,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
       : undefined;
     infos.push({
       id: f.id, name: m.name || f.id, description: m.description || undefined, enabled: f.enabled, code: f.code,
-      matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf, grants: m.grants,
+      matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf, grants: m.grants, versions: f.versions,
     });
     if (f.enabled) {
       // Regexes and @match-or-@include cannot be narrowed by Chrome: the wrapper decides (anyOf also registers broadly).

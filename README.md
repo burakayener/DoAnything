@@ -46,6 +46,7 @@ network:  da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep 
 code:     da listeners <tab> <selector> | sources <tab> | source <tab> <id|url> [--grep re] | coverage start|stop <tab>
 actions:  da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]
 scripts:  da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
+          da version <id> [new <file|-> [note] [--by <name>] | use <n>]
 ```
 
 ### Zen/Firefox differences

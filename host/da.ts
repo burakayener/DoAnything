@@ -41,6 +41,9 @@ const HELP = `da - DoAnything CLI
   da cat <id>                  print a script
   da write <id> <file|->       write a script (validated); - reads stdin
   da enable|disable|rm <id>    enable, disable or delete a script
+  da version <id>              list its versions (* runs); a script has none until one is made
+  da version <id> new <file|-> [note] [--by <name>]  save the code as a new version and run it (only when asked for one); --by: who made it
+  da version <id> use <n>      run version n again (da write edits the version that runs)
   da review <id> safe|caution|risky <note>  record your security verdict on a script from a link (shown to the user)
   da sync                      sync scripts with your server once: pushed/pulled/conflicts
   da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
@@ -370,6 +373,23 @@ async function main(a: string[]): Promise<void> {
     case 'rm':
       store.remove(arg(a, 1, 'rm <id>'));
       return;
+    case 'version': {
+      const u = 'version <id> [new <file|-> [note] [--by <name>] | use <n>]';
+      const id = arg(a, 1, u);
+      if (a[2] === 'new') {
+        const bi = a.indexOf('--by');
+        const by = bi > 3 ? (a[bi + 1] ?? fail('--by needs a value')) : undefined;
+        const note = a.slice(4).filter((_, i) => bi < 0 || (i + 4 !== bi && i + 4 !== bi + 1)).join(' ').trim();
+        return void console.log(`version ${store.newVersion(id, readInput(arg(a, 3, u)), note || undefined, by)}`);
+      }
+      if (a[2] === 'use') return store.useVersion(id, Number(arg(a, 3, u)));
+      if (a[2] !== undefined) fail(`usage: da ${u}`);
+      store.read(id);
+      const v = store.versions(id);
+      if (!v) return void console.log(`${id} has no versions`);
+      for (const x of v.list) console.log(`${x.n === v.active ? '*' : ' '} ${x.n}\t${x.at.slice(0, 10)}${x.by ? `\t${x.by}` : ''}${x.note ? `\t${x.note}` : ''}`);
+      return;
+    }
     default:
       fail(`unknown command: ${cmd} (try: da help)`);
   }

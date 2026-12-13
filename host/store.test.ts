@@ -59,3 +59,25 @@ test('write with startOff: a new script lands disabled, an existing one keeps it
   store.write('e', code('y'), true);
   assert.equal(store.read('e').enabled, true);
 });
+
+test('versions: opt-in, edits go to the active one, switching restores it, rm drops them', () => {
+  store.write('a', code('v1'));
+  assert.equal(store.versions('a'), null);
+  assert.equal(store.list()[0]!.versions, undefined);
+  assert.equal(store.newVersion('a', code('v2'), 'hides shorts', 'Claude'), 2);
+  assert.equal(store.read('a').code, code('v2'));
+  assert.deepEqual(store.versions('a')!.list.map((v) => [v.n, v.note, v.by]), [[1, undefined, undefined], [2, 'hides shorts', 'Claude']]);
+  store.write('a', code('v2 edited'));
+  store.useVersion('a', 1);
+  assert.equal(store.read('a').code, code('v1'));
+  assert.equal(store.list()[0]!.versions!.active, 1);
+  store.useVersion('a', 2);
+  assert.equal(store.read('a').code, code('v2 edited'));
+  assert.throws(() => store.useVersion('a', 9), /no version 9/);
+  assert.throws(() => store.useVersion('b', 1), /no version 1/);
+  fs.writeFileSync(path.join(store.scriptsDir(), '.versions', 'a.json'), '{');
+  assert.equal(store.list()[0]!.versions, undefined);
+  assert.throws(() => store.write('a', code('x')), /unreadable versions/);
+  store.remove('a');
+  assert.equal(store.versions('a'), null);
+});

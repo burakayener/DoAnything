@@ -93,7 +93,7 @@ const watcher = fs.watch(store.scriptsDir(), () => {
 watcher.on('error', (e) => log('watch error', e));
 
 // ---- requests from the extension ----
-function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean }): void {
+function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number }): void {
   try {
     let result: unknown = null;
     // Sent again as batched pushes: one reply holding every script and its files could pass the 1 MB message cap.
@@ -103,6 +103,7 @@ function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?
     } else if (m.op === 'write') store.write(String(m.scriptId), String(m.code), m.startOff === true);
     else if (m.op === 'setEnabled') store.setEnabled(String(m.scriptId), !!m.enabled);
     else if (m.op === 'remove') store.remove(String(m.scriptId));
+    else if (m.op === 'useVersion') store.useVersion(String(m.scriptId), Number(m.version));
     else throw new Error(`unknown op: ${m.op}`);
     send({ id: m.id, ok: true, result });
   } catch (e) {
