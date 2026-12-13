@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { useStatus } from '~/components/api';
-import { Button, ErrorBadge, Problems } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Logo, Problems, StatePill } from '~/components/ui';
 import { Editor } from './Editor';
 
 const NEW = '\0new';
@@ -25,38 +25,48 @@ function App() {
   const editing = sel === NEW || script;
 
   return (
-    <div className="flex h-screen flex-col bg-white text-sm text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
+    <div className="flex min-h-screen flex-col text-md text-ink md:h-screen">
+      <header className="flex shrink-0 items-center gap-3 px-6 pt-5 pb-4">
+        <Brand />
+        <span className="ml-auto">
+          <Connection connected={status.connected} />
+        </span>
+      </header>
       {(!status.connected || !status.userScriptsAvailable) && (
-        <div className="space-y-2 p-3">
+        <div className="flex shrink-0 flex-col gap-3 px-6 pb-5">
           <Problems status={status} />
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
-        <nav aria-label="Scripts" className="flex w-72 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-700">
-          <div className="p-3">
-            <Button primary className="w-full" disabled={!status.connected} onClick={() => go(NEW)}>
-              New script
-            </Button>
-          </div>
-          <ul className="flex-1 overflow-y-auto">
-            {status.scripts.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  aria-current={s.id === sel}
-                  onClick={() => go(s.id)}
-                  className={`block w-full space-y-1 px-3 py-2 text-left hover:bg-zinc-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600 dark:hover:bg-zinc-800 ${s.id === sel ? 'bg-zinc-100 dark:bg-zinc-800' : ''}`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span aria-hidden className={`size-2 shrink-0 rounded-full ${s.enabled ? 'bg-teal-500' : 'bg-zinc-400'}`} />
-                    <span className="truncate font-medium">{s.name}</span>
-                    <span className="sr-only">{s.enabled ? '(enabled)' : '(disabled)'}</span>
-                  </span>
-                  <span className="block truncate pl-4 font-mono text-xs text-zinc-500 dark:text-zinc-400">{s.id}</span>
-                  {s.error && <span className="block pl-4"><ErrorBadge error={s.error} /></span>}
-                </button>
-              </li>
-            ))}
+      <div className="flex min-h-0 flex-1 flex-col gap-6 px-6 pb-6 md:flex-row">
+        <nav aria-label="Scripts" className="flex shrink-0 flex-col gap-4 md:w-72">
+          <Button primary className="w-full" disabled={!status.connected} onClick={() => go(NEW)}>
+            New script
+          </Button>
+          <p className="flex items-baseline justify-between px-1 text-sm text-muted">
+            <span>Your scripts</span>
+            <span>{status.scripts.length}</span>
+          </p>
+          <ul className="-mx-1.5 flex-1 space-y-2 overflow-y-auto px-1.5 pt-0.5 pb-2">
+            {status.scripts.map((s) => {
+              const cur = s.id === sel;
+              return (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    aria-current={cur}
+                    onClick={() => go(s.id)}
+                    className={`block w-full cursor-pointer space-y-1 rounded-stock px-3.5 py-3 text-left transition-[translate,box-shadow,background-color] duration-[var(--dur-micro)] ease-snap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${cur ? 'bg-accent text-accent-ink shadow-[0_3px_0_0_var(--color-accent-deep)]' : 'paper hover:-translate-y-px'}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className={`min-w-0 flex-1 truncate font-semibold ${cur || s.enabled ? '' : 'text-muted'}`}>{s.name}</span>
+                      <StatePill on={s.enabled} />
+                    </span>
+                    <span className={`block truncate font-mono text-xs ${cur ? 'text-accent-ink/70' : 'text-muted'}`}>{s.id}</span>
+                    {s.error && <ErrorBadge error={s.error} className={cur ? 'text-coral-on-accent' : 'text-coral'} />}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
         {editing ? (
@@ -76,7 +86,14 @@ function App() {
             }}
           />
         ) : (
-          <p className="p-6 text-zinc-500 dark:text-zinc-400">Select a script, or create a new one. Agents can also write files straight into the scripts folder.</p>
+          <div className="paper flex flex-1 items-center justify-center rounded-card p-8">
+            <div className="max-w-xs space-y-4 text-center">
+              <span className="mx-auto block w-fit">
+                <Logo size={56} />
+              </span>
+              <p className="text-ink-2">Select a script, or create a new one. Agents can also write files straight into the scripts folder.</p>
+            </div>
+          </div>
         )}
       </div>
     </div>

@@ -1,1 +1,34 @@
+/* Hallmark · shape: app screen · genre: playful · theme: Hum (deal 3/3, seed friendly-browser-extension-tweak-7856·d7152a78·2026-12-13·r0) · redesign: full
+ * nav: popup sheet, manager top bar and card-stock script list · signature: the sticker mark and card-stock switches; code on an ink sheet · states: loading (null render, kept), empty, error, disconnected, user scripts off
+ * axes: light/rounded-sans/chromatic-yellow · posture: full-palette, held to pear for action, mint for on, coral for trouble · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V5 · weakest: R, grain and card-stock edges are decoration; kept to the paper and the controls, torn edges cut */
+/* Hallmark · finish-review: subagent · 8 findings · 7 resolved (paper grain and lit shadow, pear selection, stock tiles, state pills, wrapped errors, calmer Delete with pear-outline Save, compact stacked alerts, phone flow) · 1 partial (code sheet keeps the full height: an editor fills its pane) */
+/* Hallmark · waive 72 · the 15px is the hidden tail of an ellipsis-truncated error line, measured inside a 14px-padded button · truncation is intended and the full error sits in its title */
+/* Hallmark · answered F4 · .btn is the card-stock secondary on --color-card; the one accent fill is .btn--primary, one per screen */
 @import "tailwindcss";
+@import "./tokens.css";
+@import "./base.css" layer(base);
+
+@layer components {
+  /* Paper: card stock with the grain on it, lit from the top left. */
+  .paper { background: var(--grain), var(--color-card); box-shadow: var(--shadow-card); }
+  /* Card-stock button: a solid edge below that rises on hover and presses flat. */
+  .btn {
+    --edge: 4px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-input);
+    background: var(--grain), var(--color-card); color: var(--color-ink); font: 600 var(--text-md)/1 var(--font-display);
+    box-shadow: inset 0 0 0 1px var(--color-rule), 0 var(--edge) 0 0 var(--color-edge);
+    margin-bottom: 4px; cursor: pointer;
+    transition: translate var(--dur-micro) var(--ease-snap), box-shadow var(--dur-micro) var(--ease-snap), background-color var(--dur-micro) var(--ease-snap);
+  }
+  .btn:hover:not(:disabled) { --edge: 5px; translate: 0 -1px; }
+  .btn:active:not(:disabled) { --edge: 1px; translate: 0 3px; }
+  .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+  .btn:disabled { cursor: not-allowed; color: var(--color-muted); background: var(--color-paper-2); --edge: 1px; translate: 0 3px; }
+  .btn--primary { background: var(--grain), var(--color-accent); color: var(--color-accent-ink); box-shadow: 0 var(--edge) 0 0 var(--color-accent-deep); transition-timing-function: var(--ease-spring); }
+  .btn--primary:disabled { background: var(--grain), var(--color-card); color: var(--color-muted); box-shadow: inset 0 0 0 1.5px var(--color-accent-deep); }
+  .btn--danger { color: var(--color-ink-2); }
+  .btn--danger:hover:not(:disabled) { color: var(--color-coral); }
+  .btn--danger:hover:not(:disabled), .btn--danger:focus-visible { background: var(--color-coral-wash); box-shadow: inset 0 0 0 1px var(--color-coral-edge), 0 var(--edge) 0 0 var(--color-coral-edge); }
+}

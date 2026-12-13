@@ -2,40 +2,64 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus } from '~/components/api';
-import { ErrorBadge, Problems, Toggle, Button } from '~/components/ui';
+import { Brand, Button, Connection, ErrorBadge, Problems, Toggle } from '~/components/ui';
 import { matchesAny } from '../../../shared/matchPattern.ts';
 
 function App() {
   const status = useStatus();
-  const [url, setUrl] = useState<string | null>(null);
+  const [tab, setTab] = useState<{ url: string | null; icon: string | null }>({ url: null, icon: null });
   const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setUrl(t?.url ?? null));
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab({ url: t?.url ?? null, icon: t?.favIconUrl ?? null }));
   }, []);
   if (!status) return null;
 
+  const url = tab.url;
   const here = url ? status.scripts.filter((s) => matchesAny(s.matches, url) && !matchesAny(s.excludeMatches, url)) : [];
   const toggle = async (id: string, enabled: boolean) => setActionError(await send({ op: 'setEnabled', scriptId: id, enabled }));
 
+  let host: string | null = null;
+  try {
+    const u = url ? new URL(url) : null;
+    host = u && /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : null;
+  } catch {}
+  const on = here.filter((s) => s.enabled).length;
+
   return (
-    <main className="w-[360px] space-y-3 bg-white p-4 text-sm text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
-      <header className="flex items-center gap-2">
-        <span aria-hidden className={`size-2 rounded-full ${status.connected ? 'bg-teal-500' : 'bg-amber-500'}`} />
-        <h1 className="font-semibold">DoAnything</h1>
-        <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">{status.connected ? 'Host connected' : 'Host not connected'}</span>
+    <main className="w-[360px] space-y-4 p-5 text-md text-ink">
+      <header className="flex items-center gap-3">
+        <Brand />
+        <span className="ml-auto">
+          <Connection connected={status.connected} />
+        </span>
       </header>
       <Problems status={status} />
-      <section aria-label="Scripts on this page">
+      <section aria-label="Scripts on this page" className="paper rounded-card">
+        <div className="flex items-center gap-3 px-5 pt-4 pb-3">
+          {tab.icon && host ? (
+            <img src={tab.icon} alt="" width={20} height={20} className="size-5 shrink-0 rounded-[5px]" />
+          ) : null}
+          <h1 className="min-w-0 flex-1 truncate text-lg">{host ?? 'This page'}</h1>
+          {here.length > 0 && (
+            <span className="shrink-0 text-xs text-muted">
+              {on} of {here.length} on
+            </span>
+          )}
+        </div>
         {here.length === 0 ? (
-          <p className="rounded-md bg-zinc-100 p-3 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-            No scripts on this page. Ask your agent: &quot;on this site, I want …&quot;
-          </p>
+          <div className="space-y-2 border-t border-rule px-5 pt-3 pb-5 text-ink-2">
+            <p>Nothing runs here yet.</p>
+            <p>Ask your agent:</p>
+            <p className="text-lg text-ink">
+              <mark>&quot;on this site, I want …&quot;</mark>
+            </p>
+          </div>
         ) : (
-          <ul className="divide-y divide-zinc-200 dark:divide-zinc-700">
+          <ul className="border-t border-rule px-2 py-1.5">
             {here.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 py-2">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate font-medium">{s.name}</p>
+              <li key={s.id} className="flex items-center gap-3 rounded-stock px-3 py-2.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className={`truncate ${s.enabled ? 'text-ink' : 'text-muted'}`}>{s.name}</p>
                   {s.error && <ErrorBadge error={s.error} />}
                 </div>
                 <Toggle checked={s.enabled} label={`Enable ${s.name}`} disabled={!status.connected} onChange={(v) => toggle(s.id, v)} />
@@ -44,8 +68,8 @@ function App() {
           </ul>
         )}
       </section>
-      {actionError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{actionError}</p>}
-      <Button className="w-full" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') })}>
+      {actionError && <p role="alert" className="text-xs text-coral">{actionError}</p>}
+      <Button primary className="w-full" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html') })}>
         Manage scripts
       </Button>
     </main>
