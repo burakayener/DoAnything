@@ -269,6 +269,8 @@ export default defineBackground(() => {
       return null;
     }
     if (req.op === 'eval') {
+      if (!chrome.userScripts?.execute)
+        throw new Error(import.meta.env.FIREFOX ? 'user scripts are off: click "Grant permissions" in the DoAnything page (see da doctor)' : 'user scripts are off: turn on "Allow User Scripts" for DoAnything in chrome://extensions (see da doctor)');
       const res = await chrome.userScripts.execute({ target: { tabId: tab.id! }, js: [{ code: req.code }], injectImmediately: true, ...(req.main ? { world: 'MAIN' as const } : {}) });
       const first = res[0];
       if (!first) throw new Error('no result (frame not available)');
