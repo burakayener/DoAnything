@@ -55,6 +55,7 @@ Inspection (one-shot, attach on demand):
 - `da source <tab> <id|url-substring> [--grep <re>] [--lines a:b]` – script text slice
   or grep hits with line numbers (capped). Uses `Debugger.enable` only for the call.
 - `da coverage start|stop <tab>` – `Profiler.startPreciseCoverage({callCount:true,
+  (Implemented with function-start breakpoints instead: chrome.debugger does not expose the Profiler domain.)
   detailed:false})` … `takePreciseCoverage`: functions executed in the window
   (name, url:line, count), grouped by script, capped. Answers "which code ran when I
   clicked X".
