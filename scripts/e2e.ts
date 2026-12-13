@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { EXTENSION_ID } from '../shared/constants.ts';
 
@@ -123,6 +124,40 @@ show();
 new MutationObserver(() => { if (!document.getElementById('modal') && ++dismissed === 1) setTimeout(show, 500); }).observe(document.body, { childList: true });
 </script>`;
 
+const COOKIE_VAL = 'cookieval-s3cr3t';
+const APP_JS = `function namedHandler(e) {
+  window.__trusted = e.isTrusted;
+  fetch('/api/post', { method: 'POST', headers: { Authorization: 'Bearer secret123', 'content-type': 'application/json' }, body: JSON.stringify({ hello: 'world' }) });
+  console.log('clicked-log');
+  console.error('clicked-err');
+  setTimeout(() => { throw new Error('uncaught-e2e'); }, 0);
+}
+document.getElementById('btn').addEventListener('click', namedHandler);
+`;
+const MIN_JS = `(function(){var a=1,b=2;window.__min="MARKER_XYZ_12345";${'a=a+b;'.repeat(60)}})();`;
+const TPAGE = `<!doctype html><title>T Page</title><meta charset=utf-8>
+<style>#ov { position: fixed; left: 0; top: 200px; width: 400px; height: 80px; background: rgba(0,0,0,.2); }</style>
+<button id="btn">Press me</button>
+<input id="inp" aria-label="Name field">
+<form id="f"><input id="fi" name="q"></form>
+<div id="hid" style="display:none">hidden</div>
+<button id="cov" style="position:absolute;left:10px;top:220px">covered</button>
+<div id="ov"></div>
+<script>
+localStorage.setItem('lskey', 'lsvalue-s3cr3t');
+document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted = true; });
+setTimeout(() => { const d = document.createElement('div'); d.id = 'late'; d.textContent = 'late'; document.body.append(d); }, 1000);
+window.__r = {};
+window.__ready = Promise.all([
+  fetch('/api/items').then((r) => r.json()).then((j) => (window.__r.fetch = j)),
+  new Promise((ok) => { const x = new XMLHttpRequest(); x.open('GET', '/api/items'); x.responseType = 'json'; x.onload = () => { window.__r.xhr = x.response; ok(); }; x.send(); }),
+]);
+new WebSocket('ws://' + location.host + '/ws');
+</script>
+<script src="/app.js"></script>
+<script src="/min.js"></script>`;
+const DBG = `<!doctype html><title>Dbg</title><script>window.__c = 0; setInterval(() => window.__c++, 100); setInterval(() => { debugger; }, 200);</script>`;
+
 const CSS = `// ==UserScript==
 // @name        e2e css
 // @match       http://127.0.0.1/*
@@ -156,7 +191,29 @@ throw new Error('boom-e2e');
 let chrome: ChildProcess | undefined;
 let server: http.Server | undefined;
 try {
-  server = http.createServer((_, res) => (res.setHeader('content-type', 'text/html'), res.end(PAGE)));
+  server = http.createServer((req, res) => {
+    const u = (req.url ?? '/').split('?')[0];
+    const send = (type: string, body: string, extra: Record<string, string> = {}) => (res.writeHead(200, { 'content-type': type, ...extra }), res.end(body));
+    if (u === '/t') return send('text/html', TPAGE, { 'set-cookie': `sid=${COOKIE_VAL}; HttpOnly; Path=/` });
+    if (u === '/other') return send('text/html', '<!doctype html><title>Other</title><p>other');
+    if (u === '/dbg') return send('text/html', DBG);
+    if (u === '/app.js') return send('text/javascript', APP_JS);
+    if (u === '/min.js') return send('text/javascript', MIN_JS);
+    if (u === '/api/items') return send('application/json', JSON.stringify({ items: [{ id: 1, promoted: true }, { id: 2, promoted: false }] }));
+    if (u === '/api/post') {
+      req.resume();
+      return req.on('end', () => send('application/json', JSON.stringify({ ok: true, got: 'post-reply' })));
+    }
+    send('text/html', PAGE);
+  });
+  // minimal WebSocket: handshake + one unmasked text frame
+  server.on('upgrade', (req, socket) => {
+    const key = crypto.createHash('sha1').update(String(req.headers['sec-websocket-key']) + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
+    const p = Buffer.from('hello-ws-frame');
+    socket.write(Buffer.concat([Buffer.from([0x81, p.length]), p]));
+    socket.on('error', () => {});
+  });
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
 
@@ -300,7 +357,210 @@ try {
     await da('rm', 'e2e-ui');
   });
 
-  await check('8. clean shutdown: host exits, socket removed', async () => {
+  // ================= phase 2 =================
+  const daFail = async (...a: string[]) => {
+    try { await da(...a); } catch (e: any) { return String(e.stderr ?? e.message).trim(); }
+    throw new Error(`da ${a.join(' ')} should have failed`);
+  };
+  const T = await cdp.open_(base + 't'); // foreground tab
+  await until('T loaded', async () => (await T.eval('document.readyState')) === 'complete');
+  const tn = base + 't';
+  const attached = async (tabId: number) =>
+    (await mgr.eval(`chrome.debugger.getTargets().then(a => a.some(t => t.tabId === ${tabId} && t.attached))`)) as boolean;
+  const tabIdOf = async (sub: string) => Number((await da('tabs')).split('\n').find((l) => l.split('\t')[1]!.includes(sub))!.split('\t')[0]);
+  const netN = async (grep: string, ...extra: string[]) => {
+    const l = (await da('net', tn, '--grep', grep, ...extra)).split('\n').find((x) => x.trim());
+    if (!l) throw new Error(`no net line for ${grep}`);
+    return l.trim().split(/\s+/)[0]!;
+  };
+  const tId = await tabIdOf(tn);
+  const aJson = path.join(tmp, 'a.json'), bJson = path.join(tmp, 'b.json');
+
+  await check('9. watch --reload captures the load GET; net default/--all/--grep/--json', async () => {
+    await da('watch', tn, '--reload');
+    await until('GET captured', async () => (await da('net', tn)).includes('/api/items'));
+    const out = await da('net', tn);
+    if (!/GET.*\/api\/items.*←/.test(out)) throw new Error(`no initiator on GET line:\n${out}`);
+    if (out.includes('/min.js')) throw new Error('default net shows scripts');
+    if (!(await da('net', tn, '--all')).includes('/min.js')) throw new Error('--all lacks /min.js');
+    const g = await da('net', tn, '--grep', 'api/items');
+    if (g.includes('/ws') || !g.includes('/api/items')) throw new Error(`grep wrong:\n${g}`);
+    const j = JSON.parse(await da('net', tn, '--json'));
+    if (!Array.isArray(j) || !j.length) throw new Error('--json not an array');
+    fs.writeFileSync(aJson, JSON.stringify(j));
+  });
+
+  await check('10. da click triggers POST; net shows it with initiator; req details + redaction', async () => {
+    await da('click', tn, '#btn');
+    await until('POST captured', async () => (await da('net', tn)).includes('POST'));
+    const line = (await da('net', tn, '--grep', 'api/post')).split('\n')[0]!;
+    if (!line.includes('←')) throw new Error(`no initiator: ${line}`);
+    const n = await netN('api/post');
+    const r = await da('req', tn, n);
+    if (!r.includes('"hello"') || !r.includes('world')) throw new Error(`post data missing:\n${r}`);
+    if (!/"ok": true/.test(r)) throw new Error(`response body not pretty JSON:\n${r}`);
+    if (!/redacted/.test(r) || r.includes('secret123')) throw new Error(`Authorization not redacted:\n${r}`);
+    if (!(await da('req', tn, n, '--raw')).includes('secret123')) throw new Error('--raw does not show the token');
+    fs.writeFileSync(bJson, JSON.stringify(JSON.parse(await da('net', tn, '--json'))));
+  });
+
+  await check('11. WebSocket entry shows frames', async () => {
+    const n = await until('ws entry', async () => netN('/ws', '--all').catch(() => false));
+    const r = await da('req', tn, n);
+    if (!r.includes('hello-ws-frame')) throw new Error(`no frame in req:\n${r}`);
+  });
+
+  await check('12. har is valid HAR 1.2 with bodies', async () => {
+    const f = path.join(tmp, 'x.har');
+    await da('har', tn, f);
+    const h = JSON.parse(fs.readFileSync(f, 'utf8'));
+    eq(h.log.version, '1.2', 'version');
+    const es = h.log.entries as any[];
+    const post = es.find((e) => e.request.method === 'POST');
+    if (!post) throw new Error('no POST entry');
+    if (!JSON.stringify(post.request.postData).includes('hello')) throw new Error('no post data');
+    if (!String(post.response.content?.text).includes('post-reply')) throw new Error('no response body');
+    if (JSON.stringify(post).includes('secret123')) throw new Error('har leaks token');
+    if (!es.some((e) => e.request.url.endsWith('/api/items'))) throw new Error('no GET entry');
+  });
+
+  await check('13. console shows log, error, uncaught; --clear empties', async () => {
+    const c = await until('console', async () => { const o = await da('console', tn); return o.includes('uncaught-e2e') && o; });
+    if (!c.includes('clicked-log') || !c.includes('clicked-err')) throw new Error(c);
+    await da('console', tn, '--clear');
+    eq(await da('console', tn), '', 'console after clear');
+  });
+
+  await check('14. net-diff reports the POST as added', async () => {
+    const d = await da('net-diff', aJson, bJson);
+    if (!/api\/post/.test(d) || !d.includes('+')) throw new Error(d);
+  });
+
+  await check('15. listeners finds namedHandler with url:line; --ancestors runs', async () => {
+    const l = await da('listeners', tn, '#btn');
+    if (!l.includes('namedHandler') || !/app\.js:\d+/.test(l)) throw new Error(l);
+    await da('listeners', tn, '#btn', '--ancestors');
+  });
+
+  await check('16. ax: button role/name; selector limits subtree', async () => {
+    const full = await da('ax', tn);
+    if (!/button "Press me"/.test(full)) throw new Error(full);
+    const sub = await da('ax', tn, '#btn');
+    if (!/button "Press me"/.test(sub) || sub.includes('Name field')) throw new Error(`subtree wrong:\n${sub}`);
+  });
+
+  await check('17. sources lists scripts; source --grep gives a window on minified', async () => {
+    const s = await da('sources', tn);
+    if (!s.includes('/app.js') || !s.includes('/min.js')) throw new Error(s);
+    const g = await da('source', tn, '/min.js', '--grep', 'MARKER_XYZ_12345');
+    if (!g.includes('MARKER_XYZ_12345')) throw new Error(g);
+    if (g.length > 1200) throw new Error(`window not bounded: ${g.length} chars`);
+  });
+
+  await check('18. coverage start -> click -> stop lists namedHandler', async () => {
+    await da('coverage', 'start', tn);
+    await da('click', tn, '#btn');
+    await sleep(300);
+    const c = await da('coverage', 'stop', tn);
+    if (!c.includes('namedHandler')) throw new Error(c);
+  });
+
+  await check('19. inspect: cookie name + httpOnly, storage key, no values', async () => {
+    const i = await da('inspect', tn);
+    if (!/sid/.test(i) || !/httpOnly/i.test(i) || !i.includes('lskey')) throw new Error(i);
+    if (i.includes(COOKIE_VAL) || i.includes('lsvalue-s3cr3t')) throw new Error('inspect leaks a value');
+  });
+
+  await check('20. click is trusted; hidden -> no box; covered -> names overlay', async () => {
+    eq(await T.eval('window.__trusted'), true, 'isTrusted');
+    const h = await daFail('click', tn, '#hid');
+    if (!/no box/i.test(h)) throw new Error(h);
+    const c = await daFail('click', tn, '#cov');
+    if (!/#ov/.test(c)) throw new Error(c);
+  });
+
+  await check('21. type returns value; key Enter submits form', async () => {
+    eq(await da('type', tn, '#inp', 'hello'), 'hello', 'value');
+    await da('type', tn, '#fi', 'abc');
+    await da('key', tn, 'Enter');
+    eq(await T.eval('window.__submitted'), true, 'submitted');
+  });
+
+  await check('22. wait finds the delayed element, times out on a missing one', async () => {
+    await da('nav', tn, tn);
+    await until('late exists soon', async () => true);
+    if (!(await da('wait', tn, '#late')).startsWith('found')) throw new Error('late not found');
+    if (!(await da('wait', tn, '#nope', '600')).startsWith('timeout')) throw new Error('no timeout');
+  });
+
+  await check('23. nav returns url/title and rejects file:', async () => {
+    const o = await da('nav', tn, base + 'other');
+    if (!o.includes('/other') || !o.includes('Other')) throw new Error(o);
+    const e = await daFail('nav', base + 'other', 'file:///etc/hosts');
+    if (!/file|http/i.test(e)) throw new Error(e);
+    await da('nav', base + 'other', tn);
+  });
+
+  await check('24. shot of a background tab writes a PNG', async () => {
+    const o = await da('open', base + 'other?bg');
+    const id = o.split('\t')[0]!;
+    const f = path.join(tmp, 'bg.png');
+    await da('shot', id, f);
+    const b = fs.readFileSync(f);
+    if (b.subarray(1, 4).toString() !== 'PNG' || b.length < 200) throw new Error('not a PNG');
+    await da('close', id);
+  });
+
+  await check('25. debugger; statement does not freeze the page while sources runs', async () => {
+    const D = await cdp.open_(base + 'dbg');
+    await sleep(800);
+    await da('sources', base + 'dbg');
+    const c0 = await D.eval('window.__c');
+    await sleep(800);
+    const c1 = await D.eval('window.__c');
+    if (!(c1 > c0)) throw new Error(`counter frozen at ${c0}->${c1}`);
+    await cdp.send('Target.closeTarget', { targetId: D.targetId });
+  });
+
+  await check('26. unwatch detaches; idle detach with test override', async () => {
+    await da('unwatch', tn);
+    // a tab opened through da is not also attached by this harness, so getTargets reflects only the extension
+    const x = (await da('open', base + 'other?idle')).split('\t')[0]!;
+    const xn = Number(x);
+    eq(await attached(xn), false, 'attached before');
+    await da('watch', x);
+    eq(await attached(xn), true, 'attached after watch');
+    await da('unwatch', x);
+    eq(await attached(xn), false, 'attached after unwatch');
+    await mgr.eval(`chrome.storage.local.set({ cdpIdleOverride: { oneShotMs: 1000, watchMs: 1500 } })`);
+    await da('inspect', x);
+    eq(await attached(xn), true, 'attached after one-shot');
+    await until('one-shot idle detach', async () => !(await attached(xn)), 6000);
+    await da('watch', x);
+    eq(await attached(xn), true, 'attached after watch 2');
+    await until('watch idle detach', async () => !(await attached(xn)), 8000);
+    await mgr.eval(`chrome.storage.local.remove('cdpIdleOverride')`);
+    await da('close', x);
+  });
+
+  await check('27. SKILL.md main-world fetch/XHR recipe patches both paths; disable restores', async () => {
+    const skill = fs.readFileSync(path.join(repo, 'agent/SKILL.md'), 'utf8');
+    const m = /## Recipe[\s\S]*?```js\n([\s\S]*?)```/.exec(skill);
+    if (!m) throw new Error('recipe not found');
+    await put('e2e-patch', m[1]!.replace('https://example.com/*', 'http://127.0.0.1/*'));
+    await until('registered', async () => (await regIds()).includes('e2e-patch'));
+    const read = async () => { await da('nav', tn, tn); return (await T.eval(`window.__ready.then(() => JSON.stringify(window.__r))`)) as string; };
+    const p = JSON.parse(await read());
+    eq(p.fetch.items.length, 1, 'fetch items patched');
+    eq(p.xhr?.items?.length, 1, 'xhr(json) items patched');
+    await da('disable', 'e2e-patch');
+    await until('unregistered', async () => !(await regIds()).includes('e2e-patch'));
+    const o = JSON.parse(await read());
+    eq([o.fetch.items.length, o.xhr.items.length], [2, 2], 'originals restored');
+    await da('rm', 'e2e-patch');
+  });
+
+  await check('28. clean shutdown: host exits, socket removed', async () => {
     const pid = Number((await execP('lsof', ['-t', sock]).catch(() => ({ stdout: '' }))).stdout.split('\n')[0]);
     if (!pid) throw new Error('could not find host pid via lsof');
     await cdp.send('Browser.close').catch(() => {});
