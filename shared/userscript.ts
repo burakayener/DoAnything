@@ -141,7 +141,7 @@ export function readSites(code: string): { matches: string[]; excludes: string[]
 }
 
 // Rewrites @name, @description and/or the site lines in place (an empty description drops its line); the rest of the header and the body are untouched.
-export function writeHeader(code: string, patch: { name?: string; description?: string; matches?: string[]; excludes?: string[] }): string {
+export function writeHeader(code: string, patch: { name?: string; description?: string; matches?: string[]; excludes?: string[]; downloadURL?: string }): string {
   const h = HEADER.exec(code);
   if (!h) return code;
   const nl = h[1]!.endsWith('\r\n') ? '\r\n' : '\n';
@@ -170,8 +170,25 @@ export function writeHeader(code: string, patch: { name?: string; description?: 
     lines = lines.filter((l) => !is('match')(l) && !is('exclude-match')(l));
     lines.splice(Math.min(at, lines.length), 0, ...sites);
   }
+  if (patch.downloadURL !== undefined) {
+    const i = lines.findIndex(is('downloadURL'));
+    if (i >= 0) lines[i] = line('downloadURL', patch.downloadURL);
+    else lines.push(line('downloadURL', patch.downloadURL));
+  }
   return code.slice(0, h.index) + h[1] + lines.map((l) => l + nl).join('') + h[3] + code.slice(h.index + h[0].length);
 }
+
+// Is version `a` newer than `b`? Dotted parts compared as numbers where they are numbers ("1.10" > "1.9").
+export function isNewer(a: string, b: string): boolean {
+  const x = a.split(/[.-]/), y = b.split(/[.-]/);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const p = x[i] ?? '0', q = y[i] ?? '0';
+    const d = /^\d+$/.test(p) && /^\d+$/.test(q) ? Number(p) - Number(q) : p.localeCompare(q);
+    if (d) return d > 0;
+  }
+  return false;
+}
+export const headerVersion = (code: string) => /^\s*\/\/\s*@version\s+(\S+)/m.exec(code)?.[1] ?? '';
 
 // "Hide the cookie banner!" -> "hide-the-cookie-banner"
 export const slugify = (s: string) =>

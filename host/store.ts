@@ -43,13 +43,13 @@ export function read(id: string): ScriptFile {
   return s;
 }
 
-// Keeps the current enabled state; new scripts start enabled.
-export function write(id: string, code: string): void {
+// Keeps the current enabled state; new scripts start enabled unless `startOff` (written straight to the .disabled file, so it never runs).
+export function write(id: string, code: string, startOff = false): void {
   checkId(id);
   const h = parseHeader(code);
   if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
   ensureDirs();
-  const disabled = fs.existsSync(file(id) + OFF);
+  const disabled = fs.existsSync(file(id) + OFF) || (startOff && !fs.existsSync(file(id)));
   const target = file(id) + (disabled ? OFF : '');
   const tmp = path.join(scriptsDir(), `.${id}.${process.pid}.tmp`); // dot-prefixed: never listed
   try {

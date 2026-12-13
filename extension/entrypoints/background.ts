@@ -8,7 +8,7 @@ import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, capResult, createPushMerger, diffRegs } from '../../shared/sync.ts';
 import type { Reg, Status } from '../../shared/sync.ts';
-import { abortSnippet, isValidId, parseHeader } from '../../shared/userscript.ts';
+import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
 
 const STATUS_KEY = 'status';
@@ -384,7 +384,7 @@ export default defineBackground(() => {
         connect();
         job = Promise.resolve(null);
       }
-    } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code) });
+    } else if (msg?.op === 'write') job = hostRequest({ op: 'write', scriptId: String(msg.scriptId), code: String(msg.code), startOff: msg.startOff === true });
     else if (msg?.op === 'setEnabled') job = hostRequest({ op: 'setEnabled', scriptId: String(msg.scriptId), enabled: !!msg.enabled });
     else if (msg?.op === 'remove') job = hostRequest({ op: 'remove', scriptId: String(msg.scriptId) });
     else if (msg?.op === 'menus') job = inWorld(Number(msg.tabId), String(msg.scriptId), 'globalThis.__daMenu?.list() ?? []');
@@ -396,6 +396,37 @@ export default defineBackground(() => {
     );
     return true;
   });
+
+  // ---- install from a .user.js link, and updates ----
+  // Opening a userscript URL shows our install page beside it, where a person sees what it can do before it runs.
+  const offered = new Set<string>();
+  chrome.tabs.onUpdated.addListener((tabId, c, tab) => {
+    const url = c.url ?? (c.status === 'loading' ? tab.url : undefined);
+    if (!url || !/^https?:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId + url)) return;
+    offered.add(tabId + url);
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId });
+  });
+
+  // Once a day: note newer versions in storage ("updates"). Never applied here: a person reviews each one on the install page.
+  async function checkUpdates(): Promise<void> {
+    const st = (await chrome.storage.session.get(STATUS_KEY))[STATUS_KEY] as Status | undefined;
+    const updates: Record<string, { version: string; url: string }> = {};
+    for (const s of st?.scripts ?? []) {
+      const p = parseHeader(s.code);
+      if (!p.ok) continue;
+      const code = p.meta.downloadURL || p.meta.updateURL;
+      const check = p.meta.updateURL || code;
+      if (!check?.startsWith('https://') || !code.startsWith('https://')) continue;
+      try {
+        const r = await fetch(check, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+        const v = r.ok ? headerVersion((await r.text()).slice(0, 200_000)) : '';
+        if (v && isNewer(v, p.meta.version)) updates[s.id] = { version: v, url: code };
+      } catch {} // offline, moved: try again tomorrow
+    }
+    await chrome.storage.local.set({ updates });
+  }
+  chrome.alarms.onAlarm.addListener((a) => a.name === 'updates' && void checkUpdates());
+  void chrome.alarms.get('updates').then((a) => void (a ?? chrome.alarms.create('updates', { delayInMinutes: 1, periodInMinutes: 24 * 60 })));
 
   initCdp();
   chrome.runtime.onStartup.addListener(connect);

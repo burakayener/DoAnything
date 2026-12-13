@@ -40,7 +40,7 @@ export const EXTENSION_OPS = [
 // extension -> host
 export type HostRequest =
   | { id: number; op: 'list' }
-  | { id: number; op: 'write'; scriptId: string; code: string }
+  | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
   | { id: number; op: 'remove'; scriptId: string };
 

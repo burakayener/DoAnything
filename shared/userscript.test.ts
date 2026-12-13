@@ -133,3 +133,14 @@ test('unsafe or unsupported headers are refused', () => {
   assert.match(bad('// @include /^https:\/\/a/'), /regex/);
   assert.match(bad('// @resource onlyname'), /name and a URL/);
 });
+
+test('isNewer, headerVersion, writeHeader downloadURL', async () => {
+  const { isNewer, headerVersion } = await import('./userscript.ts');
+  assert.ok(isNewer('1.10', '1.9'));
+  assert.ok(isNewer('2', '1.9.9'));
+  assert.ok(!isNewer('1.0', '1'));
+  assert.ok(!isNewer('1.2', '1.2'));
+  assert.equal(headerVersion(hdr('// @version 3.1')), '3.1');
+  const c = writeHeader(hdr('// @match https://a.com/*'), { downloadURL: 'https://x/y.user.js' });
+  assert.ok(parseHeader(c).ok && (parseHeader(c) as any).meta.downloadURL === 'https://x/y.user.js');
+});
