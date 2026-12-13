@@ -129,6 +129,12 @@ test('shutdown ends the session once', async () => {
   assert.equal(ended(), 1);
 });
 
+test('locate: a transport error from the scan surfaces, it is not reported as a missing tab', async () => {
+  const g = createGecko(async () => ({ bidi: { async send() { throw new Error('socket closed'); }, on: () => () => {}, close() {} }, end: async () => {} }));
+  await assert.rejects(g.locate(5, ask(5, 'n')), /socket closed/);
+  await g.shutdown();
+});
+
 test('locate: a context echoing the nonce with another URL is rejected; hash differences are fine', async () => {
   const { g } = fake({ evil: 'n', real: 'n' }, {}, { evil: 'http://evil/', real: 'http://a/#frag' });
   assert.equal((await g.locate(5, ask(5, 'n'))).context, 'real');

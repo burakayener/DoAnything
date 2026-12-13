@@ -1,14 +1,12 @@
 import { keyEvents } from '../../shared/keys.ts';
-import { HIT, waitExpression } from '../../shared/page.ts';
-import { ACTION_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { checkNavUrl, clickedAt, covered, HIT, NAV_TIMEOUT_MS, noBox, noMatch, waitExpression, waitLimit } from '../../shared/page.ts';
+import { ACTION_OPS } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
 import { withSession } from './cdp.ts';
 import type { CdpSession } from './cdp.ts';
 
 type Req = Extract<ExtensionRequest, { op: (typeof ACTION_OPS)[number] }>;
 
-const NAV_TIMEOUT_MS = REQUEST_TIMEOUT_MS - 2500;
-const WAIT_DEFAULT_MS = 5000;
 const GROUP = 'da-actions';
 
 async function evaluate(s: CdpSession, expression: string): Promise<any> {
@@ -20,7 +18,7 @@ async function evaluate(s: CdpSession, expression: string): Promise<any> {
 async function nodeOf(s: CdpSession, selector: string): Promise<number> {
   const { root } = await s.send('DOM.getDocument', { depth: 0 });
   const { nodeId } = await s.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  if (!nodeId) throw new Error(`no element matches ${selector}`);
+  if (!nodeId) throw new Error(noMatch(selector));
   return nodeId;
 }
 
@@ -40,19 +38,19 @@ async function click(s: CdpSession, selector: string): Promise<string> {
     await s.send('DOM.scrollIntoViewIfNeeded', { nodeId }).catch(() => {}); // fails for nodes without a box; reported below
     const { quads } = await s.send<{ quads: number[][] }>('DOM.getContentQuads', { nodeId }).catch(() => ({ quads: [] as number[][] }));
     const q = quads.find((x) => x.length === 8);
-    if (!q) throw new Error(`${selector} has no box (hidden, display:none or detached)`);
+    if (!q) throw new Error(noBox(selector));
     const x = (q[0]! + q[2]! + q[4]! + q[6]!) / 4;
     const y = (q[1]! + q[3]! + q[5]! + q[7]!) / 4;
     const { object } = await s.send('DOM.resolveNode', { nodeId, objectGroup: GROUP });
     const hit = (await s.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: HIT, arguments: [{ value: x }, { value: y }], returnByValue: true })).result.value;
-    if (hit) throw new Error(`${selector} is covered at (${Math.round(x)},${Math.round(y)}) by ${hit}`);
+    if (hit) throw new Error(covered(selector, x, y, hit));
     await focused(s, async () => {
       const m = { x, y, button: 'left', buttons: 1, clickCount: 1 };
       await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await s.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...m });
       await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...m, buttons: 0 });
     });
-    return `clicked ${selector} at (${Math.round(x)},${Math.round(y)})`;
+    return clickedAt(selector, x, y);
   } finally {
     await s.send('Runtime.releaseObjectGroup', { objectGroup: GROUP }).catch(() => {});
   }
@@ -82,13 +80,7 @@ async function key(s: CdpSession, name: string): Promise<string> {
 }
 
 async function nav(s: CdpSession, url: string): Promise<{ url: string; title: string }> {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    throw new Error(`invalid URL: ${url}`);
-  }
-  if (url !== 'about:blank' && u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('only http(s) URLs and about:blank are allowed');
+  checkNavUrl(url);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop: (() => void) | undefined;
   await s.send('Page.enable');
@@ -110,7 +102,7 @@ async function nav(s: CdpSession, url: string): Promise<{ url: string; title: st
 }
 
 async function wait(s: CdpSession, selector: string, ms?: number): Promise<{ found: boolean; ms: number }> {
-  const limit = Math.min(Math.max(Number(ms) || WAIT_DEFAULT_MS, 1), NAV_TIMEOUT_MS);
+  const limit = waitLimit(ms);
   return evaluate(s, waitExpression(selector, limit));
 }
 

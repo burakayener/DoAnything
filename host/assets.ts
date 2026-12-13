@@ -10,11 +10,12 @@ import { Readable } from 'node:stream';
 import { isLocalHost } from '../shared/gm.ts';
 import { parseHeader } from '../shared/userscript.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
-import { homeDir } from './store.ts';
+import { homeDir } from '../shared/home.ts';
+import { errMsg } from '../shared/error.ts';
 
 const MAX_FILE = 2 * 1024 * 1024;
 // Native messaging caps one host->extension message at 1 MB; a script and its files travel in one.
-export const MAX_SCRIPT = 900_000;
+export const MAX_NATIVE_MESSAGE = 900_000;
 const RETRY_MS = 60_000;
 
 const cacheDir = () => path.join(homeDir(), 'cache');
@@ -115,7 +116,7 @@ export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof
     if (!inflight.has(url)) {
       inflight.add(url);
       download(url, fetchImpl, lookup)
-        .then(() => failed.delete(url), (e) => failed.set(url, { error: e instanceof Error ? e.message : String(e), at: Date.now() }))
+        .then(() => failed.delete(url), (e) => failed.set(url, { error: errMsg(e), at: Date.now() }))
         .finally(() => (inflight.delete(url), onReady()));
     }
     return null;
@@ -135,9 +136,9 @@ export function withAssets(s: ScriptFile, onReady: () => void, fetchImpl: typeof
     }
     if (waiting) return { ...s, error: 'downloading its @require and @resource files' };
     const size = Buffer.byteLength(JSON.stringify({ ...s, requires, resources }));
-    if (size > MAX_SCRIPT) return { ...s, error: `script and its @require/@resource files are ${Math.round(size / 1000)} KB; the limit is ${MAX_SCRIPT / 1000} KB` };
+    if (size > MAX_NATIVE_MESSAGE) return { ...s, error: `script and its @require/@resource files are ${Math.round(size / 1000)} KB; the limit is ${MAX_NATIVE_MESSAGE / 1000} KB` };
     return { ...s, requires, resources };
   } catch (e) {
-    return { ...s, error: e instanceof Error ? e.message : String(e) };
+    return { ...s, error: errMsg(e) };
   }
 }

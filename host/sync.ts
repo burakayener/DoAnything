@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { homeDir, list, write, setEnabled, remove } from './store.ts';
+import { errMsg } from '../shared/error.ts';
+import { homeDir } from '../shared/home.ts';
+import { list, write, setEnabled, remove } from './store.ts';
 
 export type Remote = { id: string; code: string; enabled: boolean; deleted: boolean; rev: number; updated_at: number };
 export type Base = { rev: number; hash: string | null }; // hash null = deleted
@@ -123,12 +125,12 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
     for (const { id } of plan(local, remote, base)) {
       try {
         await handle(id, local.get(id), remote.get(id), false);
-      } catch (e: any) {
-        out.errors.push(`${id}: ${e.message}`);
+      } catch (e) {
+        out.errors.push(`${id}: ${errMsg(e)}`);
       }
     }
-  } catch (e: any) {
-    out.errors.push(e.message);
+  } catch (e) {
+    out.errors.push(errMsg(e));
   } finally {
     writePrivate(stateJson(), base);
   }
@@ -181,8 +183,8 @@ export async function lockedSync(fetchFn?: typeof fetch): Promise<Summary | null
     const summary = await syncOnce(fetchFn);
     writePrivate(statusJson(), { time: Date.now(), summary, ...(summary.errors.length ? { error: summary.errors.join('; ') } : {}) } satisfies Status);
     return summary;
-  } catch (e: any) {
-    writePrivate(statusJson(), { time: Date.now(), error: e.message } satisfies Status);
+  } catch (e) {
+    writePrivate(statusJson(), { time: Date.now(), error: errMsg(e) } satisfies Status);
     throw e;
   } finally {
     fs.rmSync(lockPath(), { force: true });

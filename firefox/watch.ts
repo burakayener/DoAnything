@@ -1,19 +1,15 @@
-import { buildHar, type HarBody } from '../shared/har.ts';
-import { formatConsoleEntry } from '../shared/consolelog.ts';
-import { formatDetail, isApi, netJson, netLines, type NetEntry } from '../shared/netlog.ts';
-import { EVAL_RESULT_CAP, type CDP_OPS, type ExtensionRequest } from '../shared/protocol.ts';
+import { consoleText } from '../shared/consolelog.ts';
+import { errMsg } from '../shared/error.ts';
+import { buildHar, harBodies } from '../shared/har.ts';
+import { decodeBase64, describeBody, formatDetail, netJson, netLines, type BodyData, type NetEntry } from '../shared/netlog.ts';
+import { type CDP_OPS, type ExtensionRequest } from '../shared/protocol.ts';
 import type { Gecko, Located, Tab } from './session.ts';
 
-const HAR_BODY_BUDGET = 20_000_000; // total body chars in one HAR, keeps the native message small
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const TEXTY = /text|json|xml|javascript|html|x-www-form|svg/i;
-export const decode = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 const GONE = /no such network data|no such request|not found/i;
 
 type Req = Extract<ExtensionRequest, { op: (typeof CDP_OPS)[number] }>;
-type Data = { body: string; base64Encoded: boolean };
 
-export async function getData(g: Gecko, s: Tab, requestId: string, dataType: 'response' | 'request'): Promise<Data | null> {
+export async function getData(g: Gecko, s: Tab, requestId: string, dataType: 'response' | 'request'): Promise<BodyData | null> {
   if (!s.collector) return null;
   try {
     const r = await g.send('network.getData', { dataType, request: requestId, collector: s.collector });
@@ -44,9 +40,7 @@ export async function handleWatch(g: Gecko, req: Req, loc: Located): Promise<unk
   return g.withTab(loc, async () => {
     if (req.op === 'net') return req.json ? netJson(s.net.entries(), req) : netLines(s.net.entries(), req);
     if (req.op === 'console') {
-      const out = s.con.entries().map(formatConsoleEntry).join('\n');
-      if (req.clear) s.con.clear();
-      return out;
+      return consoleText(s.con, req.clear);
     }
     if (req.op === 'req') {
       const e = s.net.get(req.n);
@@ -55,35 +49,19 @@ export async function handleWatch(g: Gecko, req: Req, loc: Located): Promise<unk
       if (e.hasPostData && !e.postData) {
         try {
           const r = await getData(g, s, e.requestId, 'request');
-          if (r) view.postData = r.base64Encoded ? decode(r.body) : r.body;
+          if (r) view.postData = r.base64Encoded ? decodeBase64(r.body) : r.body;
         } catch {}
       }
       let body: string | undefined;
       if (hasResponse(e)) {
         const r = e.redirectTo ? null : await getData(g, s, e.requestId, 'response').catch((err) => ({ err: errMsg(err) }));
-        if (!r) body = '(body no longer available)';
-        else if ('err' in r) body = `(body unavailable: ${r.err})`;
-        else if (!r.base64Encoded) body = r.body;
-        else if (TEXTY.test(e.mimeType ?? '')) body = decode(r.body);
-        else body = `(binary ${e.mimeType ?? 'data'}, ${r.body.length} base64 chars omitted)`;
+        body = describeBody(r, e.mimeType);
       }
       return formatDetail(view, { raw: req.raw, body });
     }
     // har
     const entries = s.net.entries();
-    const bodies = new Map<number, HarBody>();
-    let budget = HAR_BODY_BUDGET;
-    for (const e of entries) {
-      if (!isApi(e) || e.status === undefined || e.redirectTo || budget <= 0) continue;
-      try {
-        const r = await getData(g, s, e.requestId, 'response');
-        if (!r) continue;
-        if (r.base64Encoded && r.body.length > EVAL_RESULT_CAP) continue; // truncating base64 would corrupt it
-        const text = r.base64Encoded ? r.body : r.body.slice(0, EVAL_RESULT_CAP);
-        budget -= text.length;
-        bodies.set(e.n, { text, base64Encoded: r.base64Encoded });
-      } catch {} // skip failures
-    }
+    const bodies = await harBodies(entries, (e) => !e.redirectTo, (e) => getData(g, s, e.requestId, 'response'));
     return buildHar(entries, { raw: req.raw, bodies });
   });
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.ts';
+import { homeDir } from '../shared/home.ts';
 import { planOne, conflictId, hashOf, syncOnce, type Remote } from './sync.ts';
 
 const code = (n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n// ==/UserScript==\nconsole.log(1)\n`;
@@ -70,10 +71,10 @@ function fakeServer(rows: Remote[]) {
   return { db, puts, fetchFn, onFirstPut: (f: () => void) => (beforePut = f) };
 }
 const configure = () => {
-  fs.mkdirSync(store.homeDir(), { recursive: true });
-  fs.writeFileSync(path.join(store.homeDir(), 'sync.json'), JSON.stringify({ url: 'https://s.example/', token: 'tok' }));
+  fs.mkdirSync(homeDir(), { recursive: true });
+  fs.writeFileSync(path.join(homeDir(), 'sync.json'), JSON.stringify({ url: 'https://s.example/', token: 'tok' }));
 };
-const state = () => JSON.parse(fs.readFileSync(path.join(store.homeDir(), 'sync-state.json'), 'utf8'));
+const state = () => JSON.parse(fs.readFileSync(path.join(homeDir(), 'sync-state.json'), 'utf8'));
 
 test('syncOnce: push new, pull new, state file is 0600, second run is a no-op', async () => {
   configure();
@@ -82,7 +83,7 @@ test('syncOnce: push new, pull new, state file is 0600, second run is a no-op', 
   assert.deepEqual(await syncOnce(s.fetchFn), { pushed: 1, pulled: 1, conflicts: 0, errors: [] });
   assert.equal(s.db.get('mine')!.rev, 1);
   assert.deepEqual(store.read('theirs'), { id: 'theirs', code: code('theirs'), enabled: false });
-  assert.equal(fs.statSync(path.join(store.homeDir(), 'sync-state.json')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(homeDir(), 'sync-state.json')).mode & 0o777, 0o600);
   assert.equal(state().mine.rev, 1);
   assert.deepEqual(await syncOnce(s.fetchFn), { pushed: 0, pulled: 0, conflicts: 0, errors: [] });
   assert.deepEqual(s.puts, ['mine']);
@@ -164,7 +165,7 @@ test('syncOnce: HTTP failure is reported, local files untouched', async () => {
   const r = await syncOnce((async () => new Response('x', { status: 401 })) as typeof fetch);
   assert.match(r.errors[0]!, /HTTP 401/);
   assert.equal(store.read('a').code, code());
-  fs.rmSync(path.join(store.homeDir(), 'sync.json'));
+  fs.rmSync(path.join(homeDir(), 'sync.json'));
   await assert.rejects(syncOnce(), /not configured/);
 });
 

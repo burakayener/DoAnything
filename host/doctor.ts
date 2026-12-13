@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
 import type { Found } from '../firefox/apps.ts';
+import { geckoManifestDir, launcherPath } from './store.ts';
 import type { Browser } from './store.ts';
 
 export interface Status { browser: string; version: string; userScriptsAvailable: boolean }
@@ -36,10 +37,9 @@ export async function doctor(d: Deps): Promise<Report> {
     lines.push(pass ? `✓ ${who}: ${what}` : `✗ ${who}: ${what} FIX: ${fix}`);
   };
   const mac = path.join(d.home, 'Library', 'Application Support');
-  const launcher = (name: string) => path.join(d.home, '.doanything', 'bin', name);
-  const manifest = (dir: string, name: string, key: string, id: string) => {
+  const manifest = (dir: string, name: 'host' | 'host-gecko', key: string, id: string) => {
     const t = d.read(path.join(dir, `${HOST_NAME}.json`));
-    try { const m = JSON.parse(t!); return m.path === launcher(name) && d.exists(m.path) && (m[key] as string[]).includes(id); } catch { return false; }
+    try { const m = JSON.parse(t!); return m.path === launcherPath(d.home, name) && d.exists(m.path) && (m[key] as string[]).includes(id); } catch { return false; }
   };
   const live = async (who: string, b: Browser, where: string) => {
     const up = await d.sock(b);
@@ -63,7 +63,7 @@ export async function doctor(d: Deps): Promise<Report> {
   }
 
   if (!d.geckoApps.length) lines.push('- zen, firefox: not installed, skipped');
-  const nm = d.platform === 'darwin' ? path.join(mac, 'Mozilla', 'NativeMessagingHosts') : path.join(d.home, '.mozilla', 'native-messaging-hosts');
+  const nm = geckoManifestDir(d.home, d.platform);
   for (const a of d.geckoApps) {
     row(a.app, true, 'installed', '');
     row(a.app, manifest(nm, 'host-gecko', 'allowed_extensions', FIREFOX_EXTENSION_ID), 'native manifest', './install.sh');

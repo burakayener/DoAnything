@@ -10,16 +10,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { HOST_NAME } from '../shared/constants.ts';
+import { dataDirIn } from '../shared/home.ts';
 import { connectBidi, newSession } from '../firefox/bidi.ts';
+import { check, eq, results, sleep, until } from './harness.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const mac = process.platform === 'darwin';
 const tmp = fs.mkdtempSync('/tmp/daff-');
 const home = path.join(tmp, 'h');
 const profile = path.join(tmp, 'p');
-const dataDir = path.join(home, '.doanything');
+const dataDir = dataDirIn(home);
 const execP = promisify(execFile);
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // ---- the one thing touched outside the temp dir: the real Gecko native manifest ----
@@ -64,24 +65,7 @@ for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => (cleanup(), 
 process.on('uncaughtException', (e) => (console.error(e), cleanup(), process.exit(1)));
 process.on('exit', cleanup);
 
-async function until<T>(what: string, fn: () => Promise<T | false | undefined | null> | T | false, ms = 15000): Promise<T> {
-  const end = Date.now() + ms;
-  let last: unknown;
-  while (Date.now() < end) {
-    try { const v = await fn(); if (v) return v as T; } catch (e) { last = e; }
-    await sleep(200);
-  }
-  throw new Error(`timeout waiting for ${what}${last ? `: ${last instanceof Error ? last.message : last}` : ''}`);
-}
 
-const results: [string, boolean, string][] = [];
-async function check(name: string, fn: () => Promise<void>) {
-  try { await fn(); results.push([name, true, '']); console.log(`PASS ${name}`); }
-  catch (e) { const msg = e instanceof Error ? e.message : String(e); results.push([name, false, msg]); console.log(`FAIL ${name}\n     ${msg}`); }
-}
-const eq = (a: unknown, b: unknown, what = 'value') => {
-  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
-};
 
 const COOKIE_VAL = 'cookieval-s3cr3t';
 const TPAGE = `<!doctype html><title>T Page</title><meta charset=utf-8>

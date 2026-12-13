@@ -1,3 +1,5 @@
+import { errMsg } from '../shared/error.ts';
+
 export type Transport = { send(s: string): void; close(): void; onmessage?: (s: string) => void; onclose?: () => void };
 export type BidiEvent = { method: string; params: any };
 export type Bidi = {
@@ -64,7 +66,7 @@ export async function newSession(bidi: Bidi) {
     await bidi.send('session.new', { capabilities: { alwaysMatch: { unhandledPromptBehavior: { default: 'ignore' } } } });
   } catch (e) {
     bidi.close();
-    if (/Maximum number of active sessions/i.test((e as Error).message))
+    if (/Maximum number of active sessions/i.test(errMsg(e)))
       throw new Error('another automation client (Playwright, Selenium…) controls this browser; close it first');
     throw e;
   }

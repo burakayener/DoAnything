@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
-import { APPS, installed, type App } from '../firefox/apps.ts';
+import { APPS, installed, onPath, type App } from '../firefox/apps.ts';
 import { defaultProfile, removeUserJs, userPrefs, writeUserJs } from '../firefox/profile.ts';
+import { errMsg } from '../shared/error.ts';
+import { dataDirIn } from '../shared/home.ts';
+import { geckoManifestDir, launcherPath } from './store.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const daTs = path.join(repo, 'host', 'da.ts');
@@ -27,8 +30,8 @@ const homeOpt = opt('--home');
 const home = homeOpt ?? os.homedir();
 const userDataDir = opt('--user-data-dir');
 
-const dataDir = path.join(home, '.doanything');
-const launcher = path.join(dataDir, 'bin', 'host');
+const dataDir = dataDirIn(home);
+const launcher = launcherPath(home, 'host');
 const daLink = path.join(home, '.local', 'bin', 'da');
 const skillDir = path.join(home, '.claude', 'skills', 'doanything');
 const agentsMd = path.join(home, '.codex', 'AGENTS.md');
@@ -41,8 +44,8 @@ const browserDirs = [
   path.join(home, '.config', 'chromium'),
 ];
 const nmDirs = [...browserDirs.filter((d) => fs.existsSync(d)), ...(userDataDir ? [userDataDir] : [])].map((d) => path.join(d, 'NativeMessagingHosts'));
-const geckoLauncher = path.join(dataDir, 'bin', 'host-gecko');
-const geckoNm = process.platform === 'darwin' ? path.join(mac, 'Mozilla', 'NativeMessagingHosts') : path.join(home, '.mozilla', 'native-messaging-hosts');
+const geckoLauncher = launcherPath(home, 'host-gecko');
+const geckoNm = geckoManifestDir(home, process.platform);
 // DOANYTHING_APPS=zen,firefox fakes app detection (tests); otherwise real /Applications or PATH.
 const fake = process.env.DOANYTHING_APPS?.split(',');
 const isFake = (pick: (a: (typeof APPS)[App]) => string, v: string) => (Object.keys(APPS) as App[]).some((a) => fake!.includes(a) && pick(APPS[a]) === v);
@@ -52,7 +55,7 @@ const geckoApps = installed({
   exists: fake ? (p) => isFake((a) => a.mac.app, p) : fs.existsSync,
   onPath: fake
     ? (b) => (isFake((a) => a.linux.bin, b) ? b : undefined)
-    : (b) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, b)).find((p) => fs.existsSync(p)),
+    : onPath,
 });
 const apps = path.join(home, 'Applications');
 const desktops = path.join(home, '.local', 'share', 'applications');
@@ -173,6 +176,6 @@ function remove() {
 try {
   uninstall ? remove() : install();
 } catch (e) {
-  console.error(`install: ${e instanceof Error ? e.message : e}`);
+  console.error(`install: ${errMsg(e)}`);
   process.exit(1);
 }

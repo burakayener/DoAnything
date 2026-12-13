@@ -9,6 +9,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { EXTENSION_ID } from '../shared/constants.ts';
+import { dataDirIn } from '../shared/home.ts';
+import { check, eq, results, sleep, until } from './harness.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const cache = path.join(os.homedir(), '.cache', 'doanything-e2e');
@@ -16,24 +18,8 @@ const shots = '/tmp';
 const tmp = fs.mkdtempSync('/tmp/da-');
 const home = path.join(tmp, 'h');
 const udd = path.join(tmp, 'u');
-const sock = path.join(home, '.doanything', 'da.sock');
+const sock = path.join(dataDirIn(home), 'da.sock');
 const execP = promisify(execFile);
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function until<T>(what: string, fn: () => Promise<T | false | undefined | null> | T | false, ms = 15000): Promise<T> {
-  const end = Date.now() + ms;
-  let last: unknown;
-  while (Date.now() < end) {
-    try {
-      const v = await fn();
-      if (v) return v as T;
-    } catch (e) {
-      last = e;
-    }
-    await sleep(150);
-  }
-  throw new Error(`timeout waiting for ${what}${last ? `: ${last instanceof Error ? last.message : last}` : ''}`);
-}
 
 // ---- minimal CDP over the global WebSocket ----
 class Cdp {
@@ -94,21 +80,6 @@ async function chromeBinary(): Promise<string> {
   return find() ?? (() => { throw new Error('Chrome for Testing not found'); })();
 }
 
-const results: [string, boolean, string][] = [];
-async function check(name: string, fn: () => Promise<void>) {
-  try {
-    await fn();
-    results.push([name, true, '']);
-    console.log(`PASS ${name}`);
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    results.push([name, false, msg]);
-    console.log(`FAIL ${name}\n     ${msg}`);
-  }
-}
-const eq = (a: unknown, b: unknown, what = 'value') => {
-  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
-};
 
 const MODAL = `<div id="modal" role="dialog"><p>Want popcorn?</p><button id="no">No thanks</button></div>`;
 const PAGE = `<!doctype html><title>DA Test</title><meta charset=utf-8>
@@ -231,7 +202,7 @@ try {
   const ext = path.join(repo, 'extension/.output/chrome-mv3');
   if (!fs.existsSync(path.join(ext, 'manifest.json'))) throw new Error('run `pnpm build` first');
   fs.mkdirSync(home);
-  const env = { ...process.env, DOANYTHING_HOME: path.join(home, '.doanything') };
+  const env = { ...process.env, DOANYTHING_HOME: dataDirIn(home) };
   await execP(process.execPath, [path.join(repo, 'host/install.ts'), '--home', home, '--user-data-dir', udd]);
 
   // Downloads go to a temp dir, never the real ~/Downloads.
@@ -646,7 +617,7 @@ GM_download({ url: '/redir', name: 'e2e-redir.json', onload: () => (document.bod
   });
 
   await check('11. WebSocket entry shows frames', async () => {
-    const n = await until('ws entry', async () => netN('/ws', '--all').catch(() => false));
+    const n = await until('ws entry', () => netN('/ws', '--all'));
     const r = await da('req', tn, n);
     if (!r.includes('hello-ws-frame')) throw new Error(`no frame in req:\n${r}`);
   });

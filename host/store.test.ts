@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.ts';
+import { homeDir } from '../shared/home.ts';
 
 const code = (n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n// ==/UserScript==\nconsole.log(1)\n`;
 let home: string;
@@ -17,7 +18,7 @@ test('write/list/read, dirs are 0700', () => {
   store.write('a-1', code());
   assert.deepEqual(store.list(), [{ id: 'a-1', code: code(), enabled: true }]);
   assert.equal(store.read('a-1').code, code());
-  assert.equal(fs.statSync(store.homeDir()).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(homeDir()).mode & 0o777, 0o700);
   assert.equal(fs.statSync(store.scriptsDir()).mode & 0o777, 0o700);
 });
 

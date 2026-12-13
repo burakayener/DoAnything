@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchPattern as m, matchesAny } from './matchPattern.ts';
+import { matchPattern as m } from './matchPattern.ts';
 
 test('all_urls', () => {
   assert.ok(m('<all_urls>', 'https://a.com/x'));
@@ -31,7 +31,6 @@ test('paths', () => {
 test('invalid pattern and url', () => {
   assert.ok(!m('nonsense', 'https://a.com/'));
   assert.ok(!m('https://a.com/*', 'not a url'));
-  assert.ok(matchesAny(['https://b.com/*', 'https://a.com/*'], 'https://a.com/'));
 });
 
 import { patternsOverlap as ov, runsOn, siteLabel, toPattern } from './matchPattern.ts';
@@ -78,26 +77,27 @@ test('sharedSites names the narrower site and respects excludes', () => {
   assert.deepEqual(sharedSites({ matches: ['*://a.com/*'], excludeMatches: [] }, { matches: ['*://b.com/*'], excludeMatches: [] }), []);
 });
 
-test('globs and runsAt', async () => {
-  const { globMatch, runsAt } = await import('./matchPattern.ts');
+test('globs and runsHere', async () => {
+  const { runsHere } = await import('./matchPattern.ts');
+  const globMatch = (g: string, url: string) => runsHere({ matches: [], anyOf: true, includeGlobs: [g] }, url);
   assert.ok(globMatch('https://*.a.com/*', 'https://x.a.com/p'));
   assert.ok(!globMatch('https://a.com/?', 'https://a.com/ab'));
   assert.ok(globMatch('*a.com/x.y*', 'https://a.com/x.y?z'));
   assert.ok(!globMatch('*a.com/x.y*', 'https://a.com/xzy'));
   const s = { matches: ['*://*/*'], excludeMatches: [], includeGlobs: ['https://a.com/*'], excludeGlobs: ['*/private*'] };
-  assert.ok(runsAt(s, 'https://a.com/x'));
-  assert.ok(!runsAt(s, 'https://b.com/x'));
-  assert.ok(!runsAt(s, 'https://a.com/private/1'));
+  assert.ok(runsHere(s, 'https://a.com/x'));
+  assert.ok(!runsHere(s, 'https://b.com/x'));
+  assert.ok(!runsHere(s, 'https://a.com/private/1'));
 });
 
 test('regex includes: anyOf runs on a match or an include, excludes win', async () => {
-  const { runsAt, runsOn, shownSites } = await import('./matchPattern.ts');
+  const { runsHere, runsOn, shownSites } = await import('./matchPattern.ts');
   const s = { matches: ['https://a.com/*'], excludeMatches: [], includeGlobs: ['https://g.com/*'], includeRegexes: ['/^https:\\/\\/r\\.com\\/x/i'], excludeRegexes: ['/\\/no/'], anyOf: true };
-  assert.ok(runsAt(s, 'https://a.com/'));
-  assert.ok(runsAt(s, 'https://g.com/p'));
-  assert.ok(runsAt(s, 'https://R.com/x/1'));
-  assert.ok(!runsAt(s, 'https://r.com/y'));
-  assert.ok(!runsAt(s, 'https://a.com/no'));
+  assert.ok(runsHere(s, 'https://a.com/'));
+  assert.ok(runsHere(s, 'https://g.com/p'));
+  assert.ok(runsHere(s, 'https://R.com/x/1'));
+  assert.ok(!runsHere(s, 'https://r.com/y'));
+  assert.ok(!runsHere(s, 'https://a.com/no'));
   assert.ok(runsOn(s, '*://r.com/x*'));
   assert.ok(!runsOn(s, '*://other.com/*'));
   assert.deepEqual(shownSites(s).matches, ['https://a.com/*', 'https://g.com/*', '/^https:\\/\\/r\\.com\\/x/i']);

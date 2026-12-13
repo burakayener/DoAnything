@@ -1,9 +1,30 @@
 import { redactHeaders } from './redact.ts';
 import type { Headers } from './redact.ts';
-import { durationMs } from './netlog.ts';
-import type { NetEntry } from './netlog.ts';
+import { durationMs, isApi } from './netlog.ts';
+import type { BodyData, NetEntry } from './netlog.ts';
+import { EVAL_RESULT_CAP } from './protocol.ts';
 
 export type HarBody = { text: string; base64Encoded?: boolean };
+
+const HAR_BODY_BUDGET = 20_000_000; // total body chars in one HAR, keeps the native message small
+
+// Response bodies of the API entries `include` accepts; `fetchBody` is the browser-specific read (null = gone, throw = skip).
+export async function harBodies(entries: NetEntry[], include: (e: NetEntry) => boolean, fetchBody: (e: NetEntry) => Promise<BodyData | null>): Promise<Map<number, HarBody>> {
+  const bodies = new Map<number, HarBody>();
+  let budget = HAR_BODY_BUDGET;
+  for (const e of entries) {
+    if (!isApi(e) || e.status === undefined || !include(e) || budget <= 0) continue;
+    try {
+      const r = await fetchBody(e);
+      if (!r) continue;
+      if (r.base64Encoded && r.body.length > EVAL_RESULT_CAP) continue; // truncating base64 would corrupt it
+      const text = r.base64Encoded ? r.body : r.body.slice(0, EVAL_RESULT_CAP);
+      budget -= text.length;
+      bodies.set(e.n, { text, base64Encoded: r.base64Encoded });
+    } catch {} // skip failures
+  }
+  return bodies;
+}
 
 const pairs = (h: Headers) => Object.entries(h).map(([name, value]) => ({ name, value }));
 const header = (h: Headers | undefined, name: string) => Object.entries(h ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];

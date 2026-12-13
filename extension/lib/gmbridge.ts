@@ -1,0 +1,214 @@
+import { connectAllows } from '../../shared/gm.ts';
+import { errMsg } from '../../shared/error.ts';
+import type { Status } from '../../shared/sync.ts';
+import { isValidId, parseHeader } from '../../shared/userscript.ts';
+import type { Meta } from '../../shared/userscript.ts';
+import { fetchBlobUrl } from './gmfetch.ts';
+
+// GM_* API for granted scripts: tokens, values, xhr, download, notifications. Must run synchronously at worker start.
+// `getScripts` is the current script list a call is checked against.
+export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
+  // ---- GM tokens: a script proves which script it is with HMAC(secret, id), baked into its own world's code ----
+  let secret: Promise<CryptoKey> | undefined;
+  const key = () =>
+    (secret ??= (async () => {
+      let raw = (await chrome.storage.local.get('gmSecret')).gmSecret as string | undefined;
+      if (!raw) await chrome.storage.local.set({ gmSecret: (raw = crypto.randomUUID() + crypto.randomUUID()) });
+      return crypto.subtle.importKey('raw', new TextEncoder().encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    })());
+  async function tokenFor(id: string): Promise<string> {
+    const sig = await crypto.subtle.sign('HMAC', await key(), new TextEncoder().encode(id));
+    return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+
+  // ---- GM_* calls from granted scripts (each in its own world, proving itself with its token) ----
+  async function grantedMeta(m: any): Promise<Meta> {
+    if (typeof m?.id !== 'string' || !isValidId(m.id) || typeof m.token !== 'string' || m.token !== (await tokenFor(m.id))) throw new Error('not allowed');
+    const scripts = await getScripts();
+    const s = scripts.find((x) => x.id === m.id && x.enabled && !x.error);
+    const p = s && parseHeader(s.code);
+    if (!p?.ok) throw new Error('script is off or gone');
+    return p.meta;
+  }
+  const httpUrl = (u: unknown) => {
+    const url = new URL(String(u));
+    if (!/^https?:$/.test(url.protocol)) throw new Error(`only http(s) URLs: ${url.protocol}`);
+    return url;
+  };
+  const pageHost = (sender: chrome.runtime.MessageSender) => {
+    try {
+      return new URL(sender.url ?? sender.tab?.url ?? '').hostname;
+    } catch {
+      return '';
+    }
+  };
+  const reach = (meta: Meta, url: URL, sender: chrome.runtime.MessageSender) => {
+    if (!connectAllows(meta.connects, url.hostname, pageHost(sender))) throw new Error(`@connect does not allow ${url.hostname}; add // @connect ${url.hostname}`);
+  };
+  let valueChain: Promise<unknown> = Promise.resolve();
+  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) =>
+    (valueChain = valueChain.then(async () => {
+      const k = 'gm:' + id;
+      const v = ((await chrome.storage.local.get(k))[k] ?? {}) as Record<string, unknown>;
+      fn(v);
+      await chrome.storage.local.set({ [k]: v });
+    }));
+  // Open value ports per script id; a port is stored only after the same id+token check as a GM call.
+  const valuePorts = new Map<string, Set<chrome.runtime.Port>>();
+  const VALUE_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener'];
+  const onUserScriptConnect = async (port: chrome.runtime.Port) => {
+    let gone = false;
+    let id = '';
+    port.onDisconnect.addListener(() => ((gone = true), valuePorts.get(id)?.delete(port)));
+    try {
+      const m = JSON.parse(port.name);
+      const meta = await grantedMeta(m);
+      if (!VALUE_GRANTS.some((g) => meta.grants.includes(g))) throw new Error('no value grant');
+      id = m.id;
+      if (!gone) valuePorts.set(id, (valuePorts.get(id) ?? new Set()).add(port));
+    } catch {
+      port.disconnect();
+    }
+  };
+  // A port that died before its onDisconnect ran throws here; the value is already saved, so just drop it.
+  const broadcast = (id: string, msg: unknown) =>
+    valuePorts.get(id)?.forEach((p) => {
+      try {
+        p.postMessage(msg);
+      } catch {
+        valuePorts.get(id)?.delete(p);
+      }
+    });
+  const MAX_BODY = 16 * 1024 * 1024;
+  const b64 = (u8: Uint8Array) => {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+
+  const safeDecode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  // GM_download fetches in the offscreen document (see entrypoints/offscreen), which hands back a blob URL.
+  // Gecko has no offscreen document: its event page has a DOM and fetches itself.
+  let creating: Promise<void> | null = null;
+  async function offscreenFetch(href: string): Promise<{ url: string; name: string }> {
+    if (import.meta.env.FIREFOX) return fetchBlobUrl(href);
+    // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
+    if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
+      await (creating ??= chrome.offscreen
+        .createDocument({ url: '/offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS], justification: 'Save GM_download files fetched without following redirects' })
+        .finally(() => (creating = null)));
+    const r = await chrome.runtime.sendMessage({ op: 'offscreen:fetch', url: href });
+    if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
+    return r;
+  }
+  const revokeBlob = (url: string) => (import.meta.env.FIREFOX ? URL.revokeObjectURL(url) : void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {}));
+  // A blob is read while the download runs, which can wait on a Save As dialog: free it only once the download ends.
+  chrome.downloads.onChanged.addListener(async (d) => {
+    if (d.state?.current !== 'complete' && d.state?.current !== 'interrupted') return;
+    const [item] = await chrome.downloads.search({ id: d.id });
+    if (item?.url.startsWith('blob:' + chrome.runtime.getURL(''))) revokeBlob(item.url);
+  });
+
+  // In-flight GM_xmlhttpRequest calls by script id + caller's request id, so a script can only abort its own.
+  const inflight = new Map<string, AbortController>();
+  async function gm(m: any, sender: chrome.runtime.MessageSender): Promise<unknown> {
+    const meta = await grantedMeta(m);
+    const need = (...g: string[]) => {
+      if (!g.some((x) => meta.grants.includes(x))) throw new Error(`add // @grant GM_${g[0]}`);
+    };
+    switch (m.op) {
+      case 'values':
+        need('getValue', 'setValue', 'deleteValue', 'listValues');
+        return (await chrome.storage.local.get('gm:' + m.id))['gm:' + m.id] ?? {};
+      case 'set':
+        need('setValue');
+        await editValues(m.id, (v) => void (v[String(m.key)] = m.value));
+        return void broadcast(m.id, { key: String(m.key), value: m.value, src: m.src });
+      case 'del':
+        need('deleteValue');
+        await editValues(m.id, (v) => void delete v[String(m.key)]);
+        return void broadcast(m.id, { key: String(m.key), del: true, src: m.src });
+      case 'openInTab': {
+        need('openInTab');
+        const t = sender.tab;
+        return void (await chrome.tabs.create({ url: httpUrl(m.url).href, active: !!m.active, ...(t?.id != null ? { openerTabId: t.id, index: t.index + 1, windowId: t.windowId } : {}) }));
+      }
+      case 'notification':
+        need('notification');
+        return void (await chrome.notifications.create({ type: 'basic', iconUrl: chrome.runtime.getURL('/icon-128.png'), title: String(m.title).slice(0, 200), message: String(m.text).slice(0, 1000) }));
+      case 'download': {
+        need('download');
+        const url = httpUrl(m.url);
+        reach(meta, url, sender);
+        const blob = await offscreenFetch(url.href);
+        // A bare file name: the downloads API refuses paths that climb out of the folder anyway. A blob URL has no
+        // name of its own: the script's, else the server's, else the URL's last path segment.
+        const name = String(m.name || blob.name || safeDecode(url.pathname.split('/').pop() ?? ''));
+        const filename = [...(name.split(/[\\/]/).pop()!.replace(/^\.+/, '').replace(/[<>:"|?*\x00-\x1f]/g, '_') || 'download')].slice(0, 150).join('');
+        try {
+          return void (await chrome.downloads.download({ url: blob.url, filename }));
+        } catch (e) {
+          revokeBlob(blob.url);
+          throw e;
+        }
+      }
+      case 'xhrAbort':
+        need('xmlhttpRequest', 'xmlHttpRequest');
+        return void inflight.get(`${m.id}\0${String(m.rid)}`)?.abort(new Error('aborted'));
+      case 'xhr': {
+        need('xmlhttpRequest', 'xmlHttpRequest');
+        const q = m.req ?? {};
+        const url = httpUrl(q.url);
+        reach(meta, url, sender);
+        const ac = new AbortController();
+        const key = `${m.id}\0${String(m.rid)}`;
+        inflight.set(key, ac);
+        const timer = q.timeout > 0 ? setTimeout(() => ac.abort(new Error('timed out')), Math.min(q.timeout, 120_000)) : undefined;
+        try {
+          const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
+          const headers = Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)] as [string, string]);
+          // A redirect would carry the request, cookies and all, to a host never checked (a worker cannot read where it
+          // points), so none is followed: the script gets an error and requests the final URL itself.
+          const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: 'error' }).catch((e) => {
+            throw ac.signal.aborted ? e : new Error(`request failed (redirects are not followed): ${errMsg(e)}`);
+          });
+          const buf = new Uint8Array(await r.arrayBuffer());
+          if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
+          return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };
+        } catch (e) {
+          throw ac.signal.aborted ? ac.signal.reason : e;
+        } finally {
+          clearTimeout(timer);
+          if (inflight.get(key) === ac) inflight.delete(key);
+        }
+      }
+    }
+    throw new Error(`unknown GM call: ${m.op}`);
+  }
+  const onUserScriptMessage = (m: any, sender: chrome.runtime.MessageSender, reply: (r: unknown) => void) => {
+    gm(m, sender).then(
+      (result) => reply({ result }),
+      (e) => reply({ error: errMsg(e) }),
+    );
+    return true;
+  };
+  // Gecko has no onUserScript* events until the optional userScripts permission is granted.
+  let listening = false;
+  function listenUserScripts(): boolean {
+    if (!listening && chrome.runtime.onUserScriptMessage) {
+      chrome.runtime.onUserScriptConnect.addListener(onUserScriptConnect);
+      chrome.runtime.onUserScriptMessage.addListener(onUserScriptMessage);
+      listening = true;
+    }
+    return listening;
+  }
+  listenUserScripts();
+  return { tokenFor, listenUserScripts };
+}

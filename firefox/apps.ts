@@ -47,13 +47,9 @@ export interface Env {
   onPath: (bin: string) => string | undefined;
 }
 
-const defaultEnv = (): Env => ({
-  home: os.homedir(),
-  platform: process.platform,
-  exists: fs.existsSync,
-  onPath: (bin) =>
-    (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, bin)).find((p) => fs.existsSync(p)),
-});
+export const onPath = (bin: string) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, bin)).find((p) => fs.existsSync(p));
+
+const defaultEnv = (): Env => ({ home: os.homedir(), platform: process.platform, exists: fs.existsSync, onPath });
 
 export interface Found { app: App; name: string; bin: string; profileRoot: string; port: number }
 

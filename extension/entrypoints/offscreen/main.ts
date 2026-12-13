@@ -1,5 +1,6 @@
 // Chrome only: see lib/gmfetch.ts.
 import { fetchBlobUrl } from '../../lib/gmfetch.ts';
+import { errMsg } from '../../../shared/error.ts';
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
@@ -8,6 +9,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     return false;
   }
   if (m?.op !== 'offscreen:fetch') return false;
-  fetchBlobUrl(String(m.url)).then(reply, (e) => reply({ error: e instanceof Error ? e.message : String(e) }));
+  fetchBlobUrl(String(m.url)).then(reply, (e) => reply({ error: errMsg(e) }));
   return true;
 });

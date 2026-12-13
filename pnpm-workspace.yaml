@@ -4,6 +4,7 @@ packages:
   - extension
   - firefox
   - server
+  - scripts
 allowBuilds:
   esbuild: true
   workerd: true

@@ -1,3 +1,5 @@
+import { EVAL_RESULT_CAP, REQUEST_TIMEOUT_MS } from './protocol.ts';
+
 export const PAGE_INFO = `(async () => {
   const keys = (st) => { try { return Object.keys(st); } catch { return null; } };
   const res = {};
@@ -20,7 +22,8 @@ export function frameUrls(t: any): string[] {
 }
 export const keyList = (name: string, k: string[] | null) => `${name}: ${k === null ? '(blocked)' : `${k.length}${k.length ? ` ${k.slice(0, 100).join(', ')}${k.length > 100 ? ', …' : ''}` : ''}`}`;
 
-type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
+export type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
+export const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
 export const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? (sc.url ? '?' : `${sc.endLine + 1} lines`)}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
 
 export function grepSource(src: string, re: RegExp): string {
@@ -41,10 +44,66 @@ export function grepSource(src: string, re: RegExp): string {
   return out.join('\n') || '(no matches)';
 }
 
+export function pickScript<T extends Script>(all: T[], query: string): T {
+  const hits = all.filter((x) => x.id === query);
+  if (!hits.length) hits.push(...all.filter((x) => x.url.includes(query)));
+  if (!hits.length) throw new Error(`no script matches "${query}" (run "da sources")`);
+  if (hits.length > 1 && !hits.every((h) => h.url === hits[0]!.url)) throw new Error(`"${query}" is ambiguous:\n${hits.slice(0, 20).map(sourceLine).join('\n')}`);
+  return hits[0]!;
+}
+
+// `da source` output for a script's text: --grep matches, or the --lines a:b window (default 1:200).
+export function readSource(src: string, grep?: string, range?: string): string {
+  if (grep) return cap(grepSource(src, new RegExp(grep)));
+  const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
+  if (range && !m) throw new Error('--lines must look like a:b');
+  const [a, b] = m ? [Number(m[1]), Number(m[2])] : [1, 200];
+  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n'));
+}
+
+type PageInfo = { url: string; title: string; local: string[] | null; session: string[] | null; res: Record<string, number>; sw: string[]; mcp: string[] | null };
+
+export function inspectReport(info: PageInfo, frames: number, scripts: number, cookies: { name: string; domain: string; httpOnly?: boolean }[]): string {
+  const out = [
+    `url: ${info.url}`,
+    `title: ${info.title}`,
+    `frames: ${frames}`,
+    `scripts: ${scripts}`,
+    keyList('localStorage', info.local),
+    keyList('sessionStorage', info.session),
+    `cookies: ${cookies.length}`,
+    ...cookies.slice(0, 100).map((c) => `  ${c.name}  ${c.domain}${c.httpOnly ? '  httpOnly' : ''}`),
+    `serviceWorkers: ${info.sw.length ? info.sw.join(', ') : 0}`,
+    `resources: ${Object.entries(info.res).map(([k, v]) => `${k} ${v}`).join(', ') || 0}`,
+  ];
+  if (info.mcp) out.push(`webmcp tools: ${info.mcp.length ? info.mcp.join(', ') : 0}`);
+  return out.join('\n');
+}
+
+export const NAV_TIMEOUT_MS = REQUEST_TIMEOUT_MS - 2500;
+const WAIT_DEFAULT_MS = 5000;
+export const waitLimit = (ms?: number) => Math.min(Math.max(Number(ms) || WAIT_DEFAULT_MS, 1), NAV_TIMEOUT_MS);
+
+export function checkNavUrl(url: string): void {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`invalid URL: ${url}`);
+  }
+  if (url !== 'about:blank' && u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('only http(s) URLs and about:blank are allowed');
+}
+
 // Returns '' when the point hits the element (or a descendant, through shadow roots too), else a description of what covers it.
 export const HIT = `function(x,y){const e=document.elementFromPoint(x,y);if(!e)return 'nothing (point is outside the viewport)';
 for(let n=e;n;n=n.parentNode||n.host)if(n===this)return '';
 return e.nodeName.toLowerCase()+(e.id?'#'+e.id:'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).join('.'):'')}`;
+
+// The click errors and result, worded once for both drivers.
+export const noMatch = (selector: string) => `no element matches ${selector}`;
+export const noBox = (selector: string) => `${selector} has no box (hidden, display:none or detached)`;
+export const covered = (selector: string, x: number, y: number, by: string) => `${selector} is covered at (${Math.round(x)},${Math.round(y)}) by ${by}`;
+export const clickedAt = (selector: string, x: number, y: number) => `clicked ${selector} at (${Math.round(x)},${Math.round(y)})`;
 
 export function waitExpression(selector: string, ms: number): string {
   const sel = JSON.stringify(selector);

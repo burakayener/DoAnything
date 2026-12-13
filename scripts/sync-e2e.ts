@@ -7,12 +7,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { dataDirIn } from '../shared/home.ts';
 
 const da = path.resolve(import.meta.dirname, '../host/da.ts');
 let url = process.env.DA_SYNC_URL;
 let token = process.env.DA_SYNC_TOKEN;
 if (!url || !token) {
-  ({ url, token } = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.doanything', 'sync.json'), 'utf8')));
+  ({ url, token } = JSON.parse(fs.readFileSync(path.join(dataDirIn(os.homedir()), 'sync.json'), 'utf8')));
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'da-sync-e2e-'));
 const homes = { A: path.join(tmp, 'A'), B: path.join(tmp, 'B') };

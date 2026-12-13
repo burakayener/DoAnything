@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { homeDir } from "../host/store.ts";
+import { homeDir } from "../shared/home.ts";
 import { writeConfig } from "../host/sync.ts";
 
 const serverDir = import.meta.dirname;

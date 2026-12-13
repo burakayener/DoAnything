@@ -4,10 +4,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
-import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import * as store from './store.ts';
 import { VERDICTS, writeHeader } from '../shared/userscript.ts';
 import { checkUrl, conflictIds, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
+import { errMsg } from '../shared/error.ts';
 
 const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
@@ -69,7 +69,7 @@ async function pickBrowser(): Promise<store.Browser> {
   return up[0] ?? fail(notConnected());
 }
 
-const timeoutMs = (Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS) + 2000;
+const timeoutMs = store.requestTimeoutMs() + 2000;
 
 async function call(req: Record<string, unknown>): Promise<unknown> {
   const path = store.sockPath(await pickBrowser());
@@ -171,6 +171,49 @@ async function sync(a: string[]): Promise<void> {
     return runSync();
   }
   fail('usage: da sync [setup <url> | status]');
+}
+
+async function startBrowser(a: string[]): Promise<void> {
+  const o: Record<string, string | undefined> = {};
+  let app: string | undefined;
+  for (let i = 1; i < a.length; i++) {
+    if (a[i] === '--restart') o.restart = '1';
+    else if (['--install', '--port', '--bin', '--profile'].includes(a[i]!)) o[a[i]!.slice(2)] = a[++i] ?? fail(`${a[i - 1]} needs a value`);
+    else if (!a[i]!.startsWith('--') && !app) app = a[i];
+    else fail('usage: da start [app] [--restart] [--install <xpi>] [--port n] [--bin path]');
+  }
+  const port = o.port === undefined ? undefined : Number(o.port);
+  if (port !== undefined && !(port > 0 && port < 65536)) fail('--port must be 1-65535');
+  return (await import('../firefox/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
+}
+
+async function runDoctor(a: string[]): Promise<void> {
+  const hi = a.indexOf('--home');
+  const home = path.resolve(hi > 0 ? (a[hi + 1] ?? fail('--home needs a value')) : os.homedir());
+  const { doctor } = await import('./doctor.ts');
+  const { installed, onPath } = await import('../firefox/apps.ts');
+  const { readConfig } = await import('../firefox/config.ts');
+  const { defaultProfile } = await import('../firefox/profile.ts');
+  const cfg = readConfig();
+  const r = await doctor({
+    home,
+    platform: process.platform,
+    geckoApps: installed({ home, platform: process.platform, exists: fs.existsSync, onPath }),
+    ports: Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, v.port])),
+    exists: fs.existsSync,
+    read: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
+    profile: defaultProfile,
+    sock: alive,
+    status: async (b) => { wanted = b; try { return (await call({ op: 'status' })) as never; } catch { return undefined; } },
+    remote: (await import('../firefox/launch.ts')).defaultDeps().remote,
+    node: process.versions.node,
+    daOnPath: !!onPath('da'),
+    repoVersion: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'extension', 'package.json'), 'utf8')).version,
+    syncConfigured: syncConfigured(),
+  });
+  console.log(r.lines.join('\n'));
+  console.log(r.ok ? 'all good' : 'some checks failed; run the FIX commands above');
+  if (!r.ok) process.exitCode = 1;
 }
 
 async function main(a: string[]): Promise<void> {
@@ -291,48 +334,10 @@ async function main(a: string[]): Promise<void> {
       console.log(formatDiff(diffCaptures(load(arg(a, 1, 'net-diff <a.json> <b.json>')), load(arg(a, 2, 'net-diff <a.json> <b.json>')))));
       return;
     }
-    case 'start': {
-      const o: Record<string, string | undefined> = {};
-      let app: string | undefined;
-      for (let i = 1; i < a.length; i++) {
-        if (a[i] === '--restart') o.restart = '1';
-        else if (['--install', '--port', '--bin', '--profile'].includes(a[i]!)) o[a[i]!.slice(2)] = a[++i] ?? fail(`${a[i - 1]} needs a value`);
-        else if (!a[i]!.startsWith('--') && !app) app = a[i];
-        else fail('usage: da start [app] [--restart] [--install <xpi>] [--port n] [--bin path]');
-      }
-      const port = o.port === undefined ? undefined : Number(o.port);
-      if (port !== undefined && !(port > 0 && port < 65536)) fail('--port must be 1-65535');
-      return (await import('../firefox/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
-    }
-    case 'doctor': {
-      const hi = a.indexOf('--home');
-      const home = path.resolve(hi > 0 ? (a[hi + 1] ?? fail('--home needs a value')) : os.homedir());
-      const { doctor } = await import('./doctor.ts');
-      const { installed } = await import('../firefox/apps.ts');
-      const { readConfig } = await import('../firefox/config.ts');
-      const { defaultProfile } = await import('../firefox/profile.ts');
-      const cfg = readConfig();
-      const r = await doctor({
-        home,
-        platform: process.platform,
-        geckoApps: installed({ home, platform: process.platform, exists: fs.existsSync, onPath: (b) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, b)).find((p) => fs.existsSync(p)) }),
-        ports: Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, v.port])),
-        exists: fs.existsSync,
-        read: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
-        profile: defaultProfile,
-        sock: alive,
-        status: async (b) => { wanted = b; try { return (await call({ op: 'status' })) as never; } catch { return undefined; } },
-        remote: (await import('../firefox/launch.ts')).defaultDeps().remote,
-        node: process.versions.node,
-        daOnPath: (process.env.PATH ?? '').split(path.delimiter).some((d) => fs.existsSync(path.join(d, 'da'))),
-        repoVersion: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'extension', 'package.json'), 'utf8')).version,
-        syncConfigured: syncConfigured(),
-      });
-      console.log(r.lines.join('\n'));
-      console.log(r.ok ? 'all good' : 'some checks failed; run the FIX commands above');
-      if (!r.ok) process.exitCode = 1;
-      return;
-    }
+    case 'start':
+      return startBrowser(a);
+    case 'doctor':
+      return runDoctor(a);
     case 'sync':
       return sync(a);
     case 'ls':
@@ -380,6 +385,6 @@ function takeBrowser(a: string[]): string[] {
 }
 
 Promise.resolve().then(() => main(takeBrowser(process.argv.slice(2)))).catch((e) => {
-  console.error(`da: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}`);
+  console.error(`da: ${errMsg(e).split('\n')[0]}`);
   process.exit(1);
 });

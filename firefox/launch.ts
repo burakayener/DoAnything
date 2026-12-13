@@ -4,6 +4,7 @@ import path from 'node:path';
 import { APPS, installed, type App, type Found } from './apps.ts';
 import { readConfig, writeConfig } from './config.ts';
 import { connectBidi, openSession } from './bidi.ts';
+import { errMsg } from '../shared/error.ts';
 
 export interface Opts { app?: string; restart?: boolean; install?: string; port?: number; bin?: string; profile?: string }
 
@@ -115,7 +116,7 @@ export async function start(opts: Opts, d: Deps = defaultDeps()): Promise<void> 
     } catch (e) {
       const mac = process.platform === 'darwin';
       const [cmd, args] = mac ? ['open', ['-a', a.name, xpi]] : [a.bin, [xpi]];
-      d.log(`install failed: ${(e as Error).message}\nInstall it by hand: ${[cmd, ...args].join(' ')}`);
+      d.log(`install failed: ${errMsg(e)}\nInstall it by hand: ${[cmd, ...args].join(' ')}`);
       if (d.isTTY) d.run(cmd as string, args as string[]);
     }
   }

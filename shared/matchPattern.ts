@@ -46,15 +46,7 @@ export function runsHere(r: Rules, url: string): boolean {
 
 export const matchPattern = (pattern: string, url: string): boolean => runsHere({ matches: [pattern] }, url);
 
-export function matchesAny(patterns: string[], url: string): boolean {
-  return patterns.some((p) => matchPattern(p, url));
-}
-
-export const globMatch = (glob: string, url: string): boolean => runsHere({ matches: [], anyOf: true, includeGlobs: [glob] }, url);
-
 type Where = Rules & { excludeMatches: string[] };
-export const runsAt = (s: Where, url: string): boolean => runsHere(s, url);
-
 // ---- site scoping (manager and popup) ----
 // The sites a person reads: a script narrowed by @include globs shows the globs, not "every site"; regexes show verbatim.
 export const shownSites = <T extends Where>(s: T): T =>

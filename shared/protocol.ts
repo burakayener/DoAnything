@@ -1,5 +1,8 @@
 export const EVAL_RESULT_CAP = 100_000;
 export const REQUEST_TIMEOUT_MS = 10_000;
+// How long a debugger/session stays attached when idle: after a one-shot command, and while watching (net, console).
+export const ONE_SHOT_MS = 2 * 60_000;
+export const WATCH_MS = 15 * 60_000;
 
 // `requires` and `resources` are the downloaded @require/@resource files; `error` is set while they cannot be had.
 export type ScriptFile = { id: string; code: string; enabled: boolean; requires?: string[]; resources?: Record<string, { mime: string; b64: string }>; error?: string };

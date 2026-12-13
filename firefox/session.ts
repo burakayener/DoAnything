@@ -1,19 +1,18 @@
+import { ONE_SHOT_MS, WATCH_MS } from '../shared/protocol.ts';
 import type { LocateResult } from '../shared/protocol.ts';
 import { createBidiConsole } from './console.ts';
 import { createBidiNetLog } from './netlog.ts';
 import { APPS, type App } from './apps.ts';
 import { portFor } from './config.ts';
 import { openSession, type Bidi, type BidiEvent } from './bidi.ts';
+import { errMsg } from '../shared/error.ts';
 
-const ONE_SHOT_MS = 2 * 60_000;
-const WATCH_MS = 15 * 60_000;
 const COLLECTOR_BYTES = 20_000_000;
 const EVENTS = ['network.beforeRequestSent', 'network.responseStarted', 'network.responseCompleted', 'network.fetchError', 'log.entryAdded'];
 export const LOCATE_EXPR = "globalThis[Symbol.for('doanything.locate')]";
 const CLEAR_EXPR = "delete globalThis[Symbol.for('doanything.locate')]";
 // the nonce is page-visible, so a match must also show the URL the extension saw (hash may change between the reads)
 const sameUrl = (a: unknown, b: string) => typeof a === 'string' && a.split('#')[0] === b.split('#')[0];
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Located = LocateResult & { context: string };
 export type Tab = {
@@ -171,7 +170,8 @@ export function createGecko(open: () => Promise<Opened>) {
     touch(s);
   }
 
-  async function scan(nonce: string, url: string): Promise<string> {
+  // The context holding the nonce, or undefined when none or several do.
+  async function scan(nonce: string, url: string): Promise<string | undefined> {
     const { contexts } = await send('browsingContext.getTree', { maxDepth: 0 });
     const hits = await Promise.all((Array.isArray(contexts) ? contexts : []).map(async (c: any) => {
       try {
@@ -180,8 +180,7 @@ export function createGecko(open: () => Promise<Opened>) {
       } catch { return undefined; } // pages scripts cannot reach (about:, extension pages) never match
     }));
     const found = hits.filter((c): c is string => !!c);
-    if (found.length !== 1) throw new Error(`could not match tab to a browsing context; reload the tab and retry`);
-    return found[0]!;
+    return found.length === 1 ? found[0] : undefined;
   }
   const clearNonce = (context: string) => send('script.evaluate', { expression: CLEAR_EXPR, target: { context }, awaitPromise: false }).catch(() => {});
 
@@ -204,7 +203,8 @@ export function createGecko(open: () => Promise<Opened>) {
       if (!context) cache.delete(r.tabId);
     }
     if (!context) {
-      try { context = await scan(r.nonce, r.url); } catch { throw fail(); }
+      context = await scan(r.nonce, r.url);
+      if (!context) throw fail();
       cache.set(r.tabId, context);
     }
     await clearNonce(context);

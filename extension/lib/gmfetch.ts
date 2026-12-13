@@ -1,3 +1,5 @@
+import { errMsg } from '../../shared/error.ts';
+
 // GM_download files are fetched in a document (Chrome: the offscreen page, Gecko: the event page) with no redirect
 // followed, as GM_xmlhttpRequest does, and handed to downloads as a blob URL: downloads would follow a redirect to
 // a host @connect never allowed, and a service worker cannot make a blob URL.
@@ -21,7 +23,7 @@ export function dispositionName(h: string | null): string {
 
 export async function fetchBlobUrl(href: string): Promise<{ url: string; name: string }> {
   const r = await fetch(href, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(FETCH_MS) }).catch((e) => {
-    throw new Error(e?.name === 'TimeoutError' ? `took over ${FETCH_MS / 60_000} minutes` : `request failed (redirects are not followed): ${e instanceof Error ? e.message : e}`);
+    throw new Error(e?.name === 'TimeoutError' ? `took over ${FETCH_MS / 60_000} minutes` : `request failed (redirects are not followed): ${errMsg(e)}`);
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const url = URL.createObjectURL(await r.blob());

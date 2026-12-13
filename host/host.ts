@@ -1,17 +1,16 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
-import { DEVTOOLS_OPS, EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
+import { DEVTOOLS_OPS, EXTENSION_OPS } from '../shared/protocol.ts';
 import type { LocateResult, Push, ScriptFile } from '../shared/protocol.ts';
-import { withAssets } from './assets.ts';
+import { MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
 import * as store from './store.ts';
 import { lockedSync, syncConfigured } from './sync.ts';
+import { errMsg } from '../shared/error.ts';
 
 // stdout is reserved for native-messaging frames: log to stderr only.
 const log = (...a: unknown[]) => console.error('[da-host]', ...a);
-const PUSH_LIMIT = 900_000;
-// Test-only override, kept tiny.
-const timeoutMs = Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS;
+const timeoutMs = store.requestTimeoutMs();
 
 const send = (msg: unknown) => process.stdout.write(encodeFrame(msg));
 
@@ -39,7 +38,7 @@ function push(): void {
   let size = 0;
   for (const s of scripts) {
     const n = Buffer.byteLength(JSON.stringify(s)) + 1;
-    if (size + n > PUSH_LIMIT && batches.at(-1)!.length) (batches.push([]), (size = 0));
+    if (size + n > MAX_NATIVE_MESSAGE && batches.at(-1)!.length) (batches.push([]), (size = 0));
     batches.at(-1)!.push(s);
     size += n;
   }
@@ -70,7 +69,7 @@ async function trySync(): Promise<void> {
     const r = await lockedSync();
     if (r && (r.pushed || r.pulled || r.conflicts || r.errors.length)) log('sync', JSON.stringify(r));
   } catch (e) {
-    log('sync failed', e instanceof Error ? e.message : e);
+    log('sync failed', errMsg(e));
   } finally {
     syncing = false;
   }
@@ -106,7 +105,7 @@ function handleHostRequest(m: { id: number; op: string; scriptId?: string; code?
     else throw new Error(`unknown op: ${m.op}`);
     send({ id: m.id, ok: true, result });
   } catch (e) {
-    send({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+    send({ id: m.id, ok: false, error: errMsg(e) });
   }
 }
 
@@ -184,7 +183,7 @@ const server = net.createServer((sock) => {
         void driver
           .then((d) => d!.handle(req))
           .then((result) => settle(id, { ok: true, result: result ?? null }))
-          .catch((e) => settle(id, { ok: false, error: e instanceof Error ? e.message : String(e) }));
+          .catch((e) => settle(id, { ok: false, error: errMsg(e) }));
     }
   });
   const drop = () => {

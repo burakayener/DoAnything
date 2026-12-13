@@ -1,16 +1,14 @@
 import { formatAx } from '../../shared/ax.ts';
 import type { AXNode } from '../../shared/ax.ts';
 import { formatCoverage } from '../../shared/coverage.ts';
-import { frameUrls, grepSource, keyList, PAGE_INFO, sourceLine } from '../../shared/page.ts';
-import { EVAL_RESULT_CAP, INSPECT_OPS } from '../../shared/protocol.ts';
+import { cap, frameUrls, inspectReport, noMatch, pickScript, PAGE_INFO, readSource, sourceLine } from '../../shared/page.ts';
+import type { Script } from '../../shared/page.ts';
+import { INSPECT_OPS } from '../../shared/protocol.ts';
 import type { ExtensionRequest } from '../../shared/protocol.ts';
 import { withSession } from './cdp.ts';
 import type { CdpSession } from './cdp.ts';
 
 type Req = Extract<ExtensionRequest, { op: (typeof INSPECT_OPS)[number] }>;
-
-type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
-const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
 
 async function evaluate(s: CdpSession, expression: string): Promise<any> {
   const r = await s.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -48,26 +46,13 @@ async function inspect(s: CdpSession): Promise<string> {
   const urls = frameUrls(frameTree);
   const { cookies } = await s.send('Network.getCookies', { urls: [...new Set(urls)].filter((u) => /^https?:/.test(u)) });
   const nScripts = await withDebugger(s, async (sc) => sc.length);
-  const out = [
-    `url: ${info.url}`,
-    `title: ${info.title}`,
-    `frames: ${urls.length}`,
-    `scripts: ${nScripts}`,
-    keyList('localStorage', info.local),
-    keyList('sessionStorage', info.session),
-    `cookies: ${cookies.length}`,
-    ...cookies.slice(0, 100).map((c: any) => `  ${c.name}  ${c.domain}${c.httpOnly ? '  httpOnly' : ''}`),
-    `serviceWorkers: ${info.sw.length ? info.sw.join(', ') : 0}`,
-    `resources: ${Object.entries(info.res).map(([k, v]) => `${k} ${v}`).join(', ') || 0}`,
-  ];
-  if (info.mcp) out.push(`webmcp tools: ${info.mcp.length ? info.mcp.join(', ') : 0}`);
-  return out.join('\n');
+  return inspectReport(info, urls.length, nScripts, cookies);
 }
 
 async function nodeOf(s: CdpSession, selector: string): Promise<number> {
   const { root } = await s.send('DOM.getDocument', { depth: 0 });
   const { nodeId } = await s.send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  if (!nodeId) throw new Error(`no element matches ${selector}`);
+  if (!nodeId) throw new Error(noMatch(selector));
   return nodeId;
 }
 
@@ -123,17 +108,8 @@ async function ax(s: CdpSession, selector?: string): Promise<string> {
 
 async function source(s: CdpSession, query: string, grep?: string, range?: string): Promise<string> {
   return withDebugger(s, async (scripts) => {
-    const hits = scripts.filter((x) => x.id === query);
-    if (!hits.length) hits.push(...scripts.filter((x) => x.url.includes(query)));
-    if (!hits.length) throw new Error(`no script matches "${query}" (run "da sources")`);
-    if (hits.length > 1 && !hits.every((h) => h.url === hits[0]!.url)) throw new Error(`"${query}" is ambiguous:\n${hits.slice(0, 20).map(sourceLine).join('\n')}`);
-    const { scriptSource } = await s.send('Debugger.getScriptSource', { scriptId: hits[0]!.id });
-    if (grep) return cap(grepSource(scriptSource, new RegExp(grep)));
-    const lines: string[] = scriptSource.split('\n');
-    const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
-    if (range && !m) throw new Error('--lines must look like a:b');
-    const [a, b] = m ? [Number(m[1]), Number(m[2])] : [1, 200];
-    return cap(lines.slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n'));
+    const { scriptSource } = await s.send('Debugger.getScriptSource', { scriptId: pickScript(scripts, query).id });
+    return readSource(scriptSource, grep, range);
   });
 }
 

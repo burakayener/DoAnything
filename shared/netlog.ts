@@ -189,6 +189,19 @@ const pretty = (s: string) => {
   }
 };
 
+export type BodyData = { body: string; base64Encoded: boolean };
+const TEXTY = /text|json|xml|javascript|html|x-www-form|svg/i;
+export const decodeBase64 = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+
+// The `da req` response-body text for fetched data: null = no longer available, { err } = the fetch failed.
+export function describeBody(r: BodyData | { err: string } | null, mimeType?: string): string {
+  if (!r) return '(body no longer available)';
+  if ('err' in r) return `(body unavailable: ${r.err})`;
+  if (!r.base64Encoded) return r.body;
+  if (TEXTY.test(mimeType ?? '')) return decodeBase64(r.body);
+  return `(binary ${mimeType ?? 'data'}, ${r.body.length} base64 chars omitted)`;
+}
+
 // Text for `da req`. `body` is the already-decoded response body (caller handles base64).
 export function formatDetail(e: NetEntry, o: { raw?: boolean; body?: string; frames?: WsFrame[] } = {}): string {
   const hdrs = (h: Headers | undefined) => Object.entries(redactHeaders(h, o.raw)).map(([k, v]) => `  ${k}: ${v}`);

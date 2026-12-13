@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Status } from '../../shared/sync.ts';
+import { errMsg } from '../../shared/error.ts';
+import { readStatus, readUpdates, STATUS_KEY, UPDATES_KEY } from '../lib/status.ts';
+import type { Updates } from '../lib/status.ts';
 
 export type Action =
   | { op: 'write'; scriptId: string; code: string; startOff?: boolean }
@@ -13,17 +16,16 @@ export async function send(action: Action): Promise<string | null> {
     const r = await chrome.runtime.sendMessage(action);
     return r?.ok ? null : (r?.error ?? 'no response from background');
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    return errMsg(e);
   }
 }
 
-// Newer versions the background found (never applied without review): script id -> version and source.
-export function useUpdates(): Record<string, { version: string; url: string }> {
-  const [u, setU] = useState({});
+export function useUpdates(): Updates {
+  const [u, setU] = useState<Updates>({});
   useEffect(() => {
-    const read = () => chrome.storage.local.get('updates').then((v) => setU(v.updates ?? {}));
+    const read = () => readUpdates().then(setU);
     void read();
-    const on = (c: Record<string, unknown>, area: string) => area === 'local' && 'updates' in c && void read();
+    const on = (c: Record<string, unknown>, area: string) => area === 'local' && UPDATES_KEY in c && void read();
     chrome.storage.onChanged.addListener(on);
     return () => chrome.storage.onChanged.removeListener(on);
   }, []);
@@ -37,9 +39,9 @@ export function useStatus(): Status | null {
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => {
     let alive = true;
-    chrome.storage.session.get('status').then((v) => alive && setStatus((v.status as Status) ?? EMPTY));
+    readStatus().then((v) => alive && setStatus(v ?? EMPTY));
     const onChange = (c: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === 'session' && c.status) setStatus((c.status.newValue as Status) ?? EMPTY);
+      if (area === 'session' && c[STATUS_KEY]) setStatus((c[STATUS_KEY].newValue as Status) ?? EMPTY);
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => {

@@ -1,17 +1,23 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { dataDirIn, homeDir } from '../shared/home.ts';
 import { isValidId, parseHeader } from '../shared/userscript.ts';
+import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
 
 const EXT = '.user.js';
 const OFF = '.disabled';
 
-export const homeDir = () => process.env.DOANYTHING_HOME || path.join(os.homedir(), '.doanything');
 export const scriptsDir = () => path.join(homeDir(), 'scripts');
 export const BROWSERS = ['chrome', 'zen', 'firefox'] as const;
 export type Browser = (typeof BROWSERS)[number];
+// What `./install.sh` writes and `da doctor` checks: the native host launchers and Firefox's manifest folder.
+export const launcherPath = (home: string, name: 'host' | 'host-gecko') => path.join(dataDirIn(home), 'bin', name);
+export const geckoManifestDir = (home: string, platform: NodeJS.Platform) =>
+  platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Mozilla', 'NativeMessagingHosts') : path.join(home, '.mozilla', 'native-messaging-hosts');
+// Test-only override of how long a request may wait for the extension.
+export const requestTimeoutMs = () => Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS;
 export const sockPath = (b: Browser = 'chrome') => path.join(homeDir(), b === 'chrome' ? 'da.sock' : `da-${b}.sock`);
 
 const parentComm = () => execFileSync('ps', ['-o', 'comm=', '-p', String(process.ppid)], { encoding: 'utf8' });

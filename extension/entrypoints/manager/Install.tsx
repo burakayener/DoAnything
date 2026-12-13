@@ -5,6 +5,8 @@ import { shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/sync.ts';
 import { EXT_GRANTS, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import type { Meta } from '../../../shared/userscript.ts';
+import { readUpdates, writeUpdates } from '../../lib/status.ts';
+import { errMsg } from '../../../shared/error.ts';
 
 const MAX = 2 * 1024 * 1024;
 const hosts = (urls: string[]) => [...new Set(urls.map((u) => new URL(u).hostname))].join(', ');
@@ -48,7 +50,7 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
       const p = parseHeader(code);
       if (!p.ok) throw new Error(`This is not a userscript DoAnything can run: ${p.error}.`);
       setGot({ code, meta: p.meta });
-    })().catch((e) => setGot({ error: e instanceof Error ? e.message : String(e) }));
+    })().catch((e) => setGot({ error: errMsg(e) }));
   }, [url]);
 
   if (!got) return <p className="text-muted">Loading the script…</p>;
@@ -70,9 +72,9 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
     const err = await send({ op: 'write', scriptId: id, code: kept, startOff });
     setBusy(false);
     if (err) return setError(err);
-    const { updates = {} } = await chrome.storage.local.get('updates');
-    delete (updates as Record<string, unknown>)[id];
-    await chrome.storage.local.set({ updates });
+    const updates = await readUpdates();
+    delete updates[id];
+    await writeUpdates(updates);
     onInstalled(id);
   };
 

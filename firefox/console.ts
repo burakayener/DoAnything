@@ -1,4 +1,4 @@
-import { CONSOLE_MAX, type ConsoleEntry } from '../shared/consolelog.ts';
+import { CONSOLE_MAX, createConsoleLog, type ConsoleEntry } from '../shared/consolelog.ts';
 
 type P = any;
 const LINE_BASE = 1; // BiDi lineNumber is 0-based (verified on Zen)
@@ -53,14 +53,4 @@ export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
   return { level, text: js && f ? `Uncaught ${base}` : base, ...(typeof f?.url === 'string' && f.url ? { url: f.url, line: (line ?? 0) + LINE_BASE } : {}) };
 }
 
-export function createBidiConsole(max = CONSOLE_MAX) {
-  let list: ConsoleEntry[] = [];
-  return {
-    handle(method: string, params: P) {
-      const e = toConsoleEntry(method, params);
-      if (e) (list.push(e), list.length > max && list.shift());
-    },
-    entries: () => list.slice(),
-    clear: () => void (list = []),
-  };
-}
+export const createBidiConsole = (max = CONSOLE_MAX) => createConsoleLog(max, toConsoleEntry);

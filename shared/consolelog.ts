@@ -54,14 +54,22 @@ export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
 
 export const formatConsoleEntry = (e: ConsoleEntry): string => `${e.level}  ${e.text}${e.url ? `  (${e.url}:${e.line})` : ''}`;
 
-export function createConsoleLog(max = CONSOLE_MAX) {
+// `parse` maps a browser event to an entry (CDP by default; Firefox passes its BiDi mapping).
+export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, params: P) => ConsoleEntry | null = toConsoleEntry) {
   let list: ConsoleEntry[] = [];
   return {
     handle(method: string, params: P) {
-      const e = toConsoleEntry(method, params);
+      const e = parse(method, params);
       if (e) (list.push(e), list.length > max && list.shift());
     },
     entries: () => list.slice(),
     clear: () => void (list = []),
   };
+}
+
+// `da console` text; `clear` empties the log after reading.
+export function consoleText(con: ReturnType<typeof createConsoleLog>, clear?: boolean): string {
+  const out = con.entries().map(formatConsoleEntry).join('\n');
+  if (clear) con.clear();
+  return out;
 }
