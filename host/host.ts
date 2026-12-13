@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
-import { EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
-import type { Push, ScriptFile } from '../shared/protocol.ts';
+import { DEVTOOLS_OPS, EXTENSION_OPS, REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
+import type { LocateResult, Push, ScriptFile } from '../shared/protocol.ts';
 import { withAssets } from './assets.ts';
 import * as store from './store.ts';
 import { lockedSync, syncConfigured } from './sync.ts';
@@ -16,7 +16,16 @@ const timeoutMs = Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_M
 const send = (msg: unknown) => process.stdout.write(encodeFrame(msg));
 
 store.ensureDirs();
-const SOCK = store.sockPath(store.hostBrowser());
+const BROWSER = store.hostBrowser();
+const SOCK = store.sockPath(BROWSER);
+
+// Gecko only: devtools ops run over BiDi in this process; the Chrome host never loads the driver.
+type Driver = { handles(op: string): boolean; handle(req: any): Promise<unknown>; shutdown(): Promise<void> };
+const driver: Promise<Driver | undefined> =
+  BROWSER === 'chrome'
+    ? Promise.resolve(undefined)
+    : import('../firefox/driver.ts').then((m) => m.createDriver({ app: BROWSER, askExtension: ask }));
+driver.catch((e) => log('driver failed', e));
 
 // ---- scripts push ----
 let lastPushed = '';
@@ -118,11 +127,31 @@ function settle(id: number, msg: { ok: boolean; result?: unknown; error?: string
   reply(p.sock, { ...msg, id: p.cliId });
 }
 
+// Host-initiated requests to the extension (locate): answered through the same frames, same timeout.
+const asks = new Map<number, { ok: (v: LocateResult) => void; no: (e: Error) => void; timer: NodeJS.Timeout }>();
+function ask(req: { op: 'locate'; tab: number | string }): Promise<LocateResult> {
+  return new Promise((ok, no) => {
+    const id = nextId++;
+    const timer = setTimeout(() => (asks.delete(id), no(new Error('timeout: the extension did not answer'))), timeoutMs);
+    asks.set(id, { ok, no, timer });
+    send({ ...req, id });
+  });
+}
+function settleAsk(id: number, m: { ok?: boolean; result?: unknown; error?: string }): boolean {
+  const a = asks.get(id);
+  if (!a) return false;
+  asks.delete(id);
+  clearTimeout(a.timer);
+  if (m.ok) a.ok(m.result as LocateResult);
+  else a.no(new Error(m.error ?? 'locate failed'));
+  return true;
+}
+
 const decoder = createFrameDecoder((msg) => {
   const m = msg as { id?: number; op?: string; ok?: boolean; result?: unknown; error?: string };
   if (typeof m.id !== 'number') return;
   if (m.op) handleHostRequest(m as Parameters<typeof handleHostRequest>[0]);
-  else settle(m.id, m as { ok: boolean });
+  else if (!settleAsk(m.id, m)) settle(m.id, m as { ok: boolean });
 });
 
 const sockets = new Set<net.Socket>();
@@ -150,7 +179,12 @@ const server = net.createServer((sock) => {
       const id = nextId++;
       const timer = setTimeout(() => settle(id, { ok: false, error: 'timeout: the extension did not answer' }), timeoutMs);
       pending.set(id, { sock, cliId: req.id, timer });
-      send({ ...req, id });
+      if (BROWSER === 'chrome' || !(DEVTOOLS_OPS as readonly string[]).includes(String(req.op))) send({ ...req, id });
+      else
+        void driver
+          .then((d) => d!.handle(req))
+          .then((result) => settle(id, { ok: true, result: result ?? null }))
+          .catch((e) => settle(id, { ok: false, error: e instanceof Error ? e.message : String(e) }));
     }
   });
   const drop = () => {
@@ -182,7 +216,8 @@ function shutdown(): void {
   for (const s of sockets) s.destroy();
   server.close();
   fs.rmSync(SOCK, { force: true });
-  process.exit(0);
+  // BiDi session must end before exit; capped so a stuck browser cannot hold the host.
+  void Promise.race([driver.then((d) => d?.shutdown()).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => process.exit(0));
 }
 
 process.stdin.on('data', (c: Buffer) => {

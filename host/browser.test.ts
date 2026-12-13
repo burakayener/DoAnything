@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import * as store from './store.ts';
 
 const here = import.meta.dirname;
@@ -75,5 +76,36 @@ test('a gecko host listens on its own socket and removes only that', async () =>
   await exited;
   assert.ok(!fs.existsSync(path.join(home, 'da-firefox.sock')));
   assert.ok(fs.existsSync(other));
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('a gecko host locates devtools ops through the extension, forwards the rest', async () => {
+  const home = fs.mkdtempSync('/tmp/da-');
+  const h = spawn(process.execPath, [path.join(here, 'host.ts')], { env: { ...process.env, DOANYTHING_HOME: home, DOANYTHING_BROWSER: 'gecko', DOANYTHING_TIMEOUT_MS: '2000' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const frames: any[] = [];
+  const dec = createFrameDecoder((m) => frames.push(m));
+  h.stdout!.on('data', (d) => dec.push(d));
+  const frame = async (op: string) => {
+    for (let i = 0; i < 100; i++) {
+      const f = frames.find((m) => m.op === op);
+      if (f) return f;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    throw new Error(`no ${op} frame`);
+  };
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(home, 'da-firefox.sock')); i++) await new Promise((r) => setTimeout(r, 50));
+  const net = da(home, ['net', 'a.com', '--browser', 'firefox']);
+  const loc = await frame('locate'); // no BiDi is touched: the locate failure ends the request
+  assert.equal(loc.tab, 'a.com');
+  h.stdin!.write(encodeFrame({ id: loc.id, ok: false, error: 'no tab matches "a.com"' }));
+  const r = await net;
+  assert.equal(r.code, 1);
+  assert.match(r.err, /no tab matches "a.com"/);
+  const tabs = da(home, ['tabs', '--browser', 'firefox']);
+  const t = await frame('tabs');
+  h.stdin!.write(encodeFrame({ id: t.id, ok: true, result: [{ id: 1, url: 'u', title: 't' }] }));
+  assert.equal((await tabs).out, '1\tu\tt\n');
+  h.stdin!.end();
+  await new Promise((r) => h.on('exit', r));
   fs.rmSync(home, { recursive: true, force: true });
 });
