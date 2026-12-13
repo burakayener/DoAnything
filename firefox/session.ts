@@ -38,6 +38,8 @@ export function createGecko(open: () => Promise<Opened>) {
   let sess: Promise<Opened> | undefined;
   const tabs = new Map<number, Tab>(); // bounded by open tabs; removed on every detach
   const cache = new Map<number, string>(); // tabId -> context
+  const parent = new Map<string, string>(); // child context -> parent; entries live until contextDestroyed, so bounded by open frames
+  const top = (c: unknown) => { let x = c; for (let i = 0; i < 32 && parent.has(x as string); i++) x = parent.get(x as string); return x; };
   let endTimer: ReturnType<typeof setTimeout> | undefined;
 
   const reset = () => {
@@ -45,6 +47,7 @@ export function createGecko(open: () => Promise<Opened>) {
     for (const s of tabs.values()) clearTimeout(s.timer);
     tabs.clear();
     cache.clear();
+    parent.clear();
   };
   function scheduleEnd() {
     clearTimeout(endTimer);
@@ -61,13 +64,18 @@ export function createGecko(open: () => Promise<Opened>) {
 
   function dispatch(e: BidiEvent) {
     const ctx = e.params?.context ?? e.params?.source?.context; // log.entryAdded carries it in source
+    if (e.method === 'browsingContext.contextCreated') {
+      if (typeof ctx === 'string' && typeof e.params?.parent === 'string') parent.set(ctx, e.params.parent);
+      return;
+    }
     if (e.method === 'browsingContext.contextDestroyed') {
+      parent.delete(ctx);
       for (const [id, c] of cache) if (c === ctx) cache.delete(id);
       for (const s of [...tabs.values()]) if (s.context === ctx) void detach(s.tabId);
       return;
     }
     for (const s of tabs.values()) {
-      if (!s.watching || s.context !== ctx) continue;
+      if (!s.watching || s.context !== top(ctx)) continue;
       s.net.handle(e.method, e.params);
       s.con.handle(e.method, e.params);
     }
@@ -78,7 +86,7 @@ export function createGecko(open: () => Promise<Opened>) {
       // one global subscription so closed tabs drop their cache and state
       const p = open().then(async (s) => {
         s.bidi.on(dispatch);
-        await s.bidi.send('session.subscribe', { events: ['browsingContext.contextDestroyed'] }).catch(() => {});
+        await s.bidi.send('session.subscribe', { events: ['browsingContext.contextCreated', 'browsingContext.contextDestroyed'] }).catch(() => {});
         return s;
       });
       sess = p;
@@ -153,6 +161,8 @@ export function createGecko(open: () => Promise<Opened>) {
     s.watching = true; // before subscribing so early events are kept
     try {
       s.subscription = (await send('session.subscribe', { events: EVENTS, contexts: [s.context] })).subscription;
+      const { contexts } = await send('browsingContext.getTree', { root: s.context }); // frames that already exist
+      (function walk(c: any) { for (const k of Array.isArray(c?.children) ? c.children : []) { if (typeof k?.context === 'string' && typeof c.context === 'string') parent.set(k.context, c.context); walk(k); } })(contexts?.[0]);
       s.collector = (await send('network.addDataCollector', { dataTypes: ['response', 'request'], maxEncodedDataSize: COLLECTOR_BYTES, contexts: [s.context] })).collector;
     } catch (e) {
       await detach(s.tabId);

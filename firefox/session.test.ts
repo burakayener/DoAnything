@@ -71,12 +71,12 @@ test('locate: contexts scripts cannot reach never match; cache skips the scan; n
   await g.shutdown();
 });
 
-test('session open subscribes once, globally, to contextDestroyed', async () => {
+test('session open subscribes once, globally, to contextCreated and contextDestroyed', async () => {
   const { g, calls } = fake({ a: 'n' });
   await g.locate(5, ask(5, 'n'));
   const subs = calls.filter((c) => c[0] === 'session.subscribe');
   assert.equal(subs.length, 1);
-  assert.deepEqual(subs[0]![1], { events: ['browsingContext.contextDestroyed'] });
+  assert.deepEqual(subs[0]![1], { events: ['browsingContext.contextCreated', 'browsingContext.contextDestroyed'] });
   await g.shutdown();
 });
 
@@ -103,6 +103,15 @@ test('watch routes events by context; log.entryAdded uses source.context; idle d
   emit({ method: 'log.entryAdded', params: { source: { context: 'a' }, type: 'console', method: 'log', level: 'info', text: 'hi' } });
   assert.equal(s.net.entries().length, 1);
   assert.equal(s.con.entries().length, 1);
+  emit({ method: 'browsingContext.contextCreated', params: { context: 'kid', parent: 'a' } });
+  emit({ method: 'browsingContext.contextCreated', params: { context: 'grandkid', parent: 'kid' } });
+  emit({ method: 'network.beforeRequestSent', params: { context: 'grandkid', request: { request: 'r2', url: 'http://a/f', method: 'GET' }, timestamp: 1 } });
+  emit({ method: 'log.entryAdded', params: { source: { context: 'kid' }, type: 'console', method: 'log', level: 'info', text: 'from frame' } });
+  assert.equal(s.net.entries().length, 2);
+  assert.equal(s.con.entries().length, 2);
+  emit({ method: 'browsingContext.contextDestroyed', params: { context: 'kid' } });
+  emit({ method: 'log.entryAdded', params: { source: { context: 'kid' }, type: 'console', method: 'log', level: 'info', text: 'gone' } });
+  assert.equal(s.con.entries().length, 2);
   await sleep(120);
   assert.equal(g.tabs.size, 0);
   assert.equal(s.net.entries().length, 0);
