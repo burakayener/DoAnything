@@ -83,7 +83,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
         ...(ext ? { worldId: f.id } : {}),
         // A gated script's @require code sits in the wrapper, in the body's scope like Tampermonkey, so it never runs where the gate says no.
         js: where
-          ? [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n'), gm, where) }]
+          ? [{ code: wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where) }]
           : [...(f.requires ?? []).map((code) => ({ code })), { code: wrapScript(f.id, f.code, gm) }],
       });
     }

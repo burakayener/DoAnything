@@ -50,8 +50,9 @@ test('capResult', () => {
 });
 
 test('buildState: a gated script has one js entry, require after the gate and in the body scope', () => {
-  const code = `// ==UserScript==\n// @name N\n// @include /^https:\\/\\/a\\.com\\//\n// ==/UserScript==\nglobalThis.out = Lib + 1;`;
-  const { regs } = buildState([{ id: 's', code, enabled: true, requires: ['const Lib = 41;'] }]);
+  const code = `// ==UserScript==\n// @name N\n// @include /^https:\\/\\/a\\.com\\//\n// ==/UserScript==\n(() => { globalThis.out = Lib + 1; })();`;
+  // no semicolon after the require and a body starting with `(`: must not become a call
+  const { regs } = buildState([{ id: 's', code, enabled: true, requires: ['const Lib = (() => 41)()'] }]);
   assert.deepEqual(regs[0]!.matches, ['*://*/*']);
   assert.equal(regs[0]!.js!.length, 1);
   const js = regs[0]!.js![0]!.code;
