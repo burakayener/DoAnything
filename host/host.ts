@@ -23,7 +23,7 @@ type Driver = { handle(req: any): Promise<unknown>; shutdown(): Promise<void> };
 const driver: Promise<Driver | undefined> =
   BROWSER === 'chrome'
     ? Promise.resolve(undefined)
-    : import('../firefox/driver.ts').then((m) => m.createDriver({ app: BROWSER, askExtension: ask }));
+    : import('../gecko/driver.ts').then((m) => m.createDriver({ app: BROWSER, askExtension: ask }));
 driver.catch((e) => log('driver failed', e));
 
 // ---- scripts push ----

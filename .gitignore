@@ -5,5 +5,4 @@ dist/
 *.pem
 .DS_Store
 .hallmark/
-firefox/dist/
 .env

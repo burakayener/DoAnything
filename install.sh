@@ -42,9 +42,9 @@ else
 fi
 rm -f "$ZIP"
 
-# Browsers found (same detection as host/install.ts): chrome via its data dir, gecko via firefox/apps.ts.
+# Browsers found (same detection as host/install.ts): chrome via its data dir, gecko via gecko/apps.ts.
 has() { echo "$GECKO" | grep -qx "$1"; }
-GECKO=$(node -e 'import("./firefox/apps.ts").then(m=>{for(const a of m.installed())console.log(a.app)})')
+GECKO=$(node -e 'import("./gecko/apps.ts").then(m=>{for(const a of m.installed())console.log(a.app)})')
 UNSIGNED=""
 case " $* " in *" --allow-unsigned "*) UNSIGNED=1 ;; esac
 if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
@@ -54,10 +54,10 @@ if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
 fi
 node host/install.ts "$@" ${UNSIGNED:+--allow-unsigned}
 
-XPI="$ROOT/firefox/dist/doanything-$VERSION-unsigned.xpi"
-SIGNED="$ROOT/firefox/dist/doanything-$VERSION.xpi"
+XPI="$ROOT/dist/doanything-$VERSION-unsigned.xpi"
+SIGNED="$ROOT/dist/doanything-$VERSION.xpi"
 if [ -n "$GECKO" ]; then
-  mkdir -p firefox/dist
+  mkdir -p dist
   rm -f "$XPI" "$SIGNED"
   [ -n "$HOME_GIVEN" ] || [ -z "$URL" ] || curl -fsSL -o "$SIGNED" "$REL/doanything-$VERSION.xpi" 2>/dev/null || rm -f "$SIGNED"
   if [ -n "$PREBUILT" ]; then

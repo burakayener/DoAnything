@@ -1,5 +1,5 @@
 {
-  "name": "@doanything/firefox",
+  "name": "@doanything/gecko",
   "private": true,
   "type": "module",
   "scripts": { "typecheck": "tsc -p ." }

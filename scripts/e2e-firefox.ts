@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end in a real Zen (temp profile, temp DOANYTHING_HOME, free port). See docs/PLAN-3.md step 14.
+// End-to-end in a real Zen (temp profile, temp DOANYTHING_HOME, free port).
 // Zen ignores $HOME for native messaging (spike 0.10), so this TEMPORARILY writes the real Gecko host manifest
 // and removes exactly what it created in a finally and on signals.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { HOST_NAME } from '../shared/constants.ts';
 import { dataDirIn } from '../shared/home.ts';
-import { connectBidi, newSession } from '../firefox/bidi.ts';
+import { connectBidi, newSession } from '../gecko/bidi.ts';
 import { check, eq, results, sleep, until } from './harness.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');

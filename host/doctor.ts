@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
-import type { Found } from '../firefox/apps.ts';
+import type { Found } from '../gecko/apps.ts';
 import { geckoManifestDir, launcherPath } from './store.ts';
 import type { Browser } from './store.ts';
 

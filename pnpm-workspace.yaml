@@ -2,7 +2,7 @@ packages:
   - shared
   - host
   - extension
-  - firefox
+  - gecko
   - server
   - scripts
 allowBuilds:

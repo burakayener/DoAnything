@@ -185,16 +185,16 @@ async function startBrowser(a: string[]): Promise<void> {
   }
   const port = o.port === undefined ? undefined : Number(o.port);
   if (port !== undefined && !(port > 0 && port < 65536)) fail('--port must be 1-65535');
-  return (await import('../firefox/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
+  return (await import('../gecko/launch.ts')).start({ app, restart: !!o.restart, install: o.install, port, bin: o.bin, profile: o.profile });
 }
 
 async function runDoctor(a: string[]): Promise<void> {
   const hi = a.indexOf('--home');
   const home = path.resolve(hi > 0 ? (a[hi + 1] ?? fail('--home needs a value')) : os.homedir());
   const { doctor } = await import('./doctor.ts');
-  const { installed, onPath } = await import('../firefox/apps.ts');
-  const { readConfig } = await import('../firefox/config.ts');
-  const { defaultProfile } = await import('../firefox/profile.ts');
+  const { installed, onPath } = await import('../gecko/apps.ts');
+  const { readConfig } = await import('../gecko/config.ts');
+  const { defaultProfile } = await import('../gecko/profile.ts');
   const cfg = readConfig();
   const r = await doctor({
     home,
@@ -206,7 +206,7 @@ async function runDoctor(a: string[]): Promise<void> {
     profile: defaultProfile,
     sock: alive,
     status: async (b) => { wanted = b; try { return (await call({ op: 'status' })) as never; } catch { return undefined; } },
-    remote: (await import('../firefox/launch.ts')).defaultDeps().remote,
+    remote: (await import('../gecko/launch.ts')).defaultDeps().remote,
     node: process.versions.node,
     daOnPath: !!onPath('da'),
     repoVersion: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'extension', 'package.json'), 'utf8')).version,

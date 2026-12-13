@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// End-to-end in a real Chrome for Testing. Run `pnpm build` first. See docs/PLAN.md step 7.
+// End-to-end in a real Chrome for Testing. Run `pnpm build` first.
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';

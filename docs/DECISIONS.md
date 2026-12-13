@@ -1,6 +1,6 @@
 # Decisions and roadmap
 
-Only the decisions taken and why. The details are in PLAN.md (phase 1), PLAN-2.md (phase 2) and PLAN-3.md (phase 3).
+Only the decisions taken and why. The phase plans behind them are in git history (removed in the repo-structure cleanup).
 
 ## Decisions
 
@@ -18,7 +18,7 @@ Only the decisions taken and why. The details are in PLAN.md (phase 1), PLAN-2.m
 
 ### Zen / Firefox (phase 3)
 - **Zen is the first target, Firefox release the second.**
-- **Gecko has no CDP, so devtools ops go through WebDriver BiDi from the native host** (the `firefox/` package). The extension cannot reach BiDi.
+- **Gecko has no CDP, so devtools ops go through WebDriver BiDi from the native host** (the `gecko/` package). The extension cannot reach BiDi.
 - **There is one WXT extension, built twice** (`chrome-mv3`, `firefox-mv3`), rather than a second extension package.
 - **Setup is easy:** `./install.sh` plus one click, `da start` for remote control, and `da doctor` to say what is broken.
 - **Zen uses an unsigned XPI** (Zen honors `xpinstall.signatures.required=false`). Firefox release uses an AMO-signed XPI.

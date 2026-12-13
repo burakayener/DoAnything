@@ -10,4 +10,4 @@ const run = (cmd: string, args: string[]) => {
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 run('pnpm', ['build']);
-run('pnpm', ['exec', 'web-ext', 'sign', '--channel', 'unlisted', '--source-dir', 'extension/.output/firefox-mv3', '--artifacts-dir', 'firefox/dist']);
+run('pnpm', ['exec', 'web-ext', 'sign', '--channel', 'unlisted', '--source-dir', 'extension/.output/firefox-mv3', '--artifacts-dir', 'dist']);
