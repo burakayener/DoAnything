@@ -40,18 +40,36 @@ const HELP = `da - DoAnything CLI
   da review <id> safe|caution|risky <note>  record your security verdict on a script from a link (shown to the user)
   da sync                      sync scripts with your server once: pushed/pulled/conflicts
   da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
-  da sync status               last sync time/result/error and open <id>-conflict scripts`;
+  da sync status               last sync time/result/error and open <id>-conflict scripts
+  --browser chrome|zen|firefox  (anywhere, or env DA_BROWSER) pick the browser when several are connected`;
 
 class Fail extends Error {}
 const fail = (m: string): never => {
   throw new Fail(m);
 };
 
+let wanted: store.Browser | undefined;
+const alive = (b: store.Browser) =>
+  new Promise<boolean>((r) => {
+    const s = net.connect(store.sockPath(b));
+    s.on('connect', () => (s.destroy(), r(true)));
+    s.on('error', () => r(false));
+  });
+const notConnected = (b?: string) => `DoAnything is not connected to ${b ?? 'a browser'}: run "da doctor"`;
+
+async function pickBrowser(): Promise<store.Browser> {
+  if (wanted) return (await alive(wanted)) ? wanted : fail(notConnected(wanted));
+  const up = (await Promise.all(store.BROWSERS.map(async (b) => ((await alive(b)) ? b : null)))).filter((b) => b !== null);
+  if (up.length > 1) fail(`several browsers are connected (${up.join(', ')}): pass --browser <name>`);
+  return up[0] ?? fail(notConnected());
+}
+
 const timeoutMs = (Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS) + 2000;
 
-function call(req: Record<string, unknown>): Promise<unknown> {
+async function call(req: Record<string, unknown>): Promise<unknown> {
+  const path = store.sockPath(await pickBrowser());
   return new Promise((resolve, reject) => {
-    const sock = net.connect(store.sockPath());
+    const sock = net.connect(path);
     let buf = '';
     const timer = setTimeout(() => (sock.destroy(), reject(new Fail('timeout waiting for the host'))), timeoutMs);
     const done = (f: () => void) => (clearTimeout(timer), sock.destroy(), f());
@@ -69,7 +87,7 @@ function call(req: Record<string, unknown>): Promise<unknown> {
         reject(
           new Fail(
             e.code === 'ENOENT' || e.code === 'ECONNREFUSED'
-              ? 'DoAnything host is not running: open Chrome with the DoAnything extension enabled'
+              ? notConnected(wanted)
               : e.message,
           ),
         ),
@@ -304,7 +322,17 @@ async function main(a: string[]): Promise<void> {
   }
 }
 
-main(process.argv.slice(2)).catch((e) => {
+function takeBrowser(a: string[]): string[] {
+  const i = a.indexOf('--browser');
+  const v = i >= 0 ? a[i + 1] : process.env.DA_BROWSER;
+  if (i >= 0) a = a.filter((_, j) => j !== i && j !== i + 1);
+  if (v === undefined || v === '') return a;
+  if (!(store.BROWSERS as readonly string[]).includes(v)) fail(`--browser must be one of: ${store.BROWSERS.join(', ')}`);
+  wanted = v as store.Browser;
+  return a;
+}
+
+Promise.resolve().then(() => main(takeBrowser(process.argv.slice(2)))).catch((e) => {
   console.error(`da: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}`);
   process.exit(1);
 });

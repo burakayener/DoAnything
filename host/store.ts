@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { isValidId, parseHeader } from '../shared/userscript.ts';
 import type { ScriptFile } from '../shared/protocol.ts';
 
@@ -9,7 +10,20 @@ const OFF = '.disabled';
 
 export const homeDir = () => process.env.DOANYTHING_HOME || path.join(os.homedir(), '.doanything');
 export const scriptsDir = () => path.join(homeDir(), 'scripts');
-export const sockPath = () => path.join(homeDir(), 'da.sock');
+export const BROWSERS = ['chrome', 'zen', 'firefox'] as const;
+export type Browser = (typeof BROWSERS)[number];
+export const sockPath = (b: Browser = 'chrome') => path.join(homeDir(), b === 'chrome' ? 'da.sock' : `da-${b}.sock`);
+
+const parentComm = () => execFileSync('ps', ['-o', 'comm=', '-p', String(process.ppid)], { encoding: 'utf8' });
+// A gecko host is started by its browser, so the parent process tells Zen from Firefox.
+export function hostBrowser(env = process.env, comm: () => string = parentComm): Browser {
+  if (env.DOANYTHING_BROWSER !== 'gecko') return 'chrome';
+  try {
+    return path.basename(comm().trim()).toLowerCase() === 'zen' ? 'zen' : 'firefox';
+  } catch {
+    return 'firefox';
+  }
+}
 
 export function ensureDirs(): void {
   fs.mkdirSync(scriptsDir(), { recursive: true, mode: 0o700 });

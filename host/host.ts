@@ -16,6 +16,7 @@ const timeoutMs = Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_M
 const send = (msg: unknown) => process.stdout.write(encodeFrame(msg));
 
 store.ensureDirs();
+const SOCK = store.sockPath(store.hostBrowser());
 
 // ---- scripts push ----
 let lastPushed = '';
@@ -161,9 +162,9 @@ const server = net.createServer((sock) => {
 });
 server.on('error', (e) => (log('socket server error', e), shutdown()));
 
-fs.rmSync(store.sockPath(), { force: true }); // stale socket from a crashed host
-server.listen(store.sockPath(), () => {
-  fs.chmodSync(store.sockPath(), 0o600);
+fs.rmSync(SOCK, { force: true }); // stale socket from a crashed host
+server.listen(SOCK, () => {
+  fs.chmodSync(SOCK, 0o600);
   safePush();
   void trySync();
 });
@@ -180,7 +181,7 @@ function shutdown(): void {
   pending.clear();
   for (const s of sockets) s.destroy();
   server.close();
-  fs.rmSync(store.sockPath(), { force: true });
+  fs.rmSync(SOCK, { force: true });
   process.exit(0);
 }
 

@@ -222,7 +222,7 @@ test('stdin close removes socket and exits', async () => {
   assert.equal(await exited, 0);
   assert.ok(!fs.existsSync(path.join(home, 'da.sock')));
   const r = await da('tabs');
-  assert.match(r.err, /host is not running/);
+  assert.match(r.err, /not connected to a browser: run "da doctor"/);
 });
 
 test('da file ops work without a host', async () => {

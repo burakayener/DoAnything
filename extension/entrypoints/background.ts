@@ -241,7 +241,8 @@ export default defineBackground(() => {
       const t = await chrome.tabs.get(id);
       return { id, url: t.url, title: t.title };
     }
-    if (req.op === 'status') throw new Error('op not implemented yet: status'); // step 2
+    if (req.op === 'status')
+      return { browser: import.meta.env.FIREFOX ? 'firefox' : 'chrome', version: chrome.runtime.getManifest().version, userScriptsAvailable: await userScriptsAvailable() };
     const tab = await resolveTab(req.tab);
     if ((CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
     if (req.op === 'close') {
