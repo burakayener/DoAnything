@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
+import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
 
 const script = path.join(import.meta.dirname, 'install.ts');
 const run = (home: string, ...a: string[]) => {
@@ -57,4 +57,53 @@ test('refuses to overwrite a regular file at ~/.local/bin/da', () => {
   assert.equal(r.status, 1);
   assert.equal(fs.readFileSync(path.join(home, '.local/bin/da'), 'utf8'), 'mine');
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('gecko: manifest, launcher, user.js, idempotent, uninstall', () => {
+  const home = fs.mkdtempSync('/tmp/dai-');
+  const mac = process.platform === 'darwin';
+  const root = path.join(home, mac ? 'Library/Application Support/zen' : '.zen');
+  const prof = path.join(root, 'abc.Default');
+  fs.mkdirSync(prof, { recursive: true });
+  fs.writeFileSync(path.join(root, 'profiles.ini'), '[Profile0]\nName=d\nIsRelative=1\nPath=abc.Default\nDefault=1\n');
+  fs.writeFileSync(path.join(prof, 'user.js'), 'user_pref("mine", 1);\n');
+  const go = (...a: string[]) => spawnSync(process.execPath, [script, '--home', home, ...a], { encoding: 'utf8', env: { ...process.env, DOANYTHING_APPS: 'zen' } });
+  const nm = path.join(home, mac ? 'Library/Application Support/Mozilla/NativeMessagingHosts' : '.mozilla/native-messaging-hosts', `${HOST_NAME}.json`);
+  const gl = path.join(home, '.doanything/bin/host-gecko');
+  const uj = path.join(prof, 'user.js');
+
+  for (let i = 0; i < 2; i++) assert.equal(go().status, 0);
+  const m = JSON.parse(fs.readFileSync(nm, 'utf8'));
+  assert.deepEqual(m.allowed_extensions, [FIREFOX_EXTENSION_ID]);
+  assert.equal(m.path, gl);
+  assert.equal(m.allowed_origins, undefined);
+  assert.equal(fs.statSync(gl).mode & 0o777, 0o755);
+  assert.match(fs.readFileSync(gl, 'utf8'), /^#!\/bin\/sh\nexport DOANYTHING_HOME=".*"\nexport DOANYTHING_BROWSER=gecko\nexec /);
+  assert.ok(!fs.readFileSync(path.join(home, '.doanything/bin/host'), 'utf8').includes('DOANYTHING_BROWSER'));
+  let js = fs.readFileSync(uj, 'utf8');
+  assert.match(js, /remote\.prefs\.recommended/);
+  assert.ok(!js.includes('xpinstall'));
+  assert.equal(js.split('doanything:start').length, 2);
+
+  assert.equal(go('--allow-unsigned').status, 0);
+  js = fs.readFileSync(uj, 'utf8');
+  assert.match(js, /xpinstall\.signatures\.required", false/);
+  assert.ok(js.startsWith('user_pref("mine", 1);\n'));
+
+  assert.equal(go('--uninstall').status, 0);
+  assert.ok(!fs.existsSync(nm) && !fs.existsSync(gl));
+  assert.equal(fs.readFileSync(uj, 'utf8'), 'user_pref("mine", 1);\n');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('gecko: no profile is skipped, no gecko app writes no manifest', () => {
+  const home = fs.mkdtempSync('/tmp/dai-');
+  const r = spawnSync(process.execPath, [script, '--home', home], { encoding: 'utf8', env: { ...process.env, DOANYTHING_APPS: 'zen' } });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /no default profile/);
+  const none = fs.mkdtempSync('/tmp/dai-');
+  spawnSync(process.execPath, [script, '--home', none], { encoding: 'utf8', env: { ...process.env, DOANYTHING_APPS: 'none' } });
+  assert.ok(!fs.existsSync(path.join(none, '.doanything/bin/host-gecko')));
+  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(none, { recursive: true, force: true });
 });

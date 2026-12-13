@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
+import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
+import { APPS, installed, type App } from '../firefox/apps.ts';
+import { defaultProfile, removeUserJs, userPrefs, writeUserJs } from '../firefox/profile.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const daTs = path.join(repo, 'host', 'da.ts');
@@ -19,6 +21,7 @@ const opt = (name: string) => {
   return path.resolve(v);
 };
 const uninstall = argv.includes('--uninstall');
+const allowUnsigned = argv.includes('--allow-unsigned');
 const homeOpt = opt('--home');
 const home = homeOpt ?? os.homedir();
 const userDataDir = opt('--user-data-dir');
@@ -37,6 +40,19 @@ const browserDirs = [
   path.join(home, '.config', 'chromium'),
 ];
 const nmDirs = [...browserDirs.filter((d) => fs.existsSync(d)), ...(userDataDir ? [userDataDir] : [])].map((d) => path.join(d, 'NativeMessagingHosts'));
+const geckoLauncher = path.join(dataDir, 'bin', 'host-gecko');
+const geckoNm = process.platform === 'darwin' ? path.join(mac, 'Mozilla', 'NativeMessagingHosts') : path.join(home, '.mozilla', 'native-messaging-hosts');
+// DOANYTHING_APPS=zen,firefox fakes app detection (tests); otherwise real /Applications or PATH.
+const fake = process.env.DOANYTHING_APPS?.split(',');
+const isFake = (pick: (a: (typeof APPS)[App]) => string, v: string) => (Object.keys(APPS) as App[]).some((a) => fake!.includes(a) && pick(APPS[a]) === v);
+const geckoApps = installed({
+  home,
+  platform: process.platform,
+  exists: fake ? (p) => isFake((a) => a.mac.app, p) : fs.existsSync,
+  onPath: fake
+    ? (b) => (isFake((a) => a.linux.bin, b) ? b : undefined)
+    : (b) => (process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, b)).find((p) => fs.existsSync(p)),
+});
 const manifestPath = (d: string) => path.join(d, `${HOST_NAME}.json`);
 
 const block = `${START}
@@ -49,6 +65,22 @@ const blockRe = new RegExp(`${START}[\\s\\S]*?${END}\\n?`);
 const lstat = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false });
 const log = (m: string) => console.log(m);
 
+function installGecko() {
+  const body = fs.readFileSync(launcher, 'utf8').replace('\nexec ', '\nexport DOANYTHING_BROWSER=gecko\nexec ');
+  fs.writeFileSync(geckoLauncher, body);
+  fs.chmodSync(geckoLauncher, 0o755);
+  fs.mkdirSync(geckoNm, { recursive: true });
+  const m = { name: HOST_NAME, description: 'DoAnything native host', path: geckoLauncher, type: 'stdio', allowed_extensions: [FIREFOX_EXTENSION_ID] };
+  fs.writeFileSync(manifestPath(geckoNm), JSON.stringify(m, null, 2) + '\n');
+  log(`native host manifest: ${manifestPath(geckoNm)}`);
+  for (const a of geckoApps) {
+    const prof = defaultProfile(a.profileRoot);
+    if (!prof) { log(`${a.name}: no default profile under ${a.profileRoot}; skipped user.js`); continue; }
+    writeUserJs(prof, userPrefs({ allowUnsigned: allowUnsigned && a.app === 'zen' }));
+    log(`${a.name}: user.js in ${prof}`);
+  }
+}
+
 function install() {
   fs.mkdirSync(path.join(dataDir, 'scripts'), { recursive: true, mode: 0o700 });
   fs.mkdirSync(path.join(dataDir, 'bin'), { recursive: true, mode: 0o700 });
@@ -56,6 +88,7 @@ function install() {
 
   fs.writeFileSync(launcher, `#!/bin/sh\n${homeOpt ? `export DOANYTHING_HOME="${dataDir}"\n` : ''}exec "${process.execPath}" "${path.join(repo, 'host', 'host.ts')}"\n`);
   fs.chmodSync(launcher, 0o755);
+  if (geckoApps.length) installGecko();
 
   const manifest = {
     name: HOST_NAME,
@@ -93,6 +126,12 @@ function install() {
 
 function remove() {
   fs.rmSync(launcher, { force: true });
+  fs.rmSync(geckoLauncher, { force: true });
+  fs.rmSync(manifestPath(geckoNm), { force: true });
+  for (const a of geckoApps) {
+    const prof = defaultProfile(a.profileRoot);
+    if (prof) removeUserJs(prof);
+  }
   for (const d of nmDirs) fs.rmSync(manifestPath(d), { force: true });
   const st = lstat(daLink);
   if (st?.isSymbolicLink() && fs.readlinkSync(daLink) === daTs) fs.unlinkSync(daLink);
