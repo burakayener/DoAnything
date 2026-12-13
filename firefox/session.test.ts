@@ -56,12 +56,13 @@ test('locate: 0 and 2 matches fail with the reload hint', async () => {
 test('locate: contexts scripts cannot reach never match; cache skips the scan; no such frame re-scans once', async () => {
   const ctxs: Record<string, string | undefined> = { a: 'n1', sys: undefined };
   const err: Record<string, string> = { sys: 'System access is required' };
-  const { g, names } = fake(ctxs, err);
+  const { g, calls } = fake(ctxs, err);
+  const scans = () => calls.filter((c) => c[0] === 'browsingContext.getTree' && !c[1].root).length;
   assert.equal((await g.locate(5, ask(5, 'n1'))).context, 'a');
   ctxs.a = 'n2'; // the extension set a new nonce in the same context
-  const t = names().filter((n) => n === 'browsingContext.getTree').length;
+  const t = scans();
   assert.equal((await g.locate(5, ask(5, 'n2'))).context, 'a');
-  assert.equal(names().filter((n) => n === 'browsingContext.getTree').length, t); // cache hit
+  assert.equal(scans(), t); // cache hit
   // tab navigated to a new context; the cached one is gone
   err.a = 'no such frame: gone';
   ctxs.z = 'n3';
