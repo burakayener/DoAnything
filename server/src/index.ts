@@ -12,6 +12,7 @@ const init = () =>
 	));
 
 async function authorized(req: Request): Promise<boolean> {
+	if (!env.SYNC_TOKEN) return false; // same 401 as a wrong token: callers cannot probe whether it is configured
 	const enc = new TextEncoder();
 	const sha = (s: string) => crypto.subtle.digest("SHA-256", enc.encode(s));
 	const [a, b] = await Promise.all([sha(req.headers.get("Authorization") ?? ""), sha(`Bearer ${env.SYNC_TOKEN}`)]);
@@ -47,7 +48,6 @@ async function put(id: string, req: Request): Promise<Response> {
 
 export default {
 	async fetch(req: Request): Promise<Response> {
-		if (!env.SYNC_TOKEN) return json({ error: "SYNC_TOKEN secret is not set" }, 500);
 		if (!(await authorized(req))) return json({ error: "unauthorized" }, 401);
 		await init();
 		const { pathname } = new URL(req.url);
