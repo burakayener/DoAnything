@@ -98,6 +98,19 @@ The skill gets a market section:
 - [ ] AMO listing (signing works already).
 - [ ] Announce once the demo, the site and some examples exist: Show HN, r/userscripts, r/ClaudeAI.
 
+## Repo development
+
+Ongoing, alongside the phases: what makes the repo easy to work on, for people and their agents.
+
+- [ ] `CONTRIBUTING.md`: setup (`pnpm install`), the checks, the e2e runs (`pnpm build && pnpm e2e`; `e2e:firefox` briefly writes the real Gecko host manifest), commit style (conventional commits scoped `extension|host|shared|gecko|server`), "browser first, repo last" for examples, and the rule that security wins over compatibility (DECISIONS.md).
+- [ ] `AGENTS.md` (and a `CLAUDE.md` pointing to it) for contributors' agents: the same rules in short, plus: commit only your own paths (`git add <paths>`, never `-A`), since several agent sessions may work in one checkout.
+- [ ] Chrome e2e in CI: Chrome for Testing under xvfb, on pushes to main and on tags. Today `pnpm e2e` runs only by hand.
+- [ ] A test that every `da` command the skill mentions exists in `da help`, so the skill cannot drift from the CLI.
+- [ ] Release notes: `release.yml` writes the `feat`/`fix` subjects since the previous tag into the GitHub release.
+- [ ] Dependabot for the SHA-pinned GitHub Actions and the npm packages.
+- [ ] Once others contribute: `main` requires a green CI, changes come through PRs.
+- [ ] Pin the plugin to release tags once people use it, so the skill does not run ahead of the installed `da` (today it follows `main`).
+
 ## Later
 
 | When | Item |
