@@ -6,7 +6,7 @@ import path from 'node:path';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import * as store from './store.ts';
 import { VERDICTS, writeHeader } from '../shared/userscript.ts';
-import { checkUrl, conflictIds, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
+import { checkUrl, conflictIds, gatedList, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
 import { errMsg } from '../shared/error.ts';
 
 const HELP = `da - DoAnything CLI
@@ -151,9 +151,15 @@ function readToken(): Promise<string> {
   });
 }
 
+function printGated(): void {
+  const g = gatedList();
+  if (g.length) console.log(`pulled but turned off (new or wider than your copy), review then \`da enable <id>\`:\n${g.map((x) => `  ${x.id}: ${x.reasons.join('; ')}`).join('\n')}`);
+}
+
 async function runSync(): Promise<void> {
   const s = (await lockedSync()) ?? fail('another sync is already running');
   console.log(summaryLine(s));
+  printGated();
   for (const e of s.errors) console.error(`  ${e}`);
   if (s.errors.length) process.exitCode = 1;
 }
@@ -163,6 +169,7 @@ async function sync(a: string[]): Promise<void> {
   if (a[1] === 'status') {
     const st = readStatus();
     console.log(st ? `last sync: ${new Date(st.time).toISOString()}${st.summary ? `  ${summaryLine(st.summary)}` : ''}${st.error ? `\nerror: ${st.error}` : ''}` : 'never synced');
+    printGated();
     const c = conflictIds(store.list().map((s) => s.id));
     if (c.length) console.log(`conflicts (disabled copies of your local edits, keep one):\n${c.map((i) => `  ${i}`).join('\n')}`);
     return;

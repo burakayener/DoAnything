@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHeader, isValidId, wrapScript, abortSnippet, added, loadedUrls } from './userscript.ts';
+import { widens, parseHeader, isValidId, wrapScript, abortSnippet, added, loadedUrls } from './userscript.ts';
 
 const hdr = (...lines: string[]) => ['// ==UserScript==', ...lines, '// ==/UserScript==', 'body();'].join('\n');
 
@@ -205,4 +205,22 @@ test('added / loadedUrls', () => {
   const m = parseHeader(hdr('// @name X', '// @match https://a.com/*', '// @require https://c.io/x.js', '// @resource css https://c.io/y.css'));
   assert.ok(m.ok);
   assert.deepEqual(loadedUrls(m.meta), ['https://c.io/x.js', 'https://c.io/y.css']);
+});
+
+test('widens: each way a header gets more powerful, and no change', () => {
+  const m = (h: string) => { const r = parseHeader(`// ==UserScript==\n// @name x\n${h}\n// ==/UserScript==\n`); assert.ok(r.ok, h); return (r as any).meta; };
+  const base = '// @match https://a.com/*\n// @exclude-match https://a.com/no/*';
+  const w = (next: string) => widens(m(base), m(next));
+  assert.deepEqual(w(base), []);
+  assert.deepEqual(w('// @match https://a.com/*'.replace('a.com', 'a.com') + '\n// @exclude-match https://a.com/no/*\n// @name y'), []);
+  assert.deepEqual(w(`${base}\n// @match *://*/*`), ['new @match *://*/*']);
+  assert.deepEqual(w(`${base}\n// @include /b/`), ['new @include /b/']);
+  assert.deepEqual(w('// @match https://a.com/*'), ['removed @exclude-match https://a.com/no/*']);
+  assert.deepEqual(w(`${base}\n// @grant GM_xmlhttpRequest`), ['new @grant xmlhttpRequest']);
+  assert.deepEqual(w(`${base}\n// @grant GM_getValue\n// @connect *`), ['new @grant getValue', 'new @connect *']);
+  assert.deepEqual(w(`${base}\n// @require https://x.com/l.js`), ['new @require https://x.com/l.js']);
+  assert.deepEqual(w(`${base}\n// @resource r https://x.com/r.css`), ['new @resource https://x.com/r.css']);
+  assert.deepEqual(w(`${base}\n// @world main`), ['@world main']);
+  assert.deepEqual(widens(m(`${base}\n// @world main`), m(`${base}\n// @world main`)), []);
+  assert.deepEqual(widens(m(`${base}\n// @grant GM_getValue`), m(base)), []); // narrowing is fine
 });

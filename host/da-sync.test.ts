@@ -65,6 +65,10 @@ test('da sync setup reads token from stdin, writes 0600 config, syncs; status an
   r = await da(null, 'sync', 'status');
   assert.match(r.out, /last sync: .*pushed 0/);
   assert.match(r.out, /one-conflict/);
+  stored.push({ id: 'new1', code, enabled: true, deleted: false, rev: 1, updated_at: 0 });
+  r = await da(null, 'sync');
+  assert.match(r.out, /turned off[\s\S]*new1: new script/);
+  assert.match((await da(null, 'sync', 'status')).out, /da enable <id>[\s\S]*new1/);
 });
 
 test('da sync errors: bad url, not configured, wrong token', async () => {

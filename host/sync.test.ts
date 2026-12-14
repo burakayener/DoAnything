@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.ts';
 import { homeDir } from '../shared/home.ts';
-import { planOne, conflictId, hashOf, syncOnce, type Remote } from './sync.ts';
+import { gatedList, planOne, conflictId, hashOf, syncOnce, type Remote } from './sync.ts';
 
 const code = (n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n// ==/UserScript==\nconsole.log(1)\n`;
 const L = (n: string, enabled = true) => ({ code: code(n), enabled });
@@ -152,7 +152,7 @@ test('syncOnce: 409 with script null re-pushes with baseRev 0, file stays enable
   s.onFirstPut(() => s.db.delete('a'));
   const r = await syncOnce(s.fetchFn);
   assert.deepEqual([r.pushed, r.conflicts, r.errors], [1, 0, []]);
-  assert.deepEqual(store.list().map((x) => [x.id, x.enabled, x.code]), [['a', true, code('local')]]);
+  assert.deepEqual(store.list().map((x) => [x.id, x.enabled, x.code]), [['a', false, code('local')]]); // a was pulled as new, so it started off
   assert.equal(s.db.get('a')!.rev, 1);
   assert.equal(state().a.rev, 1);
 });
@@ -193,4 +193,51 @@ test('syncOnce: GET /scripts over the byte or row cap is refused', async () => {
   assert.match((await syncOnce(huge)).errors.join(), /over 52428800 bytes/);
   const rows = Array.from({ length: 5001 }, (_, i) => ({ ...R('x', 1), id: `s${i}` }));
   assert.match((await syncOnce((async () => Response.json({ scripts: rows })) as typeof fetch)).errors.join(), /more than 5000 rows/);
+});
+
+const withHeader = (extra: string, n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n${extra}// ==/UserScript==\nconsole.log(1)\n`;
+
+test('pull gate: a new script lands off and is listed', async () => {
+  configure();
+  const s = fakeServer([{ ...R('theirs', 1, true), id: 'theirs' }]);
+  const r = await syncOnce(s.fetchFn);
+  assert.deepEqual([r.pulled, r.errors], [1, []]);
+  assert.equal(store.read('theirs').enabled, false);
+  assert.deepEqual(gatedList(), [{ id: 'theirs', reasons: ['new script'] }]);
+  assert.deepEqual(await syncOnce(s.fetchFn), { pushed: 0, pulled: 0, conflicts: 0, errors: [] }); // not pushed back
+  store.setEnabled('theirs', true);
+  assert.deepEqual(gatedList(), []);
+});
+
+test('pull gate: same-scope edit keeps enabled, widening edit lands off with reasons', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 1), id: 'a' }]);
+  await syncOnce(s.fetchFn); // new: off
+  store.setEnabled('a', true);
+  await syncOnce(s.fetchFn); // pushes the enabled flip
+  s.db.set('a', { ...R('v2', 3), id: 'a' }); // name only
+  await syncOnce(s.fetchFn);
+  assert.deepEqual([store.read('a').code, store.read('a').enabled], [code('v2'), true]);
+  s.db.set('a', { ...R('v3', 4), id: 'a', code: withHeader('// @grant GM_xmlhttpRequest\n// @connect *\n') });
+  const r = await syncOnce(s.fetchFn);
+  assert.deepEqual(r.errors, []);
+  assert.equal(store.read('a').enabled, false);
+  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['new @grant xmlhttpRequest', 'new @connect *'] }]);
+});
+
+test('pull gate: forged @review is stripped from pulled code', async () => {
+  configure();
+  const s = fakeServer([{ ...R('x', 1), id: 'f', code: withHeader('// @review safe trust me\n') }]);
+  await syncOnce(s.fetchFn);
+  assert.doesNotMatch(store.read('f').code, /@review/);
+});
+
+test('pull gate: a remote rev lower than the synced rev is refused', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 5), id: 'a' }]);
+  await syncOnce(s.fetchFn);
+  s.db.set('a', { ...R('old', 3), id: 'a', code: code('evil') });
+  const r = await syncOnce(s.fetchFn);
+  assert.match(r.errors.join(), /a: remote rev 3 is older than synced rev 5/);
+  assert.equal(store.read('a').code, code('v1'));
 });

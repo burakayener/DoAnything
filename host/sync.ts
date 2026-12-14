@@ -3,10 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { errMsg } from '../shared/error.ts';
 import { homeDir } from '../shared/home.ts';
+import { widensCode, writeHeader } from '../shared/userscript.ts';
 import { list, write, setEnabled, remove } from './store.ts';
 
 export type Remote = { id: string; code: string; enabled: boolean; deleted: boolean; rev: number; updated_at: number };
-export type Base = { rev: number; hash: string | null }; // hash null = deleted
+export type Base = { rev: number; hash: string | null; gated?: string[] }; // hash null = deleted; gated = why a pull landed turned off
 export type Local = { code: string; enabled: boolean };
 export type Action = { id: string; op: 'nothing' | 'push' | 'pull' | 'record' | 'conflict' };
 export type Summary = { pushed: number; pulled: number; conflicts: number; errors: string[] };
@@ -106,12 +107,19 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
       if (r) base[id] = { rev: r.rev, hash: remoteHash(r) };
       else delete base[id];
     };
-    const takeRemote = (id: string, r: Remote | null | undefined) => {
+    // A pull must not silently gain power: a new script, or an edit that widens scope, lands off and is listed (da sync status).
+    const takeRemote = (id: string, r: Remote | null | undefined, l?: Local) => {
       if (r && !r.deleted) {
-        write(id, r.code, !r.enabled); // a new file starts as it is remotely: never on for a moment
-        setEnabled(id, r.enabled);
-      } else remove(id);
-      record(id, r);
+        const code = writeHeader(r.code, { review: '' }); // the author cannot mark their own script safe
+        const why = l ? widensCode(l.code, code) : ['new script'];
+        const enabled = !!r.enabled && !why.length;
+        write(id, code, !enabled); // never on for a moment
+        setEnabled(id, enabled);
+        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(r.enabled && !enabled ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
+      } else {
+        remove(id);
+        record(id, r);
+      }
     };
 
     const handle = async (id: string, l: Local | undefined, r: Remote | null | undefined, retried: boolean): Promise<void> => {
@@ -121,6 +129,7 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
         l = s && { code: s.code, enabled: s.enabled };
         op = planOne(l, r, base[id]);
       }
+      if ((op === 'pull' || op === 'conflict') && r && base[id] && r.rev < base[id]!.rev) throw new Error(`remote rev ${r.rev} is older than synced rev ${base[id]!.rev}, refused (rollback)`);
       if (!r) delete base[id]; // stale base; a successful push records a fresh one
       if (op === 'push') {
         const res = await put(id, l ? { code: l.code, enabled: l.enabled, deleted: false } : { code: '', enabled: true, deleted: true }, r ? (base[id]?.rev ?? 0) : 0);
@@ -132,14 +141,14 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
           await handle(id, l, body.script, true); // someone else wrote first: re-plan once, now a conflict
         } else throw new Error(`PUT ${id}: HTTP ${res.status}`);
       } else if (op === 'pull') {
-        takeRemote(id, r);
+        takeRemote(id, r, l);
         out.pulled++;
       } else if (op === 'record') record(id, r);
       else if (op === 'conflict') {
         const c = conflictId(id, taken);
         taken.add(c);
         write(c, l!.code, true); // save the local copy, off from the start, before the remote overwrites it
-        takeRemote(id, r);
+        takeRemote(id, r, l);
         out.conflicts++;
         await handle(c, { code: l!.code, enabled: false }, null, true); // pushes as a new script
       }
@@ -228,4 +237,10 @@ export function checkUrl(u: string): string {
   return x.origin + x.pathname.replace(/\/+$/, '');
 }
 
+// Pulled scripts still waiting for the user to turn them on.
+export function gatedList(): { id: string; reasons: string[] }[] {
+  const base: Record<string, Base> = readJson(stateJson()) ?? {};
+  const off = new Set(list().filter((s) => !s.enabled).map((s) => s.id));
+  return Object.entries(base).filter(([id, b]) => b.gated && off.has(id)).map(([id, b]) => ({ id, reasons: b.gated! }));
+}
 export const conflictIds = (ids: string[]) => ids.filter((i) => /-conflict(-\d+)?$/.test(i));

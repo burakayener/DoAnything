@@ -121,6 +121,28 @@ export function parseHeader(code: string): ParseResult {
   return { ok: true, meta };
 }
 
+// Why `next` can do more than `old`: new sites, grants, connects, loaded URLs, the page world, or a dropped @exclude. [] = no wider.
+export function widens(old: Meta, next: Meta): string[] {
+  const added = (k: string, a: string[], b: string[]) => b.filter((x) => !a.includes(x)).map((x) => `new @${k} ${x}`);
+  const dropped = (k: string, a: string[], b: string[]) => a.filter((x) => !b.includes(x)).map((x) => `removed @${k} ${x}`);
+  return [
+    ...added('match', old.matches, next.matches),
+    ...added('include', [...old.includeGlobs, ...old.includeRegexes], [...next.includeGlobs, ...next.includeRegexes]),
+    ...dropped('exclude-match', old.excludeMatches, next.excludeMatches),
+    ...dropped('exclude', [...old.excludeGlobs, ...old.excludeRegexes], [...next.excludeGlobs, ...next.excludeRegexes]),
+    ...added('grant', old.grants, next.grants),
+    ...added('connect', old.connects, next.connects),
+    ...added('require', old.requires, next.requires),
+    ...added('resource', old.resources.map((r) => r.url), next.resources.map((r) => r.url)),
+    ...(next.world === 'MAIN' && old.world !== 'MAIN' ? ['@world main'] : []),
+  ];
+}
+// widens() on source code; a header that does not parse on either side counts as wider (cannot be compared).
+export function widensCode(oldCode: string, nextCode: string): string[] {
+  const a = parseHeader(oldCode), b = parseHeader(nextCode);
+  return a.ok && b.ok ? widens(a.meta, b.meta) : ['header does not parse'];
+}
+
 // Every URL a script pulls in at run time (@require, @resource), in header order.
 export const loadedUrls = (m: Meta): string[] => [...m.requires, ...m.resources.map((r) => r.url)];
 // What `now` lists that `was` did not.
