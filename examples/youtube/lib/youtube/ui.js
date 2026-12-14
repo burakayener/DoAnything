@@ -82,13 +82,21 @@ function paint() {
 }
 
 const isShort = () => location.pathname.startsWith('/shorts/');
+const videoId = (short) => (short ? location.pathname.split('/')[2] : new URLSearchParams(location.search).get('v'));
+// A live stream (or one not started yet) has no end to fetch up to, so the button is hidden while one is on the page. Not
+// during a download: then the button shows its progress. The player's response can still be the previous video's for a
+// moment; the next DOM change calls this again.
+function gate(short) {
+  const d = document.querySelector(short ? '#shorts-player' : '#movie_player')?.getPlayerResponse?.()?.videoDetails;
+  wrap.classList.toggle('live', !job && d?.videoId === videoId(short) && !!(d.isLive || d.isUpcoming));
+}
 // Adds the button if it is missing. A MutationObserver calls this on every DOM change, so it returns at once while the button
 // is in place. YouTube is a single-page app: going to another video, or between /watch and /shorts, swaps the action bar
 // without a page load, so the button has to be put back whenever it is gone.
 function ensure() {
   const short = isShort();
   if (!short && location.pathname !== '/watch') return;
-  if (wrap?.isConnected && wrap.dataset.kind === (short ? 'short' : 'watch')) return;
+  if (wrap?.isConnected && wrap.dataset.kind === (short ? 'short' : 'watch')) return gate(short);
   const bar = document.querySelector(short ? 'reel-action-bar-view-model' : 'ytd-watch-metadata #top-level-buttons-computed');
   if (!bar) return;
   const btns = [...bar.querySelectorAll(short ? 'button-view-model button' : 'yt-button-view-model button')];
@@ -98,6 +106,7 @@ function ensure() {
   wrap = build(share, short);
   share.closest(short ? 'button-view-model' : 'yt-button-view-model').after(wrap);
   paint();
+  gate(short);
 }
 
 // Storyboard sprite sheets: what the scrubber shows on hover. spec is "baseUrl|W#H#count#cols#rows#intervalMs#name#sigh|...",
@@ -169,7 +178,7 @@ async function open() {
   if (job) return showBusy();
   if (opening) return;
   const short = isShort();
-  const id = short ? location.pathname.split('/')[2] : new URLSearchParams(location.search).get('v');
+  const id = videoId(short);
   let pr;
   opening = true;
   try { pr = await load(short, id); } catch (e) { return toast(`Download unavailable: ${e.message}`); } finally { opening = false; }

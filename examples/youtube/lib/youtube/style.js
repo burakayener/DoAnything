@@ -15,6 +15,7 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dl .da-ring { position: absolute; inset: -2px; width: 44px; height: 44px; pointer-events: none; transform: rotate(-90deg); display: none; }
 .da-dl.busy .da-ring { display: block; }
 .da-dl.short { margin: 0; }
+.da-dl.live { display: none; } /* a live stream: nothing to download */
 .da-dl.short .da-ring { inset: -2px auto auto calc(50% - 26px); width: 52px; height: 52px; } /* Shorts buttons are 48px */
 .da-ring circle { fill: none; stroke: var(--yt-spec-call-to-action, #3ea6ff); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray .3s; }
 /* YouTube defines --yt-sys-color-baseline-* on html and swaps them with html[dark]; the fallbacks are its dark values */

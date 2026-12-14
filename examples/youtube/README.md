@@ -6,7 +6,7 @@
 | `youtube-download.user.js` | Download button next to Share (and on Shorts): save the whole video or a part of it as MP4, or audio as M4A. Gets the media as the VISIONOS client. |
 | `youtube-sabr.user.js` | The same downloader and the same UI, but gets the media through YouTube's own SABR streaming protocol, from inside the page. |
 
-Install one with `da write <id> <file>`. Both downloaders are split into files under `lib/youtube/` (`@require lib/...`), so copy those first: `cp -R lib/youtube ~/.doanything/lib/`. They share the page side (`style.js`, `ui.js`) and the MP4 writer (`mp4.js`); only the media source differs: `visionos.js` or `sabr.js`. Run only one of the two downloaders at a time: both add a Download button.
+Install one with `da write <id> <file>`. Both downloaders are split into files under `lib/youtube/` (`@require lib/...`), so copy those first: `cp -R lib/youtube ~/.doanything/lib/`. They share the page side (`style.js`, `ui.js`) and the MP4 writer (`mp4.js`); only the media source differs: `visionos.js` or `sabr.js`. Run only one of the two downloaders at a time: both add a Download button. On a live stream or one not started yet there is no button: there is no end to fetch up to.
 
 ## Reading the code
 
