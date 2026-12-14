@@ -5,7 +5,7 @@
   "scripts": {
     "reference": "node gen-reference.ts",
     "dev": "node gen-reference.ts && astro dev",
-    "build": "node gen-reference.ts && astro build",
+    "build": "node gen-reference.ts && astro build --force",
     "preview": "astro preview",
     "deploy": "pnpm build && cf deploy ./dist"
   },
