@@ -28,6 +28,12 @@ const clock = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
 console.assert(clock(3723) === '1:02:03' && clock(75) === '1:15' && clock(0) === '0:00', 'youtube: clock');
+// ms milliseconds, or until sig aborts. The abort listener goes when the time is up: sabr.js's ready() sleeps on the script's own signal.
+const sleep = (ms, sig) => new Promise((ok, no) => {
+  if (sig?.aborted) return no(sig.reason);
+  const stop = () => { clearTimeout(t); no(sig.reason); }, t = setTimeout(() => { sig?.removeEventListener('abort', stop); ok(); }, ms);
+  sig?.addEventListener('abort', stop, { once: true });
+});
 // The next `type` event of x, or its error; whichever comes, both listeners go.
 const once = (x, type) => new Promise((ok, no) => {
   const c = new AbortController(), o = { once: true, signal: c.signal };

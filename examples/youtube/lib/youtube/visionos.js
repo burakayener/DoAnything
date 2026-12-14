@@ -63,23 +63,30 @@ async function load(short, videoId) {
 
 // Bytes a..b of a format. alr=yes makes a node that lacks the file answer with the next node's URL as text instead of a 302:
 // the browser sends a followed cross-site 302 with Origin: null, which googlevideo refuses (CORS).
+// A passing failure is asked again twice, 0.5 s then 1 s later: a network error, a connection that drops mid-answer (both
+// TypeError), HTTP 5xx or 429, or fewer bytes than asked. Others (403: the URL expired or was refused) fail at once.
 async function get(f, a, b, sig) {
-  for (let hop = 0; hop < 5; hop++) {
+  for (let hop = 0, fail = 0; hop < 5;) {
     const u = new URL(f.url);
     u.searchParams.set('range', `${a}-${b}`);
     u.searchParams.set('alr', 'yes');
-    let r = await fetch(u, { signal: sig });
-    if (!r.ok) r = await fetch(u, { signal: sig }); // one retry for a dropped chunk
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    if (/^text\/plain/.test(r.headers.get('content-type') || '')) {
-      const next = (await r.text()).trim();
-      if (!/^https:\/\/[\w.-]+\.googlevideo\.com\//.test(next)) throw new Error('unexpected redirect');
-      f.url = next; // later chunks go straight to that node
-      continue;
+    try {
+      const r = await fetch(u, { signal: sig });
+      if (!r.ok) { r.body?.cancel().catch(() => {}); throw Object.assign(new Error(`HTTP ${r.status}`), { again: r.status >= 500 || r.status === 429 }); }
+      if (/^text\/plain/.test(r.headers.get('content-type') || '')) {
+        const next = (await r.text()).trim();
+        if (!/^https:\/\/[\w.-]+\.googlevideo\.com\//.test(next)) throw new Error('unexpected redirect');
+        f.url = next; // later chunks go straight to that node
+        hop++;
+        continue;
+      }
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length !== b - a + 1) throw Object.assign(new Error('short read'), { again: true });
+      return buf;
+    } catch (e) {
+      if (sig?.aborted || !(e.again || e.name === 'TypeError') || ++fail > 2) throw e;
+      await sleep(500 * fail, sig);
     }
-    const buf = new Uint8Array(await r.arrayBuffer());
-    if (buf.length !== b - a + 1) throw new Error('short read');
-    return buf;
   }
   throw new Error('too many redirects');
 }

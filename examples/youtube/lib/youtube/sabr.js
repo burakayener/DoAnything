@@ -88,14 +88,10 @@ async function* umpStream(body) { // ump() over a response as it arrives; leavin
   console.assert(got.join(' ') === '1:7,8 3:9', 'youtube-sabr: umpStream');
 })();
 // b64u: base64url to bytes; rnd: a random id like the player's cpn (client playback nonce); key: bytes as a string, for Map keys
+// (sleep is in ui.js)
 const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[x & 63]).join('');
 const key = (u) => String.fromCharCode(...u);
-const sleep = (ms, sig) => new Promise((ok, no) => { // the abort listener goes when the time is up: ready() sleeps on the script's own signal
-  if (sig?.aborted) return no(sig.reason);
-  const stop = () => { clearTimeout(t); no(sig.reason); }, t = setTimeout(() => { sig?.removeEventListener('abort', stop); ok(); }, ms);
-  sig?.addEventListener('abort', stop, { once: true });
-});
 
 // Capture: the player's own SABR requests (hover previews on other pages send them too), keyed by the video's ustreamer config
 // (body field 5), which the player response carries as well. Bounded, newest last.
