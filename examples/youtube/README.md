@@ -6,7 +6,7 @@
 | `youtube-download.user.js` | Download button next to Share (and on Shorts): save the whole video or a part of it as MP4, or audio as M4A. Gets the media as the VISIONOS client. |
 | `youtube-sabr.user.js` | The same downloader and the same UI, but gets the media through YouTube's own SABR streaming protocol, from inside the page. |
 
-Install one with `da write <id> <file>`. Both downloaders are split into files under `lib/youtube/` (`@require lib/...`), so copy those first: `cp -R lib/youtube ~/.doanything/lib/`. They share the page side (`style.js`, `ui.js`) and the MP4 writer (`mp4.js`); only the media source differs: `visionos.js` or `sabr.js`. Run only one of the two downloaders at a time: both add a Download button. On a live stream or one not started yet there is no button: there is no end to fetch up to.
+Install one with `da write <id> <file>`. Both downloaders are split into files under `lib/youtube/` (`@require lib/...`), so copy those first: `cp -R lib/youtube ~/.doanything/lib/`. They share the page side (`style.css`, `ui.js`) and the MP4 writer (`mp4.js`); only the media source differs: `visionos.js` or `sabr.js`. Run only one of the two downloaders at a time: both add a Download button. On a live stream or one not started yet there is no button: there is no end to fetch up to.
 
 ## Reading the code
 
@@ -15,7 +15,7 @@ Start with `lib/youtube/ui.js`: it is the part you see, and its first lines list
 | File | What it holds |
 | --- | --- |
 | `youtube-sabr.user.js`, `youtube-download.user.js` | The script header (which files to load), then `mount()` (ui.js) |
-| `lib/youtube/style.js` | The CSS, in YouTube's own colours |
+| `lib/youtube/style.css` | The look, in YouTube's own colours; DoAnything adds a `@require`d `.css` file as a `<style>` |
 | `lib/youtube/ui.js` | The Download button, the dialog, and the part picker with its storyboard frames |
 | `lib/youtube/sabr.js` | The media through SABR: the fetch hook, protobuf and UMP, the request rounds |
 | `lib/youtube/visionos.js` | The media through the VISIONOS client: the player API and byte ranges |

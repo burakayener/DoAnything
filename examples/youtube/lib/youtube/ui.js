@@ -8,7 +8,11 @@
 // calls download(), which calls run() and saves the file.
 // While run() works, `job` holds its progress and paint() draws it on the button's ring and in the Downloading dialog.
 // `signal` comes from DoAnything: it aborts when the script is updated, turned off or removed, and everything here stops with it.
-// From style.js: NS, ICON, CLOSE (SVG data) and css (the <style> element).
+// The look is in style.css, which DoAnything adds to the page as a <style> (and takes off with `signal`).
+// NS, ICON, CLOSE: the SVG data of the button's icon and the close button.
+const NS = 'http://www.w3.org/2000/svg';
+const ICON = 'M12 2a1 1 0 00-1 1v11.586l-4.293-4.293a1 1 0 10-1.414 1.414L12 18.414l6.707-6.707a1 1 0 10-1.414-1.414L13 14.586V3a1 1 0 00-1-1Zm7 18H5a1 1 0 000 2h14a1 1 0 000-2Z';
+const CLOSE = 'm12.71 12 8.15 8.15-.71.71L12 12.71l-8.15 8.15-.71-.71L11.29 12 3.15 3.85l.71-.71L12 11.29l8.15-8.15.71.71L12.71 12z';
 let wrap, dlg, job, opening; // wrap: our button; dlg: the open dialog; job: { ctl, pct, title, got, total }; opening: open() is loading
 
 // ---------- small helpers ----------
@@ -228,7 +232,7 @@ async function open() {
     return i;
   };
   const is = knob('Start', 0), ie = knob('End', len);
-  // cw: the dialog's content width (style.js: min(720px, 100vw - 32px), minus 48 px padding): the film strip's width
+  // cw: the dialog's content width (style.css: min(720px, 100vw - 32px), minus 48 px padding): the film strip's width
   const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), cw = Math.min(720, innerWidth - 32) - 48;
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
@@ -386,5 +390,5 @@ function mount() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true, signal });
   else start();
   document.addEventListener('yt-navigate-start', () => dlg?.dataset.view === 'form' && dlg.close(), { signal });
-  signal.addEventListener('abort', () => { mo.disconnect(); wrap?.remove(); dlg?.remove(); css.remove(); });
+  signal.addEventListener('abort', () => { mo.disconnect(); wrap?.remove(); dlg?.remove(); });
 }
