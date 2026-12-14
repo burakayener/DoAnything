@@ -47,13 +47,16 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
     if (!connectAllows(meta.connects, url.hostname, pageHost(sender))) throw new Error(`@connect does not allow ${url.hostname}; add // @connect ${url.hostname}`);
   };
   let valueChain: Promise<unknown> = Promise.resolve();
-  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) =>
-    (valueChain = valueChain.then(async () => {
+  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) => {
+    const job = valueChain.then(async () => {
       const k = 'gm:' + id;
       const v = ((await chrome.storage.local.get(k))[k] ?? {}) as Record<string, unknown>;
       fn(v);
       await chrome.storage.local.set({ [k]: v });
-    }));
+    });
+    valueChain = job.catch(() => {}); // one failed write (storage full) must not fail every later one
+    return job;
+  };
   // Open value ports per script id; a port is stored only after the same id+token check as a GM call.
   const valuePorts = new Map<string, Set<chrome.runtime.Port>>();
   const VALUE_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener'];
@@ -179,8 +182,19 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
           const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: 'error' }).catch((e) => {
             throw ac.signal.aborted ? e : new Error(`request failed (redirects are not followed): ${errMsg(e)}`);
           });
-          const buf = new Uint8Array(await r.arrayBuffer());
-          if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
+          // read in pieces and stop past MAX_BODY, so a huge answer never sits whole in the worker's memory
+          const parts: Uint8Array<ArrayBuffer>[] = [];
+          let n = 0;
+          for (const rd = r.body?.getReader(); rd; ) {
+            const { done, value } = await rd.read();
+            if (done) break;
+            if ((n += value.length) > MAX_BODY) {
+              void rd.cancel().catch(() => {});
+              throw new Error(`response is over ${MAX_BODY} bytes`);
+            }
+            parts.push(value);
+          }
+          const buf = new Uint8Array(await new Blob(parts).arrayBuffer());
           return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };
         } catch (e) {
           throw ac.signal.aborted ? ac.signal.reason : e;

@@ -1,6 +1,7 @@
 import type { CallFrame } from './stack.ts';
 
 export const CONSOLE_MAX = 500;
+export const CONSOLE_TEXT_MAX = 10_000; // per entry: 500 entries of a page logging megabytes would stay in the worker
 export type ConsoleEntry = { level: string; text: string; url?: string; line?: number };
 
 type P = any;
@@ -60,7 +61,10 @@ export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, para
   return {
     handle(method: string, params: P) {
       const e = parse(method, params);
-      if (e) (list.push(e), list.length > max && list.shift());
+      if (!e) return;
+      if (e.text.length > CONSOLE_TEXT_MAX) e.text = `${e.text.slice(0, CONSOLE_TEXT_MAX)}… (${e.text.length} chars)`;
+      list.push(e);
+      if (list.length > max) list.shift();
     },
     entries: () => list.slice(),
     clear: () => void (list = []),

@@ -60,15 +60,19 @@ export default defineBackground(() => {
       return void onDown(errMsg(e));
     }
     port = p;
+    let answered = false; // connectNative does not fail when the host is missing: only its first message says it runs
     p.onMessage.addListener((m) => {
       backoff = 1000;
+      if (!answered) {
+        answered = true;
+        void patchStatus({ connected: true, lastError: null });
+      }
       onNative(m);
     });
     p.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message ?? 'host disconnected';
       if (port === p) onDown(reason);
     });
-    void patchStatus({ connected: true, lastError: null });
     void userScriptsAvailable().then((userScriptsAvailable) => patchStatus({ userScriptsAvailable }));
   }
   function onDown(reason: string): void {

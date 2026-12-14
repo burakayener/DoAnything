@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConsoleLog, formatConsoleEntry, toConsoleEntry } from './consolelog.ts';
+import { CONSOLE_TEXT_MAX, createConsoleLog, formatConsoleEntry, toConsoleEntry } from './consolelog.ts';
 
 const frame = { functionName: 'f', url: 'https://a.com/app.js', lineNumber: 41, columnNumber: 2 };
 
@@ -38,4 +38,11 @@ test('console ring evicts oldest and clears', () => {
   assert.deepEqual(c.entries().map((e) => e.text), ['b', 'c']);
   c.clear();
   assert.equal(c.entries().length, 0);
+});
+
+test('a huge console entry is cut', () => {
+  const con = createConsoleLog();
+  con.handle('Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: 'x'.repeat(CONSOLE_TEXT_MAX + 5) }] });
+  const t = con.entries()[0]!.text;
+  assert.ok(t.length < CONSOLE_TEXT_MAX + 30 && t.endsWith(`… (${CONSOLE_TEXT_MAX + 5} chars)`));
 });

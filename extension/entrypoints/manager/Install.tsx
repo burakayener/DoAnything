@@ -74,10 +74,12 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
     const err = await send({ op: 'write', scriptId: id, code: kept, startOff });
     setBusy(false);
     if (err) return setError(err);
-    const updates = await readUpdates();
-    delete updates[id];
-    await writeUpdates(updates);
-    onInstalled(id);
+    onInstalled(id); // the file is written: go there even if clearing the update notice fails
+    const updates = await readUpdates().catch(() => null);
+    if (updates?.[id]) {
+      delete updates[id];
+      await writeUpdates(updates).catch(() => {});
+    }
   };
 
   return (
