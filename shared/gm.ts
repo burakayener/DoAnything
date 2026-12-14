@@ -225,12 +225,12 @@ export function isLocalHost(hostname: string): boolean {
 // Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
 // host and its subdomains; `*` any host except local ones, which must be listed by name.
 // Intranet names (single-label, .lan, .home.arpa, ...) count as local here only; assets.ts feeds isLocalHost resolved IPs.
-const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain)$/.test(h);
+const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain|box|private|test|example|invalid|localnet)$/.test(h);
 export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
   // host and pageHost are URL `.host` (with port): own-site is exact; @connect names match the hostname on any port.
   host = host.toLowerCase();
   const own = host === pageHost.toLowerCase();
   if (own) return true;
   host = host.replace(/:\d+$/, '');
-  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c === 'self' ? own : host === c || host.endsWith('.' + c)));
+  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c !== 'self' && (host === c || host.endsWith('.' + c))));
 }
