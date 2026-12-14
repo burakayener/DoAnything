@@ -86,3 +86,42 @@ test('a global byte budget fails a request that would exceed it, and frees on ch
   gmAbort('b5');
   for (let i = 1; i < 4; i++) gmAbort(`b${i}`);
 });
+
+test('fetch-spec bad ports are refused, ordinary ones pass', async () => {
+  for (const p of [25, 6667, 0]) await assert.rejects(gmFetch(`p${p}`, req(`http://x.example.org:${p}/`), reply(''), pub), /blocked/);
+  for (const p of [80, 443, 8080]) await gmFetch(`q${p}`, req(`http://x.example.org:${p}/`), reply(''), pub);
+});
+
+test('concurrency cap: the 33rd request fails, slots free on success, error, abort and timeout', async () => {
+  const hang = ((_u: string, i: { signal: AbortSignal }) => new Promise((_, rej) => (i.signal.aborted ? rej(i.signal.reason) : i.signal.addEventListener('abort', () => rej(i.signal.reason))))) as unknown as typeof fetch;
+  const ps = Array.from({ length: 32 }, (_, i) => gmFetch(`c${i}`, req('https://x.example.org/'), hang, pub).catch((e) => e));
+  await assert.rejects(gmFetch('c32', req('https://x.example.org/'), hang, pub), /too many @connect \* requests in flight/);
+  for (let i = 0; i < 16; i++) gmAbort(`c${i}`);
+  for (let i = 16; i < 32; i++) gmAbort(`c${i}`);
+  await Promise.all(ps);
+  await gmFetch('c33', req('https://x.example.org/'), reply(''), pub); // success frees
+  await assert.rejects(gmFetch('c34', req('https://x.example.org/'), (async () => { throw new Error('boom'); }) as unknown as typeof fetch, pub), /boom/);
+  await assert.rejects(gmFetch('c35', req('https://x.example.org/', { timeout: 10 }), hang, pub), /timed out/);
+  const again = Array.from({ length: 32 }, (_, i) => gmFetch(`d${i}`, req('https://x.example.org/'), hang, pub).catch((e) => e));
+  for (let i = 0; i < 32; i++) gmAbort(`d${i}`);
+  await Promise.all(again);
+});
+
+test('a lookup that never answers is cut at the timeout and frees its slot and budget', async () => {
+  const never = (() => new Promise<string[]>(() => {})) as unknown as typeof pub;
+  const body = { text: 'x'.repeat(40 * 1024 * 1024) };
+  await assert.rejects(gmFetch('l1', req('https://x.example.org/', { timeout: 20, method: 'POST', body }), reply(''), never), /timed out/);
+  // 40 MB was charged and released: two more of them fit one after the other, a third at once would not
+  await assert.rejects(gmFetch('l2', req('https://x.example.org/', { timeout: 20, method: 'POST', body }), reply(''), never), /timed out/);
+});
+
+test('request body bytes are charged to the budget while the request runs, released after', async () => {
+  const hang = ((_u: string, i: { signal: AbortSignal }) => new Promise((_, rej) => (i.signal.aborted ? rej(i.signal.reason) : i.signal.addEventListener('abort', () => rej(i.signal.reason))))) as unknown as typeof fetch;
+  const big = { method: 'POST', body: { text: 'x'.repeat(40 * 1024 * 1024) } };
+  const a = gmFetch('r1', req('https://x.example.org/', big), hang, pub).catch((e) => e);
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(gmFetch('r2', req('https://x.example.org/', big), hang, pub), /too many large @connect \* requests at once/);
+  gmAbort('r1');
+  await a;
+  await gmFetch('r3', req('https://x.example.org/', big), reply(''), pub);
+});
