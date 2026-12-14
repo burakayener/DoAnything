@@ -11,7 +11,7 @@ export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
 export const OP_RESULT_MAX = 32 * 1024 * 1024;
 export function limitOpResult(value: unknown, max = OP_RESULT_MAX): unknown {
   const n = JSON.stringify(value)?.length ?? 0;
-  if (n > max) throw new Error(`result too large: ${Math.round(n / 1e6)} MB, the limit is ${Math.round(max / 1e6)} MB (nothing was truncated; narrow the request)`);
+  if (n > max) throw new Error(`result too large: ${Math.round(n / 1048576)} MB, the limit is ${Math.round(max / 1048576)} MB (nothing was truncated; narrow the request)`);
   return value;
 }
 export const REQUEST_TIMEOUT_MS = 10_000;
