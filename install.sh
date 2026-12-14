@@ -18,16 +18,39 @@ command -v node >/dev/null 2>&1 || die "Node.js $NODE_MIN+ is required. Get it f
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' \
   || die "Node $(node -v) is too old, need $NODE_MIN+ (nvm install 22, or brew install node)"
 
-# Piped from curl (no checkout next to us): fetch the latest release's source into $APP and run its install.sh.
+# SHA-256 of a file, whichever tool exists; verify FILE NAME SUMS aborts unless SUMS lists NAME with FILE's hash.
+if command -v sha256sum >/dev/null 2>&1; then HASH="sha256sum"; elif command -v shasum >/dev/null 2>&1; then HASH="shasum -a 256"; else HASH=""; fi
+verify() {
+  [ -n "$HASH" ] || die "sha256sum or shasum is required to verify the download"
+  WANT=$(awk -v n="$2" '$2==n||$2=="*"n{print $1; exit}' "$3")
+  [ -n "$WANT" ] || die "SHA256SUMS has no entry for $2"
+  GOT=$($HASH "$1" | awk '{print $1}')
+  [ "$GOT" = "$WANT" ] || die "checksum mismatch for $2 (expected $WANT, got $GOT); not installing"
+}
+
+# Piped from curl (not a real file next to a checkout): fetch the latest release's source into $APP and run its install.sh.
 # Replaced on every run, so the host and the unpacked extension keep one stable path; scripts live in ~/.doanything/scripts.
-if [ ! -f "$(dirname "$0")/extension/package.json" ]; then
+if [ ! -f "$0" ] || [ ! -f "$(dirname "$0")/extension/package.json" ]; then
+  [ -n "$HASH" ] || die "sha256sum or shasum is required to verify the download"
   TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest") || die "cannot reach $REPO_URL"
   TAG=${TAG##*/}
   case "$TAG" in v*) ;; *) die "no release found at $REPO_URL/releases" ;; esac
   TMP=$(mktemp -d)
-  curl -fsSL "$REPO_URL/archive/refs/tags/$TAG.tar.gz" | tar -xz -C "$TMP" --strip-components=1 || die "download of $TAG failed"
-  rm -rf "$APP" && mkdir -p "$(dirname "$APP")" && mv "$TMP" "$APP"
-  echo "DoAnything $TAG in $APP"
+  SRC="doanything-${TAG#v}-src.tar.gz"
+  # The tarball is built and checksummed by the release workflow (not GitHub's on-the-fly archive).
+  curl -fsSL -o "$TMP/SHA256SUMS" "$REPO_URL/releases/download/$TAG/SHA256SUMS" \
+    || die "release $TAG has no SHA256SUMS (published before checksums); refusing to install unverified code"
+  curl -fsSL -o "$TMP/$SRC" "$REPO_URL/releases/download/$TAG/$SRC" || die "download of $TAG failed"
+  verify "$TMP/$SRC" "$SRC" "$TMP/SHA256SUMS"
+  # Optional and stronger: proves the release workflow built it (a SHA256SUMS in the same release cannot).
+  if command -v gh >/dev/null 2>&1; then
+    gh attestation verify "$TMP/$SRC" --repo "${REPO_URL#https://github.com/}" >/dev/null 2>&1 \
+      || die "gh attestation verify failed for $SRC (try gh auth login, or uninstall gh to skip this optional check)"
+    echo "attestation verified"
+  fi
+  mkdir "$TMP/src" && tar -xz -C "$TMP/src" --strip-components=1 -f "$TMP/$SRC" || die "unpacking $SRC failed"
+  rm -rf "$APP" && mkdir -p "$(dirname "$APP")" && mv "$TMP/src" "$APP" && rm -rf "$TMP"
+  echo "DoAnything $TAG in $APP (checksum verified)"
   # stdin is the curl pipe; give the Zen prompt and `da start` the terminal when there is one.
   if (: </dev/tty) 2>/dev/null; then exec sh "$APP/install.sh" "$@" </dev/tty; fi
   exec sh "$APP/install.sh" "$@"
@@ -64,8 +87,11 @@ case " $* " in *" --home "*) HOME_GIVEN=1; NO_OPEN=1 ;; esac
 PREBUILT=""
 ZIP="$ROOT/extension/.output/chrome.zip"
 mkdir -p extension/.output
+SUMS="$ROOT/extension/.output/SHA256SUMS"
 if [ -z "$HOME_GIVEN" ] && { [ ! -e .git ] || git diff --quiet "v$VERSION" -- extension shared pnpm-lock.yaml 2>/dev/null; } \
+  && curl -fsSL -o "$SUMS" "$REL/SHA256SUMS" 2>/dev/null \
   && curl -fsSL -o "$ZIP" "$REL/doanything-$VERSION-chrome.zip" 2>/dev/null; then
+  verify "$ZIP" "doanything-$VERSION-chrome.zip" "$SUMS"
   rm -rf extension/.output/chrome-mv3
   unzip -q "$ZIP" -d extension/.output/chrome-mv3
   PREBUILT=1
@@ -75,7 +101,7 @@ else
   pnpm install --frozen-lockfile --filter '!@doanything/server'
   pnpm build
 fi
-rm -f "$ZIP"
+rm -f "$ZIP" "$SUMS"
 
 # Browsers found (same detection as host/install.ts): chrome via its data dir, gecko via gecko/apps.ts.
 has() { echo "$GECKO" | grep -qx "$1"; }
@@ -84,9 +110,11 @@ GECKO=$(node -e 'import("./gecko/apps.ts").then(m=>{for(const a of m.installed()
 UNSIGNED=""
 case " $* " in *" --allow-unsigned "*) UNSIGNED=1 ;; esac
 if has zen && [ -z "$UNSIGNED" ] && [ -t 0 ] && [ -t 1 ]; then
-  printf 'Allow unsigned add-ons in Zen? DoAnything is not signed by Mozilla [Y/n] '
+  echo "Zen only runs add-ons signed by Mozilla; DoAnything built from source is not."
+  echo "Saying yes sets xpinstall.signatures.required=false in your Zen profile (user.js); ./install.sh --uninstall reverts it."
+  printf 'Allow unsigned add-ons in Zen? [y/N] '
   read -r ANS || ANS=n
-  case "$ANS" in n|N|no|No) ;; *) UNSIGNED=1 ;; esac
+  case "$ANS" in y|Y|yes|Yes) UNSIGNED=1 ;; esac
 fi
 install_ts "$@" ${UNSIGNED:+--allow-unsigned}
 
