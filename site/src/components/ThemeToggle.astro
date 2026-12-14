@@ -22,7 +22,11 @@ const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
 		root.dataset.theme = t === "light" || t === "dark" ? t : system.matches ? "light" : "dark";
 		label();
 	};
-	document.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem(key, next()); apply(); }));
+	document.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
+		localStorage.setItem(key, next());
+		apply();
+		dispatchEvent(new Event("da-theme")); // the DoAnything extension, when installed, takes the choice too
+	}));
 	system.addEventListener("change", apply);
 	// Another open tab changed the choice.
 	addEventListener("storage", (e) => e.key === key && apply());
