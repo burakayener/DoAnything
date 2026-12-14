@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { connectAllows, connectVia } from './gm.ts';
+import { connectAllows, connectVia, isLocalHost } from './gm.ts';
 import { buildState } from './registry.ts';
 
 const hdr = (...l: string[]) => ['// ==UserScript==', '// @name G', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n');
@@ -96,7 +96,7 @@ test('connectAllows', () => {
   assert.ok(connectAllows(['*'], 'fcdn.example.org', 'a.com')); // a name, not an IPv6 range
   for (const h of ['router', 'nas.lan', 'printer.home.arpa', 'x.corp', 'x.intranet', 'x.home', 'x.localdomain', 'x.box', 'x.private', 'x.test', 'x.example', 'x.invalid', 'x.localnet', 'localhost.', 'router.'])
     assert.ok(!connectAllows(['*'], h, 'a.com'), h);
-  for (const h of ['x.y', 'fcdn.example.org', 'api.github.com', '8.8.8.8', '2001:db8::1']) assert.ok(connectAllows(['*'], h, 'a.com'), h);
+  for (const h of ['x.y', 'fcdn.example.org', 'api.github.com', '8.8.8.8', '2001:4860:4860::8888']) assert.ok(connectAllows(['*'], h, 'a.com'), h);
   assert.ok(connectAllows(['router'], 'router', 'a.com'));
 });
 
@@ -157,4 +157,11 @@ test('connectVia: direct for own site and named hosts, host only through *', () 
   assert.equal(connectVia(['*'], 'router', 'a.com'), null);
   assert.equal(connectVia(['b.com'], 'c.com', 'a.com'), null);
   assert.equal(connectVia(['self'], 'c.com', 'a.com'), null);
+});
+
+test('isLocalHost: reserved ranges are local, public controls are not', () => {
+  for (const h of ['192.0.0.5', '198.18.0.1', '198.19.255.1', '192.0.2.7', '198.51.100.7', '203.0.113.7', '192.88.99.1', '224.0.0.1', '239.1.1.1', '240.0.0.1', '255.255.255.255', 'fec0::1', 'feff::1', 'ff02::1', '2002:808:808::1', '2001:0:4136:e378::1', '2001::1', '2001:db8::1'])
+    assert.equal(isLocalHost(h), true, h);
+  for (const h of ['8.8.8.8', '1.1.1.1', '223.5.5.5', '198.20.0.1', '192.0.3.1', '2001:4860:4860::8888', '2606:4700:4700::1111', '2001:1::1'])
+    assert.equal(isLocalHost(h), false, h);
 });

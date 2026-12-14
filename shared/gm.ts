@@ -218,8 +218,8 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
 export function isLocalHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   return h.includes(':')
-    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local, NAT64
-    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(h);
+    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|fe[c-f][0-9a-f]:|ff[0-9a-f]{2}:|2002:|2001:(0:|:)|2001:db8:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local/site-local, multicast, 6to4, Teredo, documentation, NAT64
+    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|192\.0\.[02]\.|192\.88\.99\.|198\.1[89]\.|198\.51\.100\.|203\.0\.113\.|2(2[4-9]|[34]\d|5[0-5])\.)/.test(h);
 }
 
 // How may a script with these @connect lines reach `host` from a page on `pageHost`? 'direct': its own site, or a
