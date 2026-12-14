@@ -15,6 +15,9 @@ export function parseLsof(out: string): Listener[] {
   return r;
 }
 
+// lsof cuts COMMAND to 9 chars by default (+c 9), so a name is a prefix of base and at least min(base, 9) long.
+const nameMatches = (cmd: string, base: string) => cmd === base.slice(0, cmd.length) && cmd.length >= Math.min(base.length, 9);
+
 const loopback = (a: string) => /^(127\.0\.0\.1|\[::1\]|localhost):\d+$/.test(a);
 
 // Returns an error message, or undefined when the port belongs to the expected browser on loopback only.
@@ -27,7 +30,7 @@ export function checkListener(out: string, port: number, name: string, bin: stri
   const alien = me === null ? undefined : ls.find((l) => l.uid !== me);
   if (alien) return `port ${port} is held by uid ${alien.uid ?? 'unknown'} (pid ${alien.pid}), not you (uid ${me}); ${fix}`;
   const base = path.basename(bin);
-  const other = ls.find((l) => !pids.includes(l.pid) && !(l.command && (base.startsWith(l.command) || l.command.startsWith(base))));
+  const other = ls.find((l) => !pids.includes(l.pid) && !nameMatches(l.command, base));
   if (other) return `port ${port} is held by "${other.command}" (pid ${other.pid}), not ${name}; ${fix}`;
   const wide = ls.flatMap((l) => l.addrs).find((a) => !loopback(a));
   if (wide) return `${name} listens on ${wide}, not loopback only; quit it and run "da start --restart"`;

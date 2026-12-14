@@ -25,3 +25,12 @@ test('checkListener: uid must be ours', () => {
   assert.match(checkListener('p9\nczen\nn127.0.0.1:9333\n', 9333, 'Zen', bin, [], 501)!, /uid unknown/);
   assert.equal(checkListener('p9\nczen\nn127.0.0.1:9333\n', 9333, 'Zen', bin, [], null), undefined);
 });
+
+test('checkListener: name match is exact or the lsof 9-char truncation', () => {
+  const at = (c: string, bin: string) => checkListener(`p9\nc${c}\nu501\nn127.0.0.1:9333\n`, 9333, 'B', bin, [], 501);
+  assert.equal(at('zen', '/x/zen'), undefined);
+  assert.equal(at('firefox-b', '/x/firefox-bin'), undefined);
+  assert.match(at('z', '/x/zen')!, /held by "z"/);
+  assert.match(at('zen-evil', '/x/zen')!, /held by/);
+  assert.match(at('firefox', '/x/firefox-bin')!, /held by/);
+});
