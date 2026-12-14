@@ -1,7 +1,7 @@
 // Tampermonkey's GM_* API for one script. `gmRuntime` runs in the page, in the script's own world: it is stringified
 // into the registered code, so it must not reference anything outside its own body.
 export type GmResource = { mime: string; b64: string };
-export type GmCtx = { id: string; token: string; grants: string[]; info: unknown; resources: Record<string, GmResource> };
+export type GmCtx = { id: string; token: string; grants: string[]; info: unknown; resources: Record<string, GmResource>; page: boolean };
 
 // The names a script body sees; the ones not granted are undefined, as in Tampermonkey.
 export const GM_NAMES = [
@@ -195,9 +195,32 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
     call('download', { url: abs(o.url), name: String(o.name ?? '') }).then(() => o.onload?.(), (e) => (o.onerror ? o.onerror({ error: e.message }) : warn(e)));
   };
 
+  // In its own world `window` is not the page's and Chrome has no safe way across: page variables cannot be seen or set.
+  // Say so where it happens (once per name) instead of failing silently; the DOM and window methods still work.
+  const ownWindow = () => {
+    const told = new Set<PropertyKey>();
+    const tell = (k: PropertyKey) => told.has(k) || (told.add(k), console.warn('[da]', ctx.id, `unsafeWindow.${String(k)}: page variables are not visible to a script whose @grant reaches the extension (it runs in its own world)`));
+    const bound = new WeakMap<Function, Function>();
+    return new Proxy(window, {
+      get(t, k) {
+        const v = (t as any)[k];
+        if (v === undefined && typeof k === 'string') tell(k);
+        // window methods need the real window as `this`; constructors (they have a prototype) keep their statics
+        if (typeof v !== 'function' || 'prototype' in v) return v;
+        if (!bound.has(v)) bound.set(v, v.bind(t));
+        return bound.get(v);
+      },
+      set(t, k, v) {
+        tell(k);
+        (t as any)[k] = v;
+        return true;
+      },
+    });
+  };
+
   const GM: Record<string, unknown> = { info: ctx.info };
   const asGM: Record<string, string> = { xmlhttpRequest: 'xmlHttpRequest', getResourceURL: 'getResourceUrl' };
-  const out: Record<string, unknown> = { GM_info: ctx.info, GM, unsafeWindow: window };
+  const out: Record<string, unknown> = { GM_info: ctx.info, GM, unsafeWindow: ctx.page ? window : ownWindow() };
   for (const [k, fn] of Object.entries(api)) {
     const granted = k === 'info' || has(k, asGM[k] ?? k);
     if (!granted || typeof fn !== 'function') continue;

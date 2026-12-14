@@ -40,6 +40,9 @@ export const LOCAL_GRANTS = ['none', 'unsafeWindow', 'info', 'log', 'addStyle', 
 // Grants answered by the extension: the script gets its own world and a token, so the page and other scripts cannot use them.
 export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener', 'openInTab', 'notification', 'registerMenuCommand', 'unregisterMenuCommand', 'xmlhttpRequest', 'xmlHttpRequest', 'download'];
 export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
+// Outside the page, unsafeWindow is the script's own window: the page's variables are out of its reach (docs/DECISIONS.md).
+export const UNSAFE_WINDOW_NOTE = "unsafeWindow cannot see the page's own variables here (the script also uses extension features); parts that rely on them will not work";
+export const blindUnsafeWindow = (m: Pick<Meta, 'grants' | 'world'>) => m.world === 'USER_SCRIPT' && m.grants.includes('unsafeWindow');
 const grantName = (g: string) => g.replace(/^GM[._]/, '');
 
 export const MAX_ASSETS = 50;

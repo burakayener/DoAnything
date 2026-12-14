@@ -3,7 +3,7 @@ import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, Sites } from '~/components/ui';
 import { shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
-import { added, EXT_GRANTS, isLocalRequire, loadedUrls, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
+import { added, blindUnsafeWindow, EXT_GRANTS, isLocalRequire, loadedUrls, LOCAL_GRANTS, parseHeader, slugify, UNSAFE_WINDOW_NOTE, writeHeader } from '../../../shared/userscript.ts';
 import type { Meta } from '../../../shared/userscript.ts';
 import { readUpdates, writeUpdates } from '../../lib/status.ts';
 import { errMsg } from '../../../shared/error.ts';
@@ -28,6 +28,7 @@ function abilities(m: Meta): { text: string; risk?: boolean }[] {
   if (m.requires.length) out.push({ text: `Load code from ${hosts(m.requires)}`, risk: true });
   if (m.resources.length) out.push({ text: `Bundle files from ${hosts(m.resources.map((r) => r.url))}` });
   const unknown = m.grants.filter((g) => !EXT_GRANTS.includes(g) && !LOCAL_GRANTS.includes(g));
+  if (blindUnsafeWindow(m)) out.push({ text: UNSAFE_WINDOW_NOTE });
   if (unknown.length) out.push({ text: `Asks for ${unknown.map((g) => 'GM_' + g).join(', ')}, which DoAnything does not have; those parts may not work` });
   return out;
 }

@@ -111,6 +111,7 @@ Tampermonkey headers work too: `@include`/`@exclude` (globs or `/regex/flags`; w
 
 - A script with any `@grant` follows Tampermonkey: every frame unless `@noframes`; `@grant none` (or only page-side grants) runs in the page.
 - Grants that reach the extension (storage, tabs, notifications, menu, requests, downloads) run the script in its own world, never `@world main`. Its errors are not in `__da.errors` of `da eval`; read them with `da console <tab>`.
+- `unsafeWindow` is the page's window only when the script runs in the page. With a grant that reaches the extension it is the script's own window: the DOM works, the page's variables (`ytplayer`, a hooked `window.fetch`) do not, and each such name logs `unsafeWindow.<name>: page variables are not visible` in `da console`. If a task needs both, write two scripts: a `@grant none` one that touches the page's variables and a granted one for storage or requests, talking through `document.dispatchEvent(new CustomEvent('<id>-…', { detail: JSON.stringify(data) }))` (a string: objects do not cross worlds). The page can send those events too, so the granted script treats their data as page input and never lets it pick a URL or a stored key freely.
 - Use a grant only when the task needs it, e.g. `GM_setValue` to remember a choice, `GM_xmlhttpRequest` with the narrowest `@connect` when the user wants data from another site.
 
 ### Reviewing a script someone else wrote

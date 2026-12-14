@@ -34,6 +34,7 @@ Only the decisions taken and why. The phase plans behind them are in git history
 ### Tampermonkey compatibility
 - **When compatibility and security conflict, security wins (aim for the sweet spot).** A compat feature is added only if it costs no security and little code: regex `@include`, `GM_addValueChangeListener`, xhr abort, `responseType: document`.
 - **Skipped on purpose:** the `@connect` permission prompt, following redirects, streaming xhr, and downloads over 4 min.
+- **`unsafeWindow` is the page's window or says it is not, never silently something else.** A script whose grants reach the extension runs in its own world, and Chrome offers no safe way to read the page's variables from there (only the DOM is shared); moving the script into the page would put its token where the page can take it. So there `unsafeWindow` is the script's own window behind a Proxy that logs once per name when the script reads a name that is missing or sets one, and the install page and `da write` say so up front. It is not refused: many scripts grant it out of habit and only use the DOM. A task that needs both is two scripts talking through DOM events (skill). Open: Firefox may allow the real page window from its sandbox (`wrappedJSObject`); not tried, and it would make one script act differently per browser.
 
 ### Release
 - **A `v*` tag triggers CI**, which builds, signs (AMO) and publishes. The AMO keys live only in GitHub secrets.

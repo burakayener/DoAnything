@@ -63,6 +63,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
             token: ext ? token(f.id) : '',
             grants: m.grants,
             resources: f.resources ?? {},
+            page: m.world === 'MAIN',
             info: {
               scriptHandler: 'DoAnything',
               script: { name: m.name, namespace: m.namespace, version: m.version, description: m.description, matches: m.matches, includes: [...m.includeGlobs, ...m.includeRegexes], excludes: [...m.excludeGlobs, ...m.excludeRegexes], grant: m.grants, resources: m.resources },

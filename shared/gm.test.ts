@@ -62,6 +62,24 @@ test('GM runtime: @grant none runs in the page with no token and no messaging', 
   assert.equal(sent.length, 0);
 });
 
+test('unsafeWindow in its own world: says page variables are not visible, window methods keep working', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const body = `globalThis.out = [unsafeWindow.ytplayer, unsafeWindow.ytplayer, unsafeWindow.doc, unsafeWindow.self(), typeof unsafeWindow.Ctor.make];
+unsafeWindow.fetch = () => 0;`;
+  const code = hdr('// @grant unsafeWindow', '// @grant GM_setValue') + '\n' + body;
+  const { regs } = buildState([{ id: 'u', code, enabled: true }], () => 'tok');
+  assert.equal(regs[0]!.world, 'USER_SCRIPT');
+  const js = regs[0]!.js.map((j) => j.code).join('\n');
+  // a fake window: a method that needs `this`, and a constructor with a static
+  const prelude = `window.doc = 1; window.self = ({ self() { return this === window; } }).self; window.Ctor = class { static make() {} };`;
+  const { ctx } = await run([prelude, js] as never, (m) => (m.op === 'values' ? {} : null));
+  assert.equal(ctx.__da.errors.u, undefined);
+  assert.deepEqual([...ctx.out].slice(0, 4), [undefined, undefined, 1, true]); // a method like native ones runs on the real window
+  assert.equal(ctx.out[4], 'function'); // constructors are not bound, so statics stay
+  const said = warn.mock.calls.map((c) => String(c.arguments[2]));
+  assert.deepEqual(said.map((s) => s.split(':')[0]), ['unsafeWindow.ytplayer', 'unsafeWindow.fetch']); // once per name
+});
+
 test('requires run first, in order', async () => {
   const { regs } = buildState([{ id: 'r', code: hdr('// @grant none') + '\nglobalThis.out = globalThis.lib;', enabled: true, requires: ['globalThis.lib = 1', 'globalThis.lib += 1'] }]);
   const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, () => null);

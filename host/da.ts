@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import * as store from './store.ts';
-import { VERDICTS, writeHeader } from '../shared/userscript.ts';
+import { blindUnsafeWindow, parseHeader, UNSAFE_WINDOW_NOTE, VERDICTS, writeHeader } from '../shared/userscript.ts';
 import { checkUrl, conflictIds, gatedList, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
 import { clean } from '../shared/clean.ts';
 import { errMsg } from '../shared/error.ts';
@@ -365,9 +365,13 @@ async function main(a: string[]): Promise<void> {
       process.stdout.write(process.stdout.isTTY ? clean(c) : c);
       return;
     }
-    case 'write':
-      store.write(arg(a, 1, 'write <id> <file|->'), readInput(arg(a, 2, 'write <id> <file|->')));
+    case 'write': {
+      const code = readInput(arg(a, 2, 'write <id> <file|->'));
+      store.write(arg(a, 1, 'write <id> <file|->'), code);
+      const p = parseHeader(code);
+      if (p.ok && blindUnsafeWindow(p.meta)) console.error(`note: ${UNSAFE_WINDOW_NOTE}`);
       return;
+    }
     case 'review': {
       const u = 'review <id> safe|caution|risky <note>';
       const id = arg(a, 1, u);
