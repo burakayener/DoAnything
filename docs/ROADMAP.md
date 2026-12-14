@@ -107,7 +107,7 @@ Ongoing, alongside the phases: what makes the repo easy to work on, for people a
 - [ ] Chrome e2e in CI: Chrome for Testing under xvfb, on pushes to main and on tags. Today `pnpm e2e` runs only by hand.
 - [x] A test that every `da` command the skill mentions exists in `da help`, so the skill cannot drift from the CLI.
 - [x] Release notes: `release.yml` writes the `feat`/`fix` subjects since the previous tag into the GitHub release.
-- [x] Dependabot for the SHA-pinned GitHub Actions and the npm packages.
+- [x] ~~Dependabot~~ turned off (its single-package PRs broke the server toolchain): actions and npm packages are updated by hand, the server toolchain (`vite-plus`, its `vite` alias, `vitest`) always together.
 - [ ] Once others contribute: `main` requires a green CI, changes come through PRs.
 - [ ] Pin the plugin to release tags once people use it, so the skill does not run ahead of the installed `da` (today it follows `main`).
 
