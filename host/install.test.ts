@@ -21,18 +21,9 @@ const nodeBin =
     ? pathNode
     : process.execPath;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dai-'));
-// The simulated macOS/Linux installs link ~/.local/bin/da: on Windows that needs Developer Mode or elevation.
-const canSymlink = (() => {
-  const d = tmp();
-  try {
-    fs.symlinkSync(path.join(d, 'x'), path.join(d, 'l'));
-    return true;
-  } catch {
-    return false;
-  } finally {
-    fs.rmSync(d, { recursive: true, force: true });
-  }
-})();
+// The simulated macOS/Linux installs write POSIX launchers from POSIX paths; on Windows the real paths are C:\..., which
+// the launcher check rightly refuses. macOS and Linux CI run them for real.
+const posixOnly = isWin && 'simulates a POSIX install';
 // spawnSync blocks the test runner, so a test timeout could not stop it: the child gets its own (generous) cap.
 const SPAWN_MS = 120_000;
 const run = (home: string, ...a: string[]) =>
@@ -79,7 +70,7 @@ test('install, idempotent, uninstall', () => {
     assert.ok(fs.readFileSync(path.join(home, '.doanything', 'bin', 'da'), 'utf8').includes('host/da.ts'));
   }
 
-  for (const d of ['.claude', '.agents']) assert.match(fs.readFileSync(path.join(home, d, 'skills/doanything/SKILL.md'), 'utf8'), /^---\nname: doanything\n/);
+  for (const d of ['.claude', '.agents']) assert.match(fs.readFileSync(path.join(home, d, 'skills/doanything/SKILL.md'), 'utf8'), /^---\r?\nname: doanything\r?\n/);
   // The old Codex block is gone, the user's rules stay.
   assert.equal(fs.readFileSync(path.join(home, '.codex/AGENTS.md'), 'utf8'), 'my rules\n');
 
@@ -320,8 +311,7 @@ test('win32 (mock registry): refuses to overwrite foreign da.cmd and da shims', 
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('posix: Edge detected gets host-edge launcher and its own manifest', () => {
-  if (!canSymlink) return; // POSIX symlink creation requires elevation on Windows
+test('posix: Edge detected gets host-edge launcher and its own manifest', { skip: posixOnly }, () => {
   const home = tmp();
   const edge = path.join(home, 'Library/Application Support/Microsoft Edge');
   fs.mkdirSync(edge, { recursive: true });
@@ -463,8 +453,7 @@ test('win32 (mock registry): no Gecko hint when several Gecko apps are installed
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('posix: Gecko launchers never get the Windows-only app hint', () => {
-  if (!canSymlink) return;
+test('posix: Gecko launchers never get the Windows-only app hint', { skip: posixOnly }, () => {
   const home = tmp();
   const opts = { home, homeOpt: true, platform: 'linux' as const, env: { DOANYTHING_APPS: 'zen', PATH: '' }, log: () => {} };
   install(opts);
@@ -473,8 +462,7 @@ test('posix: Gecko launchers never get the Windows-only app hint', () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('posix (Linux): Brave gets host-brave and a manifest in its own folder; Chrome\'s launcher is unchanged', () => {
-  if (!canSymlink) return;
+test('posix (Linux): Brave gets host-brave and a manifest in its own folder; Chrome\'s launcher is unchanged', { skip: posixOnly }, () => {
   const home = tmp();
   const brave = path.join(home, '.config/BraveSoftware/Brave-Browser');
   const chrome = path.join(home, '.config/google-chrome');
@@ -496,8 +484,7 @@ test('posix (Linux): Brave gets host-brave and a manifest in its own folder; Chr
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('posix (macOS): Brave reads Chrome\'s folder, so the shared host launcher tells them apart', () => {
-  if (!canSymlink) return;
+test('posix (macOS): Brave reads Chrome\'s folder, so the shared host launcher tells them apart', { skip: posixOnly }, () => {
   const home = tmp();
   const brave = path.join(home, 'Library/Application Support/BraveSoftware/Brave-Browser');
   fs.mkdirSync(brave, { recursive: true }); // Chrome itself is not installed
