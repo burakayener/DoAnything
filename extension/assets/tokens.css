@@ -32,5 +32,6 @@
   --color-accent: oklch(54% 0.14 70); --color-accent-ink: oklch(99% 0.004 85); --color-accent-soft: oklch(93% 0.05 80); --color-focus: oklch(54% 0.14 70);
   --color-cool: oklch(52% 0.14 250); --color-cool-soft: oklch(94% 0.03 250);
   --color-ok: oklch(50% 0.13 150); --color-ok-soft: oklch(94% 0.04 150); --color-bad: oklch(52% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
-  --color-logo: oklch(82% 0.15 80); --color-logo-edge: oklch(64% 0.14 72); --color-logo-ink: oklch(19% 0.01 60);
+  /* The light accent's sticker (amber, paper-white star): the dark theme's yellow washes out on paper. */
+  --color-logo: oklch(54% 0.14 70); --color-logo-edge: oklch(42% 0.11 65); --color-logo-ink: oklch(99% 0.004 85);
 }
