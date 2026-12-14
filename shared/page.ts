@@ -134,6 +134,6 @@ export function tabMatches(url: string | undefined, query: string): boolean {
   const qh = i < 0 ? q : q.slice(0, i);
   const m = /^(.*?)(?::(\d+))?$/.exec(qh)!;
   const h = u.hostname.toLowerCase(), qn = m[1], path = u.pathname.toLowerCase(), pre = i < 0 ? '/' : q.slice(i);
-  if (!qn || !(h === qn || h.endsWith('.' + qn)) || (m[2] && m[2] !== u.port)) return false;
+  if (!qn || !(h === qn || h.endsWith('.' + qn)) || (m[2] && m[2] !== (u.port || (u.protocol === 'https:' ? '443' : u.protocol === 'http:' ? '80' : '')))) return false;
   return path.startsWith(pre) && (pre.endsWith('/') || path.length === pre.length || path[pre.length] === '/');
 }

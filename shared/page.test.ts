@@ -45,6 +45,9 @@ test('tabMatches: whole host or parent domain, then a path prefix', async () => 
   assert.equal(tabMatches('http://localhost:3000/', 'localhost'), true);
   assert.equal(tabMatches('https://app.example.com:8443/', 'example.com'), true);
   assert.equal(tabMatches('http://localhost:4000/', 'localhost:3000'), false);
+  assert.equal(tabMatches('https://a.com/', 'a.com:443'), true);
+  assert.equal(tabMatches('http://a.com/', 'a.com:80'), true);
+  assert.equal(tabMatches('https://a.com/', 'a.com:80'), false);
   assert.equal(tabMatches('https://github.com/foo', 'github.com/foo'), true);
   assert.equal(tabMatches('https://github.com/foo/', 'github.com/foo'), true);
   assert.equal(tabMatches('https://github.com/foo/bar', 'github.com/foo'), true);
