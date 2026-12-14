@@ -7,7 +7,7 @@ import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constan
 import { APPS, installed, onPath, type App } from '../gecko/apps.ts';
 import { defaultProfile, removeUserJs, userPrefs, writeUserJs } from '../gecko/profile.ts';
 import { errMsg } from '../shared/error.ts';
-import { dataDirIn } from '../shared/home.ts';
+import { assertPrivateHome, dataDirIn } from '../shared/home.ts';
 import { braveSharedChromeDir, chmodIfPosix, chromiumBrowserBins, chromiumBrowserDirs, geckoManifestDir, launcherPath } from './store.ts';
 import { POWERSHELL_EXE } from '../shared/winexe.ts';
 import {
@@ -255,6 +255,8 @@ export function install(opts: InstallOptions): void {
   fs.mkdirSync(fsPath(c.p.join(c.dataDir, 'scripts')), { recursive: true, mode: 0o700 });
   fs.mkdirSync(fsPath(c.binDir), { recursive: true, mode: 0o700 });
   for (const d of [c.dataDir, c.p.join(c.dataDir, 'scripts'), c.binDir]) chmodIfPosix(fsPath(d), 0o700, c.platform);
+  // The real OS decides (the win32 tests on macOS simulate paths only).
+  assertPrivateHome(fsPath(c.dataDir));
 
   writeLauncher(c.launcher, c.braveShared ? [['DOANYTHING_BROWSER', 'chrome-or-brave']] : []);
   if (c.geckoApps.length) installGecko();

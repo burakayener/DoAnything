@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { dataDirIn, homeDir } from '../shared/home.ts';
+import { assertPrivateHome, dataDirIn, homeDir } from '../shared/home.ts';
 import { APPS, type App } from '../gecko/apps.ts';
 import { isLocalRequire, isValidId, parseHeader } from '../shared/userscript.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
@@ -198,6 +198,7 @@ export function ensureDirs(): void {
   fs.mkdirSync(libDir(), { recursive: true, mode: 0o700 });
   chmodIfPosix(homeDir(), 0o700);
   chmodIfPosix(scriptsDir(), 0o700);
+  assertPrivateHome();
 }
 
 function checkId(id: string): void {
