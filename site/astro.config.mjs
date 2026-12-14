@@ -15,7 +15,7 @@ export default defineConfig({
 			editLink: { baseUrl: `${repo}/edit/main/site/` },
 			// No terminal frame: its three dots draw a window title bar.
 			expressiveCode: { defaultProps: { frame: "code" }, styleOverrides: { borderRadius: "6px" } },
-			components: { Head: "./src/components/Head.astro" },
+			components: { Head: "./src/components/Head.astro", ThemeSelect: "./src/components/ThemeToggle.astro" },
 			logo: { src: "../extension/assets/logo.svg" },
 			customCss: ["./src/styles/global.css"],
 			sidebar: docsNav,
