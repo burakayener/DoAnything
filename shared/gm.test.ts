@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { connectAllows } from './gm.ts';
+import { connectAllows, connectVia } from './gm.ts';
 import { buildState } from './registry.ts';
 
 const hdr = (...l: string[]) => ['// ==UserScript==', '// @name G', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n');
@@ -142,4 +142,19 @@ test('no port without a value grant', async () => {
   const f = fakePorts();
   await run(regs[0]!.js.map((j) => j.code) as never, () => null, f.connect);
   assert.equal(f.ports.length, 0);
+});
+
+test('connectVia: direct for own site and named hosts, host only through *', () => {
+  assert.equal(connectVia([], 'a.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*'], 'a.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['b.com'], 'api.b.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*', 'b.com'], 'api.b.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*', 'localhost'], 'localhost:22', 'a.com'), 'direct');
+  assert.equal(connectVia(['*'], 'x.y:8443', 'a.com'), 'host');
+  assert.equal(connectVia(['*'], '8.8.8.8', 'a.com'), 'host');
+  assert.equal(connectVia(['*'], 'localhost', 'a.com'), null);
+  assert.equal(connectVia(['*'], '192.168.1.1', 'a.com'), null);
+  assert.equal(connectVia(['*'], 'router', 'a.com'), null);
+  assert.equal(connectVia(['b.com'], 'c.com', 'a.com'), null);
+  assert.equal(connectVia(['self'], 'c.com', 'a.com'), null);
 });

@@ -214,7 +214,7 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
 
 // This machine or its network, by name or literal address.
 // Takes a URL's hostname (already canonical: numeric IPv4 forms are dotted, IPv6 compressed). By name only: a public
-// name that resolves to a private address is not caught here (the host checks resolved IPs for @require downloads; a worker cannot, so GM requests to a rebinding name get through).
+// name that resolves to a private address is not caught here: the host checks resolved IPs (@require downloads, and GM requests allowed only by `*`).
 export function isLocalHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   return h.includes(':')
@@ -222,15 +222,17 @@ export function isLocalHost(hostname: string): boolean {
     : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(h);
 }
 
-// Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
-// host and its subdomains; `*` any host except local ones, which must be listed by name.
+// How may a script with these @connect lines reach `host` from a page on `pageHost`? 'direct': its own site, or a
+// listed host and its subdomains (fetched in the extension, with cookies). 'host': only because of `*`, any host except
+// local ones: the native host fetches it and checks the resolved address. null: not at all (local ones must be listed by name).
 // Intranet names (single-label, .lan, .home.arpa, ...) count as local here only; assets.ts feeds isLocalHost resolved IPs.
 const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain|box|private|test|example|invalid|localnet)$/.test(h);
-export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
+export function connectVia(connects: string[], host: string, pageHost: string): 'direct' | 'host' | null {
   // host and pageHost are URL `.host` (with port): own-site is exact; @connect names match the hostname on any port.
   host = host.toLowerCase();
-  const own = host === pageHost.toLowerCase();
-  if (own) return true;
+  if (host === pageHost.toLowerCase()) return 'direct';
   host = host.replace(/:\d+$/, '');
-  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c !== 'self' && (host === c || host.endsWith('.' + c))));
+  if (connects.some((c) => c !== '*' && c !== 'self' && (host === c || host.endsWith('.' + c)))) return 'direct';
+  return connects.includes('*') && !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) ? 'host' : null;
 }
+export const connectAllows = (connects: string[], host: string, pageHost: string): boolean => connectVia(connects, host, pageHost) !== null;
