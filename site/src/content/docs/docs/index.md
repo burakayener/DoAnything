@@ -40,6 +40,13 @@ Ask your agent, for example: "on youtube.com hide the Shorts shelf". The skill l
 
 Scripts are plain files in `~/.doanything/scripts`. The extension's popup and manager page turn them on and off and edit them; `da disable <id>` or `da rm <id>` undoes one from the terminal.
 
+## For agents
+
+These docs are also plain text, for an agent to read in one request:
+
+- [`/llms.txt`](/llms.txt): what DoAnything is, how to install it, and a link to every page.
+- [`/llms-full.txt`](/llms-full.txt): every page in full, the `da` reference included.
+
 ## Update and uninstall
 
 Update: rerun the curl command (in a clone: `git pull && ./install.sh`), then reload the extension in Chrome.
