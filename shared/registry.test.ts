@@ -13,6 +13,13 @@ test('merger merges partials by id', () => {
   assert.equal(add({ scripts: [] })!.length, 0);
 });
 
+test('merger reset drops a half push', () => {
+  const add = createPushMerger();
+  add({ scripts: [{ id: 'stale', code: '1', enabled: true }], partial: true });
+  add.reset();
+  assert.deepEqual(add({ scripts: [{ id: 'b', code: '3', enabled: true }] })!.map((s) => s.id), ['b']);
+});
+
 test('buildState: enabled+valid only; errors reported', () => {
   const { regs, infos } = buildState([
     { id: 'ok', code: hdr('https://a.com/*', '// @world main\n'), enabled: true },
