@@ -16,9 +16,7 @@ const repo = path.resolve(import.meta.dirname, '..');
 const pathNode = onPath('node');
 const nodeBin = pathNode && fs.realpathSync(pathNode) === fs.realpathSync(process.execPath) ? pathNode : process.execPath;
 const daTs = path.join(repo, 'host', 'da.ts');
-const skillSrc = path.join(repo, 'agent', 'SKILL.md');
-const START = '<!-- doanything:start -->';
-const END = '<!-- doanything:end -->';
+const skillSrc = path.join(repo, 'skills', 'doanything', 'SKILL.md');
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => {
@@ -40,8 +38,17 @@ for (const [what, v] of [['node', nodeBin], ['da.ts', daTs], ['data dir', dataDi
   if (/["$`\\\n\r]/.test(v)) { console.error(`install: the ${what} path contains one of " $ \` \\ or a newline; refusing to write it into a launcher: ${JSON.stringify(v)}`); process.exit(1); }
 const launcher = launcherPath(home, 'host');
 const daLink = path.join(home, '.local', 'bin', 'da');
-const skillDir = path.join(home, '.claude', 'skills', 'doanything');
+const claudeSkill = path.join(home, '.claude', 'skills', 'doanything');
+// ~/.agents/skills is read by Codex, Cursor and OpenCode.
+const agentsSkill = path.join(home, '.agents', 'skills', 'doanything');
+// Installed as the Claude Code plugin, the skill is already there; a second copy would show up twice.
+const claudePlugin = () => {
+  try { return 'doanything@doanything' in JSON.parse(fs.readFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), 'utf8')).plugins; }
+  catch { return false; }
+};
+// Older installs pointed Codex at the skill through a block in ~/.codex/AGENTS.md; the skill dir replaced it.
 const agentsMd = path.join(home, '.codex', 'AGENTS.md');
+const blockRe = /<!-- doanything:start -->[\s\S]*?<!-- doanything:end -->\n?/;
 const nmDirs = [...chromeDataDirs(home).filter((d) => fs.existsSync(d)), ...(userDataDir ? [userDataDir] : [])].map((d) => path.join(d, 'NativeMessagingHosts'));
 const geckoLauncher = launcherPath(home, 'host-gecko');
 const geckoNm = geckoManifestDir(home, process.platform);
@@ -61,13 +68,6 @@ const desktops = path.join(home, '.local', 'share', 'applications');
 const launcherApp = (a: { app: App; name: string }) =>
   process.platform === 'darwin' ? path.join(apps, `${a.name} (DoAnything).app`) : path.join(desktops, `doanything-${a.app}.desktop`);
 const manifestPath = (d: string) => path.join(d, `${HOST_NAME}.json`);
-
-const block = `${START}
-## DoAnything
-
-When the user wants to change how a website looks or behaves in their browser (hide a popup, change a font, auto-click, remove elements), follow ${skillSrc} end to end.
-${END}`;
-const blockRe = new RegExp(`${START}[\\s\\S]*?${END}\\n?`);
 
 const lstat = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false });
 const log = (m: string) => console.log(m);
@@ -138,15 +138,25 @@ function install() {
   log(`da: ${daLink} -> ${daTs}`);
   if (!(process.env.PATH ?? '').split(path.delimiter).includes(path.dirname(daLink))) log(`warning: ${path.dirname(daLink)} is not on PATH; add it to your shell profile`);
 
-  fs.mkdirSync(skillDir, { recursive: true });
-  fs.copyFileSync(skillSrc, path.join(skillDir, 'SKILL.md'));
-  log(`skill: ${skillDir}/SKILL.md`);
+  const plugin = claudePlugin();
+  if (plugin) fs.rmSync(claudeSkill, { recursive: true, force: true });
+  for (const d of plugin ? [agentsSkill] : [claudeSkill, agentsSkill]) {
+    fs.mkdirSync(d, { recursive: true });
+    fs.copyFileSync(skillSrc, path.join(d, 'SKILL.md'));
+    log(`skill: ${d}/SKILL.md`);
+  }
+  if (plugin) log('skill: Claude Code gets it from the doanything plugin');
+  dropAgentsBlock();
+}
 
-  const cur = fs.existsSync(agentsMd) ? fs.readFileSync(agentsMd, 'utf8') : '';
-  const next = blockRe.test(cur) ? cur.replace(blockRe, () => block + '\n') : cur + (cur && !cur.endsWith('\n') ? '\n' : '') + (cur ? '\n' : '') + block + '\n';
-  fs.mkdirSync(path.dirname(agentsMd), { recursive: true });
-  fs.writeFileSync(agentsMd, next);
-  log(`codex: ${agentsMd}`);
+function dropAgentsBlock() {
+  if (!fs.existsSync(agentsMd)) return;
+  const cur = fs.readFileSync(agentsMd, 'utf8');
+  if (!blockRe.test(cur)) return;
+  const rest = cur.replace(blockRe, '').trimEnd();
+  // Only our block was there, so the file was ours too.
+  if (rest) fs.writeFileSync(agentsMd, rest + '\n');
+  else fs.rmSync(agentsMd);
 }
 
 function remove() {
@@ -162,16 +172,8 @@ function remove() {
   for (const d of nmDirs) fs.rmSync(manifestPath(d), { force: true });
   const st = lstat(daLink);
   if (st?.isSymbolicLink() && fs.readlinkSync(daLink) === daTs) fs.unlinkSync(daLink);
-  fs.rmSync(skillDir, { recursive: true, force: true });
-  if (fs.existsSync(agentsMd)) {
-    const cur = fs.readFileSync(agentsMd, 'utf8');
-    if (blockRe.test(cur)) {
-      const rest = cur.replace(blockRe, '').trimEnd();
-      // Only our block was there, so the file was ours too.
-      if (rest) fs.writeFileSync(agentsMd, rest + '\n');
-      else fs.rmSync(agentsMd);
-    }
-  }
+  for (const d of [claudeSkill, agentsSkill]) fs.rmSync(d, { recursive: true, force: true });
+  dropAgentsBlock();
   log(`uninstalled (scripts kept in ${path.join(dataDir, 'scripts')})`);
 }
 

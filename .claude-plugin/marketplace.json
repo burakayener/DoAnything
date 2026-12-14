@@ -1,0 +1,12 @@
+{
+  "name": "doanything",
+  "description": "DoAnything: change any website in your own browser by asking your agent.",
+  "owner": { "name": "kemalilketuna" },
+  "plugins": [
+    {
+      "name": "doanything",
+      "source": "./",
+      "description": "The DoAnything skill: change any website in your own browser with a persistent userscript."
+    }
+  ]
+}

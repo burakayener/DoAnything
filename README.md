@@ -4,7 +4,15 @@ Tell your coding agent (Claude Code, Codex, ...) "on site X I want Y". It inspec
 
 ## Setup
 
-Requires Node 22.18+ and macOS or Linux, with Chrome, Zen or Firefox. No git, pnpm or build:
+Easiest: ask your coding agent (Claude Code, Codex, Cursor, OpenCode, ...) to do it:
+
+```
+Install DoAnything by following https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/INSTALL.md
+```
+
+It runs the steps below and tells you which browser clicks are yours. Claude Code can also take the skill as a plugin: `/plugin install doanything --marketplace kemalilketuna/DoAnything` (it still needs `install.sh` for the `da` CLI and the extension).
+
+By hand: requires Node 22.18+ and macOS or Linux, with Chrome, Zen or Firefox. No git, pnpm or build:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/install.sh | sh
@@ -33,7 +41,7 @@ Maintainers: bump `extension/package.json`, then push the tag `v<version>`; `.gi
 
 ## Usage
 
-Just ask your agent, e.g. "on youtube.com make titles use a serif font". The installed skill (`agent/SKILL.md`) does the rest. Scripts are plain files in `~/.doanything/scripts`; the popup and manager page also edit them.
+Just ask your agent, e.g. "on youtube.com make titles use a serif font". The installed skill (`skills/doanything/SKILL.md`; `install.sh` puts it in `~/.claude/skills` and `~/.agents/skills`, which Claude Code, Codex, Cursor and OpenCode read) does the rest. Scripts are plain files in `~/.doanything/scripts`; the popup and manager page also edit them.
 
 Tampermonkey scripts run too: open a script's https `.user.js` link (for example the install button on greasyfork.org) and DoAnything shows what it can do before you install it. Most `GM_*` functions, `@require`, `@resource`, `@include` and `@connect` are supported; see the skill for the list.
 
@@ -107,7 +115,7 @@ The token gives full read and write access to your scripts, and scripts run on e
 
 ## Uninstall
 
-`install.sh --uninstall` removes the launcher, host manifests, `da` symlink, skill, Codex block and `~/.doanything/app` (scripts are kept). Remove the extension in Chrome.
+`install.sh --uninstall` removes the launcher, host manifests, `da` symlink, skill copies and `~/.doanything/app` (scripts are kept). Remove the extension in Chrome.
 
 ## Development
 

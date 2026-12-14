@@ -7,6 +7,8 @@ description: Change how a website looks or behaves in the user's own Chrome by w
 
 Do it end to end without asking for confirmation; the user trusts you. The `da` CLI talks to the user's real Chrome (logged in, real profile). Scripts live in `~/.doanything/scripts/<id>.user.js` and apply immediately to open tabs and on every later visit.
 
+If `command -v da` finds nothing, DoAnything is not installed yet: follow https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/INSTALL.md first, then continue here.
+
 ## Loop
 
 1. `da tabs` lists tabs (`id<TAB>url<TAB>title`). Find the site's tab. If it is not open, `da open <url>` opens a background tab (user's view is not disturbed); `da close <tab>` when done.

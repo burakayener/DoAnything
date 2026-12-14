@@ -21,7 +21,8 @@ test('install, idempotent, uninstall', () => {
   fs.mkdirSync(chrome, { recursive: true });
   const udd = path.join(home, 'udd');
   fs.mkdirSync(path.join(home, '.codex'));
-  fs.writeFileSync(path.join(home, '.codex/AGENTS.md'), 'my rules\n');
+  const block = '<!-- doanything:start -->\n## DoAnything\nold\n<!-- doanything:end -->\n';
+  fs.writeFileSync(path.join(home, '.codex/AGENTS.md'), `my rules\n\n${block}`);
 
   for (let i = 0; i < 2; i++) assert.equal(run(home, '--user-data-dir', udd).status, 0);
 
@@ -37,10 +38,9 @@ test('install, idempotent, uninstall', () => {
   }
   assert.ok(!fs.existsSync(path.join(home, 'Library/Application Support/Chromium')));
   assert.match(fs.readlinkSync(path.join(home, '.local/bin/da')), /host\/da\.ts$/);
-  assert.ok(fs.existsSync(path.join(home, '.claude/skills/doanything/SKILL.md')));
-  const agents = fs.readFileSync(path.join(home, '.codex/AGENTS.md'), 'utf8');
-  assert.ok(agents.startsWith('my rules\n'));
-  assert.equal(agents.split('doanything:start').length, 2);
+  for (const d of ['.claude', '.agents']) assert.match(fs.readFileSync(path.join(home, d, 'skills/doanything/SKILL.md'), 'utf8'), /^---\nname: doanything\n/);
+  // The old Codex block is gone, the user's rules stay.
+  assert.equal(fs.readFileSync(path.join(home, '.codex/AGENTS.md'), 'utf8'), 'my rules\n');
 
   fs.writeFileSync(path.join(home, '.doanything/scripts/a.user.js'), 'x');
   assert.equal(run(home, '--user-data-dir', udd, '--uninstall').status, 0);
@@ -48,6 +48,7 @@ test('install, idempotent, uninstall', () => {
   assert.ok(!fs.existsSync(path.join(chrome, 'NativeMessagingHosts', `${HOST_NAME}.json`)));
   assert.ok(!fs.existsSync(path.join(home, '.local/bin/da')));
   assert.ok(!fs.existsSync(path.join(home, '.claude/skills/doanything')));
+  assert.ok(!fs.existsSync(path.join(home, '.agents/skills/doanything')));
   assert.equal(fs.readFileSync(path.join(home, '.codex/AGENTS.md'), 'utf8'), 'my rules\n');
   assert.ok(fs.existsSync(path.join(home, '.doanything/scripts/a.user.js')));
   fs.rmSync(home, { recursive: true, force: true });
@@ -122,12 +123,24 @@ test('gecko: no profile is skipped, no gecko app writes no manifest', () => {
   fs.rmSync(none, { recursive: true, force: true });
 });
 
-test('uninstall removes an AGENTS.md that held only our block', () => {
+test('install removes an AGENTS.md that held only our old block', () => {
+  const home = fs.mkdtempSync('/tmp/dai-');
+  fs.mkdirSync(path.join(home, '.codex'));
+  fs.writeFileSync(path.join(home, '.codex/AGENTS.md'), '<!-- doanything:start -->\nx\n<!-- doanything:end -->\n');
+  assert.equal(run(home).status, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('with the Claude Code plugin installed, no second Claude skill copy', () => {
   const home = fs.mkdtempSync('/tmp/dai-');
   assert.equal(run(home).status, 0);
-  assert.ok(fs.existsSync(path.join(home, '.codex/AGENTS.md')));
-  assert.equal(run(home, '--uninstall').status, 0);
-  assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(home, '.claude/skills/doanything/SKILL.md')));
+  fs.mkdirSync(path.join(home, '.claude/plugins'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'doanything@doanything': [] } }));
+  assert.equal(run(home).status, 0);
+  assert.ok(!fs.existsSync(path.join(home, '.claude/skills/doanything')));
+  assert.ok(fs.existsSync(path.join(home, '.agents/skills/doanything/SKILL.md')));
   fs.rmSync(home, { recursive: true, force: true });
 });
 
