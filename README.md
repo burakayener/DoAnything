@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/insta
 da doctor
 ```
 
-This puts the latest release in `~/.doanything/app` and installs from there with the prebuilt extension.
+This puts the latest release in `~/.doanything/app` and installs from there with the prebuilt extension. The release's source tarball and Chrome zip are built by CI and checked against the release's `SHA256SUMS` (`sha256sum` or `shasum`) before anything is unpacked; a mismatch, or a release without `SHA256SUMS`, aborts. If the GitHub CLI (`gh`) is installed it also runs `gh attestation verify`, which proves the release workflow built the files (the checksums alone cannot, since they sit in the same release).
 From a clone (`git clone https://github.com/kemalilketuna/DoAnything.git && cd DoAnything && ./install.sh`) it uses the release too, and builds only when your extension sources differ from it (e.g. unreleased changes on main; then it fetches pnpm if missing).
 
 install.sh gets the extension, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.
@@ -22,7 +22,7 @@ install.sh gets the extension, registers the host for every browser it finds and
 2. "Load unpacked" and pick the folder install.sh prints (`~/.doanything/app/extension/.output/chrome-mv3`, or `extension/.output/chrome-mv3` in a clone).
 3. In the extension's details, turn on "Allow User Scripts".
 
-**Zen.** install.sh installs the release's signed XPI. It also asks "Allow unsigned add-ons in Zen? [Y/n]" (it sets `xpinstall.signatures.required=false` in your Zen profile), needed only for an extension you built yourself. Then it runs `da start zen --restart --install <xpi>`: it asks you to quit Zen (Cmd+Q; your tabs come back), starts it with remote control on and installs the extension. Click "Grant permissions" on the page the extension opens, then run `da doctor`. Daily use: open "Zen (DoAnything)" from Applications, or run `da start zen`.
+**Zen.** install.sh installs the release's signed XPI. It also asks "Allow unsigned add-ons in Zen? [y/N]" (default No; yes sets `xpinstall.signatures.required=false` in your Zen profile, and `install.sh --uninstall` reverts it), needed only for an extension you built yourself. Then it runs `da start zen --restart --install <xpi>`: it asks you to quit Zen (Cmd+Q; your tabs come back), starts it with remote control on and installs the extension. Click "Grant permissions" on the page the extension opens, then run `da doctor`. Daily use: open "Zen (DoAnything)" from Applications, or run `da start zen`.
 
 **Firefox.** Needs a signed build: install.sh downloads the signed XPI from the release and prints the `open -a Firefox <xpi>` command. Click "Grant permissions" in the extension's page, then `da doctor`. For devtools commands start it with `da start firefox`.
 
