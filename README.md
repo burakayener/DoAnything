@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/kemalilketuna/DoAnything/main/insta
 da doctor
 ```
 
-This puts the latest release in `~/.doanything/app` and installs from there with the prebuilt extension. The release's source tarball and Chrome zip are built by CI and checked against the release's `SHA256SUMS` (`sha256sum` or `shasum`) before anything is unpacked; a mismatch, or a release without `SHA256SUMS`, aborts. If the GitHub CLI (`gh`) is installed it also runs `gh attestation verify`, which proves the release workflow built the files (the checksums alone cannot, since they sit in the same release).
+This puts the latest release in `~/.doanything/app` and installs from there with the prebuilt extension. The release's source tarball and Chrome zip are built by CI and checked against the release's `SHA256SUMS` (`sha256sum` or `shasum`) before anything is unpacked; a mismatch, or a release without `SHA256SUMS`, aborts. If the GitHub CLI (`gh`) is installed and logged in it also runs `gh attestation verify` (a failure aborts; if `gh` is not logged in, the installer warns and continues with the checksum only), which proves the release workflow built the files (the checksums alone cannot, since they sit in the same release).
 From a clone (`git clone https://github.com/kemalilketuna/DoAnything.git && cd DoAnything && ./install.sh`) it uses the release too, and builds only when your extension sources differ from it (e.g. unreleased changes on main; then it fetches pnpm if missing).
 
 install.sh gets the extension, registers the host for every browser it finds and prints what is left for each. `da doctor` checks every link (read-only) and prints one fix command per problem; rerun it after each step below.

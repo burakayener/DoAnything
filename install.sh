@@ -43,9 +43,12 @@ if [ ! -f "$0" ] || [ ! -f "$(dirname "$0")/extension/package.json" ]; then
   curl -fsSL -o "$TMP/$SRC" "$REPO_URL/releases/download/$TAG/$SRC" || die "download of $TAG failed"
   verify "$TMP/$SRC" "$SRC" "$TMP/SHA256SUMS"
   # Optional and stronger: proves the release workflow built it (a SHA256SUMS in the same release cannot).
-  if command -v gh >/dev/null 2>&1; then
+  if ! command -v gh >/dev/null 2>&1; then :
+  elif ! gh auth status >/dev/null 2>&1; then
+    echo "gh is not logged in: skipping the attestation check, checksum only" >&2
+  else
     gh attestation verify "$TMP/$SRC" --repo "${REPO_URL#https://github.com/}" >/dev/null 2>&1 \
-      || die "gh attestation verify failed for $SRC (try gh auth login, or uninstall gh to skip this optional check)"
+      || die "gh attestation verify failed for $SRC (uninstall gh to skip this optional check)"
     echo "attestation verified"
   fi
   mkdir "$TMP/src" && tar -xz -C "$TMP/src" --strip-components=1 -f "$TMP/$SRC" || die "unpacking $SRC failed"
