@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fitMessage, MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
+import { download, fitMessage, MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
 
 let home: string;
 beforeEach(() => {
@@ -165,6 +165,20 @@ test('a script too large for one native message goes without its code', () => {
   const big = { ...script('// @version 1'), code: script().code + '\n' + 'x'.repeat(MAX_NATIVE_MESSAGE), versions: { active: 1, list: [] } };
   const out = fitMessage(big);
   assert.equal(out.code, '');
-  assert.deepEqual(out.versions, big.versions);
+  assert.equal(out.versions, undefined);
   assert.match(out.error!, /KB; the limit is 900 KB/);
+  const many = { ...big, versions: { active: 1, list: Array.from({ length: 20_000 }, (_, i) => ({ id: i, at: i, code: 'x'.repeat(100) })) } } as never;
+  assert.ok(Buffer.byteLength(JSON.stringify(fitMessage(many))) < MAX_NATIVE_MESSAGE);
+});
+
+test('downloads run at most 6 at a time', async () => {
+  let now = 0, peak = 0;
+  const f = (async () => {
+    peak = Math.max(peak, ++now);
+    await new Promise((r) => setTimeout(r, 5));
+    now--;
+    return new Response('x');
+  }) as typeof fetch;
+  await Promise.all(Array.from({ length: 20 }, (_, i) => download(`https://x/${i}.js`, f, pub)));
+  assert.equal(peak, 6);
 });

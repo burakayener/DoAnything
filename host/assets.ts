@@ -23,7 +23,7 @@ export const MAX_NATIVE_MESSAGE = 900_000;
 export function fitMessage(s: ScriptFile): ScriptFile {
   const n = Buffer.byteLength(JSON.stringify(s));
   if (n <= MAX_NATIVE_MESSAGE) return s;
-  return { id: s.id, enabled: s.enabled, code: '', error: `script and its files are ${Math.round(n / 1000)} KB; the limit is ${MAX_NATIVE_MESSAGE / 1000} KB`, ...(s.versions ? { versions: s.versions } : {}) };
+  return { id: s.id, enabled: s.enabled, code: '', error: `script and its files are ${Math.round(n / 1000)} KB; the limit is ${MAX_NATIVE_MESSAGE / 1000} KB` };
 }
 const RETRY_MS = 60_000;
 
@@ -93,7 +93,21 @@ async function readCapped(r: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+// At most MAX_DOWNLOADS run at once; the rest wait their turn.
+const MAX_DOWNLOADS = 6;
+let active = 0;
+const queue: (() => void)[] = [];
 export async function download(url: string, fetchImpl: typeof fetch = pinnedFetch, lookup = resolveAll): Promise<void> {
+  if (active >= MAX_DOWNLOADS) await new Promise<void>((r) => queue.push(r));
+  else active++;
+  try {
+    await downloadNow(url, fetchImpl, lookup);
+  } finally {
+    const next = queue.shift();
+    next ? next() : active--; // the slot passes straight to the next waiter
+  }
+}
+async function downloadNow(url: string, fetchImpl: typeof fetch, lookup: typeof resolveAll): Promise<void> {
   const u = new URL(url);
   let at = u;
   let r: Response;
