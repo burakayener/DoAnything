@@ -127,7 +127,14 @@ SIGNED="$ROOT/dist/doanything-$VERSION.xpi"
 if [ -n "$GECKO" ]; then
   mkdir -p dist
   rm -f "$XPI" "$SIGNED"
-  [ -n "$HOME_GIVEN" ] || [ -z "$URL" ] || curl -fsSL -o "$SIGNED" "$REL/doanything-$VERSION.xpi" 2>/dev/null || rm -f "$SIGNED"
+  if [ -z "$HOME_GIVEN" ] && [ -n "$URL" ] && curl -fsSL -o "$SIGNED" "$REL/doanything-$VERSION.xpi" 2>/dev/null; then
+    # Checked like the rest: a Zen that allows unsigned add-ons would take a tampered XPI.
+    curl -fsSL -o "$SUMS" "$REL/SHA256SUMS" 2>/dev/null || die "release v$VERSION has no SHA256SUMS; refusing to use its XPI unverified"
+    verify "$SIGNED" "doanything-$VERSION.xpi" "$SUMS"
+    rm -f "$SUMS"
+  else
+    rm -f "$SIGNED"
+  fi
   if [ -n "$PREBUILT" ]; then
     [ -f "$SIGNED" ] || die "could not download $REL/doanything-$VERSION.xpi"
     XPI=$SIGNED # nothing built here, so Zen takes the signed build too

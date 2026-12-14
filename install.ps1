@@ -319,7 +319,13 @@ try {
     if (Test-Path -LiteralPath $Xpi) { Remove-Item -LiteralPath $Xpi -Force }
     if (Test-Path -LiteralPath $Signed) { Remove-Item -LiteralPath $Signed -Force }
     if (-not $HomeGiven -and $Url) {
-      Download-File "$Rel/doanything-$Version.xpi" $Signed | Out-Null
+      if (Download-File "$Rel/doanything-$Version.xpi" $Signed) {
+        # Checked like the rest: a Zen that allows unsigned add-ons would take a tampered XPI.
+        $XpiSums = Join-Path $DistDir 'SHA256SUMS'
+        if (-not (Download-File "$Rel/SHA256SUMS" $XpiSums)) { Die "release v$Version has no SHA256SUMS; refusing to use its XPI unverified" }
+        Assert-Sum $Signed "doanything-$Version.xpi" $XpiSums
+        Remove-Item -LiteralPath $XpiSums -Force -ErrorAction SilentlyContinue
+      }
     }
     if ($Prebuilt) {
       if (-not (Test-Path -LiteralPath $Signed)) { Die "could not download $Rel/doanything-$Version.xpi" }
@@ -435,7 +441,7 @@ Zen: quit it if it is running, then:
       }
     } catch {}
     try {
-      Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$Ext`"" | Out-Null
+      Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Ext`"" | Out-Null
     } catch {}
   }
 
