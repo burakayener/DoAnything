@@ -48,7 +48,7 @@ if [ ! -f "$0" ] || [ ! -f "$(dirname "$0")/extension/package.json" ]; then
     echo "gh is not logged in: skipping the attestation check, checksum only" >&2
   else
     gh attestation verify "$TMP/$SRC" --repo "${REPO_URL#https://github.com/}" >/dev/null 2>&1 \
-      || die "gh attestation verify failed for $SRC (uninstall gh to skip this optional check)"
+      || die "$SRC could not be verified as built by this repo's release workflow and may have been tampered with; do not install it, and report it at $REPO_URL/issues"
     echo "attestation verified"
   fi
   mkdir "$TMP/src" && tar -xz -C "$TMP/src" --strip-components=1 -f "$TMP/$SRC" || die "unpacking $SRC failed"
