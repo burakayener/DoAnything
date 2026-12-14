@@ -27,6 +27,11 @@
   h1#_top, .sl-markdown-content :is(h1, h2, h3), .site-title { font-weight: 500; letter-spacing: var(--tracking-display); }
   .site-title { color: var(--color-ink); }
   .site-title img { height: 1.75rem; width: auto; }
+  /* The page list breathes: taller rows and more air between groups; no gap, so the group rule stays one line. */
+  .sidebar-content ul ul { margin-top: 4px; }
+  .sidebar-content a { padding-block: 0.5em; border-radius: var(--radius-control); }
+  .sidebar-content summary { padding-block: 0.4em; }
+  .sidebar-content .top-level > li + li { margin-top: 1.25rem; }
   .sl-markdown-content a { color: var(--color-ink); text-decoration-color: var(--color-rule-2); }
   .sl-markdown-content a:hover { color: var(--color-accent); }
   :is(a, button, input, summary):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
