@@ -29,7 +29,11 @@ export function runsHere(r: Rules, url: string): boolean {
     } catch {
       return false;
     }
-    const [, scheme, host, path] = m as unknown as [string, string, string, string];
+    const [, scheme, hostPort, path] = m as unknown as [string, string, string, string];
+    // A pattern port (`bank.com:8443`, `:*`) must match; without one any port matches (Chrome). The default port counts when the URL omits it.
+    const pm = /^(.*):(\d+|\*)$/.exec(hostPort);
+    const host = pm ? pm[1]! : hostPort;
+    if (pm && pm[2] !== '*' && pm[2] !== (u.port || ({ 'http:': '80', 'https:': '443', 'ftp:': '21', 'ws:': '80', 'wss:': '443' } as Record<string, string>)[u.protocol])) return false;
     const s = u.protocol.slice(0, -1);
     if (scheme === '*' ? s !== 'http' && s !== 'https' : s !== scheme) return false;
     if (scheme !== 'file' && host !== '*') {

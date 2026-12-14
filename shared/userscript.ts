@@ -172,6 +172,10 @@ ${body}
   }).call(globalThis, signal, ${gm.names.map((n) => `s.${n}`).join(', ')}); })().catch(fail); })();`;
 }
 
+// For `userScripts.execute` (install/update): the same per-frame gate as a gated registration, since execute reaches frames the
+// script's @match never covered. One line, so the code's own lines (and its source map) keep their numbers.
+export const gateCode = (code: string, where: Rules) => `if ((${runsHere})(${JSON.stringify(where)}, location.href)) {${code}\n}`;
+
 export function abortSnippet(id: string): string {
   return `globalThis.__da?.ac[${JSON.stringify(id)}]?.abort()`;
 }

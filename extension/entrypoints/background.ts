@@ -10,7 +10,7 @@ import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, limitOpResu
 import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts';
 import type { Reg, Status } from '../../shared/registry.ts';
-import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
+import { abortSnippet, gateCode, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
 import { errMsg } from '../../shared/error.ts';
 import { checkNavUrl, NAV_TIMEOUT_MS } from '../../shared/page.ts';
 import { readStatus, STATUS_KEY, writeUpdates } from '../lib/status.ts';
@@ -151,12 +151,16 @@ export default defineBackground(() => {
     }
   }
   async function runIn(tabs: number[], r: Reg, js: Reg['js'] = r.js, allFrames = r.allFrames): Promise<void> {
+    if (!chrome.userScripts?.execute) return;
+    // Script code is gated per frame (execute reaches frames its rules never matched); an abort snippet only stops the script.
+    const i = live?.find((s) => s.id === r.id);
+    const gated = js === r.js ? js.map((j) => ({ code: gateCode(j.code, i ?? r) })) : js;
     await Promise.all(
-      tabs.map((tabId) =>
-        chrome.userScripts
-          .execute({ target: { tabId, allFrames }, js: js as [Reg['js'][0]], world: r.world, ...(r.worldId ? { worldId: r.worldId } : {}), injectImmediately: true })
-          .catch(() => {}), // chrome:// pages, discarded tabs...
-      ),
+      tabs.map(async (tabId) => {
+        try {
+          await chrome.userScripts.execute({ target: { tabId, allFrames }, js: gated as [Reg['js'][0]], world: r.world, ...(r.worldId ? { worldId: r.worldId } : {}), injectImmediately: true });
+        } catch {} // chrome:// pages, discarded tabs, API missing...
+      }),
     );
   }
   const abortJs = (r: Reg) => [{ code: abortSnippet(r.id) }];
@@ -183,7 +187,10 @@ export default defineBackground(() => {
     for (const r of regs) if (r.worldId) await attempt(r.id, () => chrome.userScripts.configureWorld({ worldId: r.worldId, messaging: true }));
     for (const r of add) if (await attempt(r.id, () => chrome.userScripts.register([r]))) await runIn(await tabsFor(r), r);
     for (const { old, next } of update) {
-      if (!(await attempt(next.id, () => chrome.userScripts.update([next])))) continue;
+      if (!(await attempt(next.id, () => chrome.userScripts.update([next])))) {
+        await chrome.userScripts.unregister({ ids: [next.id] }).catch(() => {}); // fail closed: not the old, maybe broader registration
+        continue;
+      }
       const nowTabs = new Set(await tabsFor(next));
       const oldTabs = await tabsFor(old);
       const moved = old.world !== next.world || old.worldId !== next.worldId;

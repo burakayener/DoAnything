@@ -224,3 +224,16 @@ test('widens: each way a header gets more powerful, and no change', () => {
   assert.deepEqual(widens(m(`${base}\n// @world main`), m(`${base}\n// @world main`)), []);
   assert.deepEqual(widens(m(`${base}\n// @grant GM_getValue`), m(base)), []); // narrowing is fine
 });
+
+import { gateCode } from './userscript.ts';
+test('gateCode: the gate comes before the script and a foreign frame runs nothing', () => {
+  const out = gateCode('globalThis.ran = 1;', { matches: ['https://a.com/*'] });
+  assert.ok(out.indexOf('location.href') < out.indexOf('globalThis.ran'));
+  const run = (href: string) => {
+    const g: any = {};
+    new Function('globalThis', 'location', out)(g, { href });
+    return !!g.ran;
+  };
+  assert.equal(run('https://a.com/x'), true);
+  assert.equal(run('https://evil.com/x'), false);
+});

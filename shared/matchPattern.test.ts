@@ -116,3 +116,14 @@ test('a pathological @include glob or path pattern is answered fast', () => {
   assert.equal(runsHere({ matches: ['<all_urls>'], includeGlobs: ['https://a.com/?aa*a'] }, url), true);
   assert.ok(Date.now() - t < 500);
 });
+
+test('a pattern port must match; no port matches any port', () => {
+  assert.ok(m('https://bank.com:8443/*', 'https://bank.com:8443/a'));
+  assert.ok(!m('https://bank.com:8443/*', 'https://bank.com/a'));
+  assert.ok(!m('https://bank.com:8443/*', 'https://bank.com:9000/a'));
+  assert.ok(m('https://*.bank.com:8443/*', 'https://www.bank.com:8443/'));
+  assert.ok(!m('https://*.bank.com:8443/*', 'https://www.bank.com/'));
+  assert.ok(m('https://bank.com:443/*', 'https://bank.com/a'));
+  assert.ok(m('https://bank.com:*/*', 'https://bank.com:1234/a'));
+  assert.ok(m('https://bank.com/*', 'https://bank.com:8443/a'));
+});
