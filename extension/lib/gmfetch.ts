@@ -24,9 +24,12 @@ export function dispositionName(h: string | null): string {
 // The content-disposition name out of a raw "Name: value\r\n" header block (what the host's gmfetch returns).
 export const dispositionFromHeaders = (h: string) => dispositionName(/^content-disposition:[ \t]*(.*)$/im.exec(h)?.[1] ?? null);
 
+const DOWNLOAD_MIME = 'application/octet-stream';
+
 // Bytes the native host fetched (@connect * downloads), as a blob URL the downloads API can take.
-export function blobUrlFromB64(b64: string, mime: string): string {
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: mime }));
+// Download blobs are always octet-stream: Chrome derives the saved extension from the blob type, which would bypass our launchableName check.
+export function blobUrlFromB64(b64: string): string {
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: DOWNLOAD_MIME }));
   setTimeout(() => URL.revokeObjectURL(url), ORPHAN_MS);
   return url;
 }
@@ -36,7 +39,7 @@ export async function fetchBlobUrl(href: string): Promise<{ url: string; name: s
     throw new Error(e?.name === 'TimeoutError' ? `took over ${FETCH_MS / 60_000} minutes` : `request failed (redirects are not followed): ${errMsg(e)}`);
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const url = URL.createObjectURL(await r.blob());
+  const url = URL.createObjectURL((await r.blob()).slice(0, undefined, DOWNLOAD_MIME));
   setTimeout(() => URL.revokeObjectURL(url), ORPHAN_MS);
   return { url, name: dispositionName(r.headers.get('content-disposition')) };
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import { test } from 'node:test';
-import { dispositionFromHeaders, dispositionName, launchableName, readCapped } from './gmfetch.ts';
+import { blobUrlFromB64, fetchBlobUrl, dispositionFromHeaders, dispositionName, launchableName, readCapped } from './gmfetch.ts';
 
 test('dispositionName', () => {
   assert.equal(dispositionName(null), '');
@@ -22,4 +23,18 @@ test('readCapped', async () => {
 test('dispositionFromHeaders reads the name out of a raw header block', () => {
   assert.equal(dispositionFromHeaders('content-type: a/b\r\nContent-Disposition: attachment; filename="x y.zip"\r\nx: 1'), 'x y.zip');
   assert.equal(dispositionFromHeaders('content-type: a/b'), '');
+});
+
+test('download blobs are octet-stream whatever the server says', async () => {
+  const st = globalThis.setTimeout; // the orphan-revoke timer would keep node alive
+  globalThis.setTimeout = ((fn: () => void) => st(fn, 0)) as typeof setTimeout;
+  assert.equal(resolveObjectURL(blobUrlFromB64(btoa('<html>')))?.type, 'application/octet-stream');
+  const f = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<html>', { headers: { 'content-type': 'text/html' } });
+  try {
+    assert.equal(resolveObjectURL((await fetchBlobUrl('https://example.com/x.txt')).url)?.type, 'application/octet-stream');
+  } finally {
+    globalThis.fetch = f;
+    globalThis.setTimeout = st;
+  }
 });

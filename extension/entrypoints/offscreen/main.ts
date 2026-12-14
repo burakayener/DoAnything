@@ -10,7 +10,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   }
   if (m?.op === 'offscreen:blob') {
     try {
-      reply({ url: blobUrlFromB64(String(m.b64), String(m.mime)) });
+      reply({ url: blobUrlFromB64(String(m.b64)) });
     } catch (e) {
       reply({ error: errMsg(e) });
     }

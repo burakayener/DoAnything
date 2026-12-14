@@ -117,13 +117,13 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostR
   // `host` set: the bytes came from the native host (@connect * only), so the document just makes the blob.
   async function offscreenFetch(href: string, host?: { b64: string; mime: string; headers: string }): Promise<{ url: string; name: string }> {
     const name = host ? dispositionFromHeaders(host.headers) : '';
-    if (import.meta.env.FIREFOX) return host ? { url: blobUrlFromB64(host.b64, host.mime), name } : fetchBlobUrl(href);
+    if (import.meta.env.FIREFOX) return host ? { url: blobUrlFromB64(host.b64), name } : fetchBlobUrl(href);
     // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
     if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
       await (creating ??= chrome.offscreen
         .createDocument({ url: '/offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS], justification: 'Save GM_download files fetched without following redirects' })
         .finally(() => (creating = null)));
-    const r = await chrome.runtime.sendMessage(host ? { op: 'offscreen:blob', b64: host.b64, mime: host.mime } : { op: 'offscreen:fetch', url: href });
+    const r = await chrome.runtime.sendMessage(host ? { op: 'offscreen:blob', b64: host.b64 } : { op: 'offscreen:fetch', url: href });
     if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
     return host ? { url: r.url, name } : r;
   }
