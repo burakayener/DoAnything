@@ -118,7 +118,7 @@ GM_setValue('k', 1);`;
   const { regs } = buildState([{ id: 's', code: hdr('// @grant GM_setValue', '// @grant GM_getValue', '// @grant GM_addValueChangeListener') + '\n' + body, enabled: true }], () => 'tok');
   let stored: Record<string, unknown> = {};
   const { ports, connect } = fakePorts();
-  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'values' ? stored : null), connect);
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'set' ? void (stored[m.key] = m.value) : m.op === 'values' ? stored : null), connect); // the real background stores a set; the old mock aliased the runtime's map
   const log = () => JSON.parse(JSON.stringify(ctx.log));
   assert.deepEqual(log(), [['k', null, 1, false]]);
   assert.deepEqual(JSON.parse(ports[0].name), { id: 's', token: 'tok' });
@@ -164,4 +164,13 @@ test('isLocalHost: reserved ranges are local, public controls are not', () => {
     assert.equal(isLocalHost(h), true, h);
   for (const h of ['8.8.8.8', '1.1.1.1', '223.5.5.5', '198.20.0.1', '192.0.3.1', '2001:4860:4860::8888', '2606:4700:4700::1111', '2001:1::1'])
     assert.equal(isLocalHost(h), false, h);
+});
+
+test('GM runtime: values and resources are prototype-free maps', async () => {
+  const body = `GM_setValue('__proto__', 5);
+globalThis.out = [GM_getValue('toString', 'd'), GM_getValue('__proto__'), GM_listValues().join(), GM_getResourceURL('constructor'), GM_getResourceText('toString'), GM_getResourceText('r')];`;
+  const { regs } = buildState([{ id: 'q', code: hdr('// @grant GM_getValue', '// @grant GM_setValue', '// @grant GM_listValues', '// @grant GM_getResourceURL', '// @grant GM_getResourceText') + '\n' + body, enabled: true, resources: { r: { mime: 'text/plain', b64: btoa('hi') } } }], () => 't');
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'values' ? JSON.parse('{"__proto__":1}') : null));
+  assert.equal(ctx.__da.errors.q, undefined);
+  assert.deepEqual([...ctx.out], ['d', 5, '__proto__', null, null, 'hi']);
 });

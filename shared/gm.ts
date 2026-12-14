@@ -29,7 +29,9 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   const abs = (u: string) => new URL(u, location.href).href;
   const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const hasValues = has('getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener');
-  const values: Record<string, unknown> = hasValues ? await call('values') : {};
+  // null prototype: 'toString' / '__proto__' are plain keys
+  const nullMap = (o: object) => Object.assign(Object.create(null), o) as Record<string, unknown>;
+  const values = nullMap(hasValues ? await call('values') : {});
   const src = Math.random().toString(36).slice(2); // tells this tab's own sets apart from other tabs' on the port
 
   const api: Record<string, any> = {};
@@ -50,8 +52,9 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   };
   // shortcut: the page's clipboard needs focus and a recent click; move to an offscreen document if scripts copy from timers.
   api.setClipboard = (data: unknown) => navigator.clipboard.writeText(String(data)).catch(warn);
-  api.getResourceText = (name: string) => (ctx.resources[name] ? new TextDecoder().decode(bytes(ctx.resources[name].b64)) : null);
-  api.getResourceURL = (name: string) => (ctx.resources[name] ? `data:${ctx.resources[name].mime};base64,${ctx.resources[name].b64}` : null);
+  const res = (name: string) => (Object.hasOwn(ctx.resources, name) ? ctx.resources[name] : undefined);
+  api.getResourceText = (name: string) => (res(name) ? new TextDecoder().decode(bytes(res(name)!.b64)) : null);
+  api.getResourceURL = (name: string) => (res(name) ? `data:${res(name)!.mime};base64,${res(name)!.b64}` : null);
 
   const listeners = new Map<number, { name: string; cb: (...a: unknown[]) => void }>();
   let lid = 0;
@@ -59,7 +62,7 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
     listeners.forEach((l) => {
       if (l.name === k) try { l.cb(k, copy(was), copy(now), remote); } catch (e) { warn(e); }
     });
-  api.getValue = (k: string, d?: unknown) => (k in values ? copy(values[k]) : d);
+  api.getValue = (k: string, d?: unknown) => (Object.hasOwn(values, k) ? copy(values[k]) : d);
   api.setValue = (k: string, v: unknown) => {
     k = String(k);
     const was = values[k];
@@ -102,10 +105,10 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
       port.onDisconnect.addListener(retry);
       signal.addEventListener('abort', () => port.disconnect(), { once: true });
       try {
-        const fresh: Record<string, unknown> = await call('values');
+        const fresh = nullMap(await call('values'));
         fails = 0;
         for (const k of new Set([...Object.keys(values), ...Object.keys(fresh)]))
-          if (JSON.stringify(values[k]) !== JSON.stringify(fresh[k])) remoteSet(k, fresh[k], !(k in fresh));
+          if (JSON.stringify(values[k]) !== JSON.stringify(fresh[k])) remoteSet(k, fresh[k], !Object.hasOwn(fresh, k));
       } catch {
         port.disconnect();
         retry();

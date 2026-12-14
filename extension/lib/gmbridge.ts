@@ -64,7 +64,7 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostR
   const editValues = (id: string, fn: (v: Record<string, unknown>) => void) => {
     const job = valueChain.then(async () => {
       const k = 'gm:' + id;
-      const v = ((await chrome.storage.local.get(k))[k] ?? {}) as Record<string, unknown>;
+      const v = Object.assign(Object.create(null), (await chrome.storage.local.get(k))[k]) as Record<string, unknown>; // null prototype so '__proto__' is a plain key
       fn(v);
       await chrome.storage.local.set({ [k]: v });
     });
