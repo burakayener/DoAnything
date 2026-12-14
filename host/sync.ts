@@ -65,6 +65,23 @@ function writePrivate(p: string, data: unknown): void {
 }
 export const writeConfig = (cfg: { url: string; token: string }) => writePrivate(syncJson(), cfg);
 
+const MAX_LIST_BYTES = 50 * 1024 * 1024;
+const MAX_ROWS = 5000;
+// res.json() with a byte cap: a hostile or broken server cannot make the host buffer without limit.
+async function readCapped(res: Response, max: number): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for await (const c of res.body ?? []) {
+    n += c.length;
+    if (n > max) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`GET /scripts: response over ${max} bytes`);
+    }
+    chunks.push(c);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
 export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promise<Summary> {
   const out: Summary = { pushed: 0, pulled: 0, conflicts: 0, errors: [] };
   const cfg = readJson(syncJson());
@@ -76,7 +93,9 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
   try {
     const res = await call('/scripts');
     if (!res.ok) throw new Error(`GET /scripts: HTTP ${res.status}`);
-    const remote = new Map<string, Remote>(((await res.json()) as { scripts: Remote[] }).scripts.map((r) => [r.id, r]));
+    const rows = ((await readCapped(res, MAX_LIST_BYTES)) as { scripts: Remote[] }).scripts;
+    if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw new Error(`GET /scripts: more than ${MAX_ROWS} rows`);
+    const remote = new Map<string, Remote>(rows.map((r) => [r.id, r]));
     const local = new Map<string, Local>(list().map((s) => [s.id, { code: s.code, enabled: s.enabled }]));
     // Ids that a conflict copy must not reuse: anything local, remote (tombstones too) or already made this run.
     const taken = new Set([...local.keys(), ...remote.keys()]);

@@ -186,3 +186,11 @@ test('hashOf treats the server\'s 0/1 enabled like a boolean', () => {
   assert.equal(hashOf({ code: 'x', enabled: 1 as unknown as boolean }), hashOf({ code: 'x', enabled: true }));
   assert.equal(hashOf({ code: 'x', enabled: 0 as unknown as boolean }), hashOf({ code: 'x', enabled: false }));
 });
+
+test('syncOnce: GET /scripts over the byte or row cap is refused', async () => {
+  configure();
+  const huge = (async () => new Response('{"scripts":[' + ' '.repeat(51 * 1024 * 1024) + ']}')) as typeof fetch;
+  assert.match((await syncOnce(huge)).errors.join(), /over 52428800 bytes/);
+  const rows = Array.from({ length: 5001 }, (_, i) => ({ ...R('x', 1), id: `s${i}` }));
+  assert.match((await syncOnce((async () => Response.json({ scripts: rows })) as typeof fetch)).errors.join(), /more than 5000 rows/);
+});
