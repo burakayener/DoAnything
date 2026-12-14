@@ -130,3 +130,12 @@ test('uninstall removes an AGENTS.md that held only our block', () => {
   assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('refuses a path that could break out of the launcher quoting', () => {
+  const home = fs.mkdtempSync('/tmp/dai-');
+  const r = run(path.join(home, 'a$(touch pwned)b'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /refusing to write/);
+  assert.ok(!fs.existsSync(path.join(home, 'a$(touch pwned)b/.doanything/bin/host')));
+  fs.rmSync(home, { recursive: true, force: true });
+});

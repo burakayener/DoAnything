@@ -35,6 +35,9 @@ const home = homeOpt ?? os.homedir();
 const userDataDir = opt('--user-data-dir');
 
 const dataDir = dataDirIn(home);
+// These land inside a double-quoted shell/.desktop/AppleScript string, so refuse anything that could break out of it.
+for (const [what, v] of [['node', nodeBin], ['da.ts', daTs], ['data dir', dataDir]] as const)
+  if (/["$`\\\n\r]/.test(v)) { console.error(`install: the ${what} path contains one of " $ \` \\ or a newline; refusing to write it into a launcher: ${JSON.stringify(v)}`); process.exit(1); }
 const launcher = launcherPath(home, 'host');
 const daLink = path.join(home, '.local', 'bin', 'da');
 const skillDir = path.join(home, '.claude', 'skills', 'doanything');
