@@ -44,7 +44,6 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
 .da-dlg h2 { flex: 1; margin: 0; font: 500 20px/28px var(--da-font); text-wrap: balance; }
 .da-dlg .sub { color: var(--da-fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.da-dlg .lbl { margin: 24px 0 12px; font-size: 16px; line-height: 22px; font-weight: 500; }
 .da-dlg .quality { display: flex; flex-wrap: wrap; gap: 8px; }
 .da-dlg .pick, .da-dlg .pick::picker(select) { appearance: base-select; }
 .da-dlg .pick { box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 32px; min-width: 112px; padding: 0 8px 0 12px; border: 0; border-radius: 8px;

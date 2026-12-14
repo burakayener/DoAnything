@@ -14,7 +14,7 @@ Start with `lib/youtube/ui.js`: it is the part you see, and its first lines list
 
 | File | What it holds |
 | --- | --- |
-| `youtube-sabr.user.js`, `youtube-download.user.js` | The script header (which files to load), then mounting the button and cleaning up |
+| `youtube-sabr.user.js`, `youtube-download.user.js` | The script header (which files to load), then `mount()` (ui.js) |
 | `lib/youtube/style.js` | The CSS, in YouTube's own colours |
 | `lib/youtube/ui.js` | The Download button, the dialog, and the part picker with its storyboard frames |
 | `lib/youtube/sabr.js` | The media through SABR: the fetch hook, protobuf and UMP, the request rounds |
@@ -73,5 +73,8 @@ What the numbers say:
 - Merging is not the bottleneck: joining the segments and `mux()` took 5 to 56 ms for the whole video at 144p (under 7 % of the run) and about 25 ms for 4 minutes at 1080p (under 1 %), so WebAssembly would gain nothing there.
 - A network error or HTTP 5xx is retried up to twice per window (0.5 s, then 1 s apart), and so is a connection that drops in the middle of an answer: what already arrived is kept and the next request asks for the rest. Both were checked by injecting failures; the file came out identical. A captured stream URL older than its `expire` (6 hours) is passed over, so the player is made to send a fresh one.
 - The large sharp preview frame in the part picker shows the same pattern: SABR 0.4 to 0.8 s for a new position and 50 ms for one already fetched. VISIONOS took 0.1 to 0.8 s and 15 to 40 ms, with the 4-way parallel ranges (0.9 to 2.5 s with a plain `<video src>`).
+- **Preview frame (2026-12-14).** A new position now takes 60 to 250 ms with SABR (75 to 145 ms with VISIONOS), almost all of it the one segment of 250 to 530 kB: 30 to 60 ms until the answer starts, then the segment itself (googlevideo starts each answer slowly). Appending and seeking take 5 to 30 ms. Two changes: letting go of a handle drops a fetch still running for a place more than a segment away, so the frame waits for one fetch, not up to two (release to sharp frame over 3 rounds of 8 drags: median 90 → 20 ms, worst 440 → 190 ms); and SABR showed the stale frame after a 3 s wait when the End handle sat in the last second of the video, and now fetches the last segment (165 ms). A 480p AV1 preview (26 % fewer bytes than H.264) was no faster: the wait is the answer's start, not its size.
+
+- **Integrity (2026-12-14).** Each file was compared with ffmpeg against the format's whole original file from googlevideo: every packet byte for byte and in order, the frames shown from the start of the part on (the original decoded from the same point), the end, the duration, and a full decode without errors. On `6CB9OrGZ7-c` (144p H.264, 360p, 720p AV1 and audio; parts 0 to end, 61 to 130, 100 to 300, 120 to 180, 290 to end, 330 to end) and `aqz-KE-bpKQ` (1080p60 and 720p60 H.264, audio) VISIONOS passed everything; SABR, in a signed-out test Chrome, only got parts from 0 (YouTube refused its token after that, the page's own player too), and those came out byte for byte the same as VISIONOS's. The check found one bug: the cut at the end went by decode time, which with B-frames left out the last frame shown before the end. `mux()` now refuses a stream with a gap or an overlap between fragments instead of squeezing it out of the timeline.
 
 These are single-session numbers on one connection; googlevideo's speed varies by node and time. A server near the user and a short part favour SABR; a long, high-resolution part favours VISIONOS.

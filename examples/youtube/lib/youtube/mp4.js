@@ -1,8 +1,8 @@
 // ---------- MP4 ----------
 // An MP4 file is a row of boxes: a 4-byte size, a 4-letter type, then the contents, which for some types are more boxes.
 // YouTube sends fragmented MP4: an init part (ftyp + moov: the track and codec setup, but no sample list), then moof + mdat
-// pairs, each moof listing the samples (video frames or audio packets) in the mdat after it. mux() turns one such file per
-// track into one plain MP4: ftyp, a moov listing every sample of every track, then a single mdat with all the bytes.
+// pairs, each moof listing the samples (video frames or audio packets) in the mdat after it. mux() turns one such stream per
+// track (as a list of byte parts: the init first, the fragments after it, in order) into one plain MP4: ftyp, a moov listing every sample of every track, then a single mdat with all the bytes.
 // Boxes used: mvhd / tkhd / mdhd the movie / track / media headers (duration, timescale, track id); trak a track; mdia, minf,
 // stbl media info and sample tables: stsd codec setup, stts durations, ctts display offsets (B-frames), stss keyframes, stsc
 // samples per chunk, stsz sizes, co64 chunk offsets; edts / elst the edit list (which stretch of the media plays); sidx the
@@ -59,29 +59,35 @@ function segments(b, s) { // sidx box at offset s -> [{ t, end (seconds), off, s
   return out;
 }
 
-// Every sample of a fragmented single-track MP4: { dts, dur, size, pos (byte offset in b), sync, cto }.
-function samples(b) {
-  const top = boxes(b), moov = top.find((x) => x.t === 'moov');
+// Every sample of a fragmented single-track MP4 given as parts (moov in the first): { dts, dur, size, b (its part), pos (byte
+// offset in b), sync, cto }. The parts stay as they are: joining them first would hold the whole stream in memory twice.
+function samples(parts) {
+  let b = parts[0], o; // b: the part being read (the moov is in the first)
+  const moov = boxes(b).find((x) => x.t === 'moov');
   if (!moov) throw new Error('no moov');
-  const trak = kid(b, moov, 'trak'), mdhd = path(b, trak, 'mdia', 'mdhd'), trex = path(b, moov, 'mvex', 'trex');
+  const trak = kid(b, moov, 'trak'), mdhd = path(b, trak, 'mdia', 'mdhd'), trex = path(b, moov, 'mvex', 'trex'), scale = scaleOf(b, mdhd);
   const old = path(b, trak, 'edts', 'elst'); // its media_time is the composition offset (B-frame delay)
   let lead = old ? (b[old.o + 8] ? rN(b, old.o + 24, true) : u32(b, old.o + 20) | 0) : 0;
   if (!(lead >= 0 && lead < 2 ** 40)) lead = 0;
+  const [tDur, tSize, tFlags] = [20, 24, 28].map((x) => u32(b, trex.o + x)); // trex's defaults, read from the first part
   const s = [];
-  let o;
   const rd = () => { o += 4; return u32(b, o - 4); };
   // Per fragment: tfhd gives defaults (flags: 1 base offset, 2 sample description, 8 / 0x10 / 0x20 default duration / size /
   // flags, otherwise trex's), tfdt the start time, trun the samples (flags: 1 data offset, 4 the first sample's flags,
   // 0x100 / 0x200 / 0x400 / 0x800 each sample's duration / size / flags / display offset). Sample flag 0x10000: not a keyframe.
-  for (const m of top.filter((x) => x.t === 'moof')) {
+  for (const part of parts) for (const m of boxes((b = part)).filter((x) => x.t === 'moof')) {
     for (const traf of boxes(b, m.o + 8, m.o + m.n).filter((x) => x.t === 'traf')) {
       const tfhd = kid(b, traf, 'tfhd'), tfdt = kid(b, traf, 'tfdt'), tf = u32(b, tfhd.o + 8) & 0xffffff;
       o = tfhd.o + 16;
       let base = m.o;
       if (tf & 1) { base = rN(b, o, true); o += 8; }
       if (tf & 2) o += 4;
-      const dDur = tf & 8 ? rd() : u32(b, trex.o + 20), dSize = tf & 0x10 ? rd() : u32(b, trex.o + 24), dFlags = tf & 0x20 ? rd() : u32(b, trex.o + 28);
+      const dDur = tf & 8 ? rd() : tDur, dSize = tf & 0x10 ? rd() : tSize, dFlags = tf & 0x20 ? rd() : tFlags;
       let dts = rN(b, tfdt.o + 12, b[tfdt.o + 8] === 1), pos = base;
+      // a fragment must start where the last one ended: the sample tables keep only durations, so a hole would shift
+      // everything after it (and that track out of sync with the other) without a sound
+      const prev = s.at(-1);
+      if (prev && prev.dts + prev.dur !== dts) throw new Error(`the media has a ${dts > prev.dts + prev.dur ? 'gap' : 'overlap'} at ${clock((prev.dts + prev.dur) / scale)}`);
       for (const r of boxes(b, traf.o + 8, traf.o + traf.n).filter((x) => x.t === 'trun')) {
         const v = b[r.o + 8], fl = u32(b, r.o + 8) & 0xffffff, n = u32(b, r.o + 12);
         o = r.o + 16;
@@ -92,7 +98,7 @@ function samples(b) {
           let flags = fl & 0x400 ? rd() : dFlags;
           if (i === 0 && first !== null) flags = first;
           const cto = fl & 0x800 ? (v ? rd() | 0 : rd()) : 0;
-          s.push({ dts, dur, size, pos, sync: !(flags & 0x10000), cto });
+          s.push({ dts, dur, size, b, pos, sync: !(flags & 0x10000), cto });
           dts += dur;
           pos += size;
         }
@@ -100,7 +106,7 @@ function samples(b) {
     }
   }
   if (!s.length) throw new Error('no samples');
-  return { b, moov, trak, mdhd, scale: scaleOf(b, mdhd), lead, s };
+  return { b: parts[0], moov, trak, mdhd, scale, lead, s };
 }
 
 // fullBox: a version 0 or 1 box of 32-bit words; runs: [a, a, b] -> [[2, a], [1, b]], the run-length form stts and ctts use
@@ -117,33 +123,35 @@ const runs = (xs) => { const r = []; for (const x of xs) r.length && r.at(-1)[1]
 // Fragmented tracks -> one plain MP4 (moov first, then one mdat), cut to from..to. A plain file seeks fast everywhere, and
 // its edit lists are honored by every player (in fragmented files ffmpeg/VLC drop the audio one and QuickTime the end).
 // Video starts on the keyframe before `from`; the edit list hides the lead-in so playback starts exactly at `from`.
-function mux(bufs, from, to) {
-  const ts = bufs.map(samples), v = ts[0], mvhd = kid(v.b, v.moov, 'mvhd'), M = scaleOf(v.b, mvhd);
+function mux(tracks, from, to) {
+  const ts = tracks.map(samples), v = ts[0], mvhd = kid(v.b, v.moov, 'mvhd'), M = scaleOf(v.b, mvhd);
   to = Math.min(to, Math.max(...ts.map((t) => (t.s.at(-1).dts + t.s.at(-1).dur) / t.scale))); // lengthSeconds is rounded
   const D = Math.round((to - from) * M);
   // Per track: the samples from..to (video from the keyframe before `from`), grouped into chunks, then a new trak whose
   // sample tables list them and whose edit list starts playback at exactly `from`.
   const traks = ts.map((t, id) => {
-    const a = Math.round(from * t.scale), e = Math.round(to * t.scale);
-    let k = t.s.findIndex((x) => x.dts + x.dur > a);
+    // Cut by when a sample shows (pt), not when it is decoded (dts): with B-frames the two differ, and a dts cut drops the
+    // last frames shown before `to`. Samples after the last one shown before `to` go; earlier ones stay (later ones need them).
+    const a = Math.round(from * t.scale), e = Math.round(to * t.scale), pt = (x) => x.dts + x.cto - t.lead;
+    let k = t.s.findIndex((x) => pt(x) + x.dur > a);
     if (k < 0) throw new Error('nothing in that range');
     while (k > 0 && !t.s[k].sync) k--;
-    let j = t.s.findIndex((x) => x.dts >= e);
-    if (j < 0) j = t.s.length;
+    let j = t.s.length;
+    while (j > k + 1 && pt(t.s[j - 1]) >= e) j--;
     const s = t.s.slice(k, j), b = t.b;
-    t.chunks = []; // runs of samples that sit back to back in the file
+    t.chunks = []; // runs of samples that sit back to back in one part
     for (const x of s) {
       const c = t.chunks.at(-1);
-      if (c && c.end === x.pos) { c.n++; c.end += x.size; } else t.chunks.push({ b, pos: x.pos, end: x.pos + x.size, n: 1, t: x.dts / t.scale });
+      if (c && c.b === x.b && c.end === x.pos) { c.n++; c.end += x.size; } else t.chunks.push({ b: x.b, pos: x.pos, end: x.pos + x.size, n: 1, t: x.dts / t.scale });
     }
-    const ctts = s.some((x) => x.cto) && runs(s.map((x) => x.cto));
+    const ctts = s.some((x) => x.cto) && runs(s.map((x) => x.cto)), stts = runs(s.map((x) => x.dur));
     const stss = s.some((x) => !x.sync) && s.flatMap((x, i) => (x.sync ? [i + 1] : []));
     const stsc = [];
     t.chunks.forEach((c, i) => { if (stsc.at(-1)?.[1] !== c.n) stsc.push([i + 1, c.n, 1]); });
     t.co64 = fullBox('co64', 0, [t.chunks.length, ...t.chunks.flatMap(() => [0, 0])]); // offsets filled in once moov's size is known
     const stbl = wrapBox('stbl', [
       sub(b, path(b, t.trak, 'mdia', 'minf', 'stbl', 'stsd')),
-      fullBox('stts', 0, [runs(s.map((x) => x.dur)).length, ...runs(s.map((x) => x.dur)).flat()]),
+      fullBox('stts', 0, [stts.length, ...stts.flat()]),
       ctts ? fullBox('ctts', s.some((x) => x.cto < 0) ? 1 : 0, [ctts.length, ...ctts.flat()]) : [],
       stss ? fullBox('stss', 0, [stss.length, ...stss]) : [],
       fullBox('stsc', 0, [stsc.length, ...stsc.flat()]),

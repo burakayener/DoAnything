@@ -20,14 +20,4 @@
 // (joins the pieces into one MP4). DoAnything runs them in this order in one scope, then this file, which only mounts the
 // button and cleans up. Start reading at ui.js; examples/youtube/README.md explains the two ways to get the media.
 
-// ---------- mount ----------
-// The fetch hook (sabr.js) is live from document-start; the page's elements only exist later.
-const mo = new MutationObserver(ensure); // returns at once while the right button is in place
-const mount = () => {
-  ensure();
-  mo.observe(document.querySelector('ytd-app') || document.body, { childList: true, subtree: true });
-};
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true, signal });
-else mount();
-document.addEventListener('yt-navigate-start', () => dlg?.dataset.view === 'form' && dlg.close(), { signal });
-signal.addEventListener('abort', () => { mo.disconnect(); wrap?.remove(); dlg?.remove(); css.remove(); });
+mount(); // ui.js

@@ -18,9 +18,4 @@
 // client) and mp4.js (joins the pieces into one MP4). DoAnything runs them in this order in one scope, then this file, which
 // only mounts the button and cleans up. Start reading at ui.js; examples/youtube/README.md explains the two ways to get the media.
 
-// ---------- mount ----------
-ensure();
-const mo = new MutationObserver(ensure); // returns at once while the right button is in place
-mo.observe(document.querySelector('ytd-app') || document.body, { childList: true, subtree: true });
-document.addEventListener('yt-navigate-start', () => dlg?.dataset.view === 'form' && dlg.close(), { signal });
-signal.addEventListener('abort', () => { mo.disconnect(); wrap?.remove(); dlg?.remove(); css.remove(); });
+mount(); // ui.js
