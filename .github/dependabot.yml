@@ -1,0 +1,22 @@
+# Weekly. Actions come as one PR; an npm package comes as one PR across all workspace packages.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directories: [/, /shared, /host, /extension, /gecko, /server, /scripts]
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      npm:
+        group-by: dependency-name
