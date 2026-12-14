@@ -250,3 +250,10 @@ test('gateCode embeds only the Rules fields', () => {
   const out = gateCode('1;', { matches: ['https://a.com/*'], code: 'SECRET', versions: [{ code: 'SECRET' }] } as any);
   assert.ok(!out.includes('SECRET'));
 });
+
+test('@require and @resource entries are capped per script', () => {
+  const l = (n: number) => Array.from({ length: n }, (_, i) => `// @require https://cdn.x/${i}.js`);
+  assert.ok(parseHeader(hdr('// @match https://a.com/*', ...l(50))).ok);
+  const r = parseHeader(hdr('// @match https://a.com/*', ...l(51)));
+  assert.ok(!r.ok && /at most 50/.test(r.error));
+});

@@ -42,6 +42,7 @@ export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 
 export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
 const grantName = (g: string) => g.replace(/^GM[._]/, '');
 
+export const MAX_ASSETS = 50;
 // `@require lib/<path>`: a file of the user's own in ~/.doanything/lib, read fresh on every change (host/assets.ts).
 export const isLocalRequire = (u: string) => /^lib(\/[\w.-]+)+$/.test(u) && !u.split('/').some((p) => p === '.' || p === '..');
 
@@ -112,6 +113,7 @@ export function parseHeader(code: string): ParseResult {
     const g = meta.grants.find((x) => EXT_GRANTS.includes(x));
     return { ok: false, error: `GM_${g} needs the user world: a script in the page cannot reach the extension safely (remove @world main)` };
   }
+  if (meta.requires.length + meta.resources.length > MAX_ASSETS) return { ok: false, error: `a script can have at most ${MAX_ASSETS} @require and @resource entries in all` };
   for (const u of meta.requires) {
     if (!/^https:\/\//.test(u) && !isLocalRequire(u)) return { ok: false, error: `@require needs an https URL or a lib/ path: ${u}` };
   }
