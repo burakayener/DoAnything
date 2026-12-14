@@ -106,3 +106,16 @@ test('writeLib edits existing lib/ files only, never through a link out of the f
   assert.throws(() => store.writeLib('lib/ui', 'x'), /not a file/);
   assert.deepEqual(fs.readdirSync(path.join(lib, 'ui')), ['a.js']); // no temp files left
 });
+
+test('useVersion validates the id before touching the filesystem', () => {
+  assert.throws(() => store.useVersion('../x', 1), /invalid script id/);
+  assert.equal(fs.existsSync(home + '/h'), false);
+});
+
+test('code over MAX_FILE is refused by write and newVersion', () => {
+  const big = code() + 'x'.repeat(store.MAX_FILE);
+  assert.throws(() => store.write('a-1', big), /over/);
+  store.write('a-1', code());
+  assert.throws(() => store.newVersion('a-1', big), /over/);
+  assert.equal(store.versions('a-1'), null);
+});

@@ -127,7 +127,8 @@ export function newVersion(id: string, code: string, note?: string, by?: string)
 }
 
 export function useVersion(id: string, n: number): void {
-  const v = readVersionStore(id) ?? (checkId(id), null);
+  checkId(id);
+  const v = readVersionStore(id);
   const target = v?.list.find((x) => x.n === n);
   if (!v || !target) throw new Error(`${id} has no version ${n}`);
   writeVersionStore(id, { ...v, active: n });
@@ -161,6 +162,7 @@ export function read(id: string): ScriptFile {
 }
 
 function checkCode(code: string): void {
+  if (Buffer.byteLength(code) > MAX_FILE) throw new Error(`script over ${MAX_FILE} bytes`);
   const h = parseHeader(code);
   if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
 }
