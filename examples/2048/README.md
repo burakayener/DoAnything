@@ -4,7 +4,7 @@
 | --- | --- |
 | `cheat2048.user.js` | Adds a "Bot" button to [play2048.co](https://play2048.co): click it and an expectimax bot plays the game for you. |
 
-Install it with `da write cheat2048 cheat2048.user.js`.
+It works only on **https://play2048.co**. To try it, install it with `da write cheat2048 cheat2048.user.js`, open play2048.co, and click **Bot: off** in the bottom-left corner.
 
 The bot is written in Rust and compiled to WebAssembly; the script carries it as base64 (`WASM_B64`). The source and the build (`build.sh`) are in [kemalilketuna/cheat2048](https://github.com/kemalilketuna/cheat2048).
 
