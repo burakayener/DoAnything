@@ -32,8 +32,8 @@ Nobody installs by hand anymore; the user tells their agent "install DoAnything"
 
 One Astro project in `site/`: the landing page, the docs and, from phase 4, the market UI. Deployed on Cloudflare like the rest.
 
-- [ ] Landing: pitch, demo, the install line.
-- [ ] Docs: getting started per browser, `da` reference (generated from `da help` at build time so it never drifts), security model, Tampermonkey compatibility, sync, troubleshooting by `da doctor` line.
+- [x] Landing: pitch, demo, the install line.
+- [x] Docs: getting started per browser, `da` reference (generated from `da help` at build time so it never drifts), security model, Tampermonkey compatibility, sync, troubleshooting by `da doctor` line.
 - [ ] Examples gallery generated from `examples/`; each "Install" button is the script's raw `.user.js` URL, which the extension's install page already handles.
 
 ## Phase 4: the market
