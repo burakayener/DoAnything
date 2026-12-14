@@ -124,6 +124,10 @@ export function chromiumBrowserBins(
 export const requestTimeoutMs = () => Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS;
 export const sockPath = (b: Browser = 'chrome', platform: NodeJS.Platform = process.platform) => {
   if (platform === 'win32') {
+    // Pipes live in one machine-wide namespace, not in the 0700 data dir. The default pipe DACL lets only us write, and
+    // libuv's first-instance flag keeps the host from joining a squatter's pipe, but da itself cannot tell who serves it.
+    // shortcut: another local user who creates this name while no host runs gets da's requests; upgrade to a
+    // challenge-response with a secret from the data dir if Windows machines shared by several users matter.
     const hash = crypto.createHash('sha256').update(path.win32.resolve(homeDir()).toLowerCase()).digest('hex').slice(0, 12);
     return `\\\\.\\pipe\\doanything-${hash}-${b}`;
   }
