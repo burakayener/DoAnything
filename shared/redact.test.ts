@@ -32,3 +32,18 @@ test('redactUrl masks sensitive params only, never throws', () => {
   for (const u of ['', 'not a url', '?%E0=1', 'http://[::1', 'a=b=c&token=']) redactUrl(u);
   assert.equal(redactUrl('?%74oken=abc'), '?%74oken=<redacted 3 chars>');
 });
+
+test('redactUrl: nested URL values, userinfo, new names', () => {
+  for (const u of ['https://a/?redirect=https://y/?token=abc', 'https://a/?next=https://y/%3Ftoken%3Dabc']) assert.doesNotMatch(redactUrl(u), /abc/, u);
+  assert.equal(redactUrl('https://a/?next=https://y/ok&x=1'), 'https://a/?next=https://y/ok&x=1');
+  assert.equal(redactUrl('https://user:pw@h.com/p?a=1'), 'https://<redacted>@h.com/p?a=1');
+  assert.equal(redactUrl('https://user:pw@h.com/', true), 'https://user:pw@h.com/');
+  for (const n of ['pass', 'pin', 'ticket', 'access']) assert.match(redactUrl(`/x?${n}=v`), /redacted/, n);
+  assert.equal(redactUrl('/x?passenger=1&pinned=2'), '/x?passenger=1&pinned=2');
+});
+
+test('redactHeaders: url-valued headers go through redactUrl, raw skips', () => {
+  const h = { Location: 'https://a/cb?code=zzz', Referer: 'https://u:p@a/?token=t', 'Content-Location': '/x?sig=1', Refresh: '0; url=/y?key=k' };
+  for (const v of Object.values(redactHeaders(h))) assert.match(v, /redacted/);
+  assert.equal(redactHeaders(h, true).Location, h.Location);
+});

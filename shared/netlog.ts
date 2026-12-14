@@ -159,7 +159,7 @@ export const durationMs = (e: NetEntry): number | undefined => (e.end !== undefi
 export type NetSummary = { n: number; method: string; url: string; status: number | string; type: string; ms?: number; size?: number; from?: string };
 
 export function summarize(e: NetEntry, raw = false): NetSummary {
-  const from = topFrame(e.initiator);
+  const from = topFrame(e.initiator, raw);
   return {
     n: e.n, method: e.method, url: redactUrl(e.url, raw), status: e.status ?? (e.error ? 'ERR' : '...'), type: e.type ?? '-',
     ...(durationMs(e) !== undefined ? { ms: durationMs(e)! } : {}),
@@ -172,9 +172,9 @@ export function formatLine(s: NetSummary): string {
   return [s.n, s.method, s.status, s.type, s.ms ?? '-', s.size ?? '-', s.url].join('  ') + (s.from ? `  ← ${s.from}` : '');
 }
 
-export function select(entries: NetEntry[], opts: { all?: boolean; grep?: string } = {}): NetEntry[] {
+export function select(entries: NetEntry[], opts: { all?: boolean; grep?: string; raw?: boolean } = {}): NetEntry[] {
   const re = opts.grep ? new RegExp(opts.grep, 'i') : undefined;
-  return entries.filter((e) => (opts.all || isApi(e)) && (!re || re.test(`${e.method} ${e.url}`)));
+  return entries.filter((e) => (opts.all || isApi(e)) && (!re || re.test(`${e.method} ${redactUrl(e.url, opts.raw)}`)));
 }
 
 export const netLines = (entries: NetEntry[], opts?: { all?: boolean; grep?: string; raw?: boolean }) => select(entries, opts).map((e) => formatLine(summarize(e, opts?.raw))).join('\n');
@@ -212,7 +212,7 @@ export function formatDetail(e: NetEntry, o: { raw?: boolean; body?: string; fra
   if (e.postData) out.push('post data:', cap(pretty(e.postData)));
   if (e.resHeaders) out.push('response headers:', ...hdrs(e.resHeaders));
   if (o.body !== undefined) out.push('response body:', cap(pretty(o.body)));
-  const st = formatStack(e.initiator?.stack);
+  const st = formatStack(e.initiator?.stack, 10, o.raw);
   if (st.length) out.push('initiator:', ...st.map((l) => `  ${l}`));
   if (o.frames?.length) out.push('websocket frames:', ...o.frames.map((f) => `  ${f.dir === 'sent' ? '→' : '←'} ${f.payload}${f.truncated ? ' …' : ''}`));
   return out.join('\n');
