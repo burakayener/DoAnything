@@ -12,7 +12,7 @@ const setup = (over: Partial<Deps> = {}, apps = [f('zen', 'Zen')]) => {
   const out: string[] = [], spawned: string[][] = [], installs: any[] = [];
   let up = false;
   const d: Deps = {
-    installed: () => apps, pids: () => [], busy: async () => false, remote: async () => up,
+    installed: () => apps, pids: () => [], busy: async () => false, listeners: () => 'p1\nczen\nn127.0.0.1:9333\n', remote: async () => up,
     spawn: (bin, args) => { spawned.push([bin, ...args]); up = true; return 1; },
     install: async (port, app, xpi) => { installs.push([port, app, xpi]); return 'id@x'; },
     run: (c, a) => { out.push(`run ${c} ${a.join(' ')}`); }, sleep: async () => {}, isTTY: false, log: (m) => out.push(m), ...over,
@@ -83,4 +83,15 @@ test('--install passes the xpi; failure prints the fallback, runs it only on a T
   const t = setup({ ...bad, isTTY: true });
   await start({ install: 'a.xpi' }, t.d);
   assert.ok(t.out.some((l) => l.startsWith('run ')));
+});
+
+test('answering port held by another process, or bound wide, or unverifiable: refuse', async () => {
+  const evil = setup({ pids: () => [5], remote: async () => true, listeners: () => 'p77\ncevil\nn127.0.0.1:9333\n' });
+  await assert.rejects(start({}, evil.d), /port 9333 is held by "evil" \(pid 77\), not Zen/);
+  const idle = setup({ remote: async () => true, listeners: () => 'p77\ncevil\nn127.0.0.1:9333\n' });
+  await assert.rejects(start({}, idle.d), /held by "evil"/);
+  const wide = setup({ pids: () => [5], remote: async () => true, listeners: () => 'p5\ncx\nn*:9333\n' });
+  await assert.rejects(start({}, wide.d), /not loopback only/);
+  const nolsof = setup({ pids: () => [5], remote: async () => true, listeners: () => { throw new Error('cannot run lsof'); } });
+  await assert.rejects(start({}, nolsof.d), /cannot run lsof/);
 });

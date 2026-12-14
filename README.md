@@ -53,6 +53,8 @@ scripts:  da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id>
 
 Userscripts work the same. The devtools commands (`watch`, `net`, `shot`, `inspect`, actions, ...) need the browser started with remote control (`da start`), and differ a little:
 
+- `da start` and every command check with `lsof` that the process on the remote-control port is your browser and listens on loopback only; if not it refuses ("port N is held by …"), and without `lsof` it stops with a message (free the port or pass `--port`).
+
 - `listeners`, `ax` and `coverage` are not available (Firefox exposes no API for them); `sources` and `source` are partial (script elements and loaded script files, no eval or worker scripts).
 - `net` has no initiator column, and WebSocket frames are not captured.
 - While remote control is on, Firefox shows a robot icon and `navigator.webdriver` is `true` in pages; some sites treat that as a bot.
