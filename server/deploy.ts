@@ -13,6 +13,8 @@ const serverDir = import.meta.dirname;
 const rootDir = path.dirname(serverDir);
 const isWin = process.platform === "win32";
 const cfBin = path.join(serverDir, "node_modules", ".bin", isWin ? "cf.cmd" : "cf");
+// Windows runs the .cmd through cmd.exe (shell), which joins argv unquoted: a path with a space would split.
+const q = (s: string) => (isWin ? `"${s}"` : s);
 
 if (!fs.existsSync(cfBin)) {
 	// ./install.sh skips the server package (workerd etc.), so install it on demand.
@@ -36,7 +38,7 @@ try {
 		fs.writeFileSync(file, JSON.stringify({ SYNC_TOKEN: token }), { mode: 0o600 });
 		args.push("--secrets-file", file);
 	}
-	const r = spawnSync(cfBin, args, { cwd: serverDir, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"], shell: isWin });
+	const r = spawnSync(q(cfBin), args.map(q), { cwd: serverDir, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"], shell: isWin });
 	process.stdout.write(r.stdout + r.stderr);
 	if (r.status !== 0) throw new Error(`cf deploy failed (exit ${r.status})`);
 	const url = (r.stdout + r.stderr).match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0] ?? existing.url;
