@@ -1,6 +1,7 @@
 ---
 import "../styles/landing.css";
 import FontPreload from "../components/FontPreload.astro";
+import Icons from "../components/Icons.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import logo from "../../../extension/assets/logo.svg?raw";
 import logoLight from "../../../extension/assets/logo-light.svg?raw";
@@ -69,6 +70,7 @@ const sectionHead = "text-section max-w-[16ch]";
 		<title>DoAnything: ask your agent, the site changes</title>
 		<meta name="description" content="Tell your coding agent what you want changed on a site. It inspects the live page through the da CLI and writes a userscript your browser keeps running." />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<Icons />
 		<FontPreload />
 		<script is:inline>
 			// Before first paint: the choice the theme button stored (shared with the docs), otherwise the system's.

@@ -2,10 +2,12 @@
 // Preloads the two Latin font files so a page's first paint already has them: no swap flicker between pages.
 import Default from "@astrojs/starlight/components/Head.astro";
 import FontPreload from "./FontPreload.astro";
+import Icons from "./Icons.astro";
 ---
 
 <Default><slot /></Default>
 <FontPreload />
+<Icons />
 
 <script>
 	// Starlight marks a heading current only once it reaches the strip under the header, which the last
