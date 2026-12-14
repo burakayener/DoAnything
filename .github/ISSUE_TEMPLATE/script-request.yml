@@ -1,0 +1,18 @@
+name: Script request
+description: 'An idea for an example script: "on site X I want Y".'
+labels: [script-request]
+body:
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      placeholder: youtube.com
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What should change?
+      description: The words you would say to your agent.
+    validations:
+      required: true
