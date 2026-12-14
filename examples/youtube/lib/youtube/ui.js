@@ -233,8 +233,9 @@ async function open() {
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
-  // The large frame above the strip shows the moment under the handle moved last: the storyboard image (big: the sharpest
-  // level) at once, then the sharp picture from preview() when it arrives. ar: the video's width / height; h: the frame's
+  // The large frame above the strip shows the moment under the handle moved last, always the real frame from preview(): a
+  // storyboard image (big: the sharpest level) is a frame up to an interval earlier, so it only stands in until the first real
+  // frame lands (at 0:00 they match) and when preview() is off. While a new frame loads, the last one stays, dimmed. ar: the video's width / height; h: the frame's
   // height (as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free: Shorts are tall).
   // pv: the video preview() streams, sized to the frame in device pixels (720p on a 2x screen): the smallest at least 90 % as
   // tall, never under 480p, at most 1080p; of those the lowest frame rate and bitrate (one frame is shown, so 60 fps only
@@ -289,7 +290,7 @@ async function open() {
       const t = active === is ? a : b;
       if (big) frame(shot, big, t, len, parseFloat(shot.style.width));
       if (show) {
-        if (big && Math.abs(vp.currentTime - t) > 0.15) vp.classList.remove('on'); // the storyboard frame stands in until the sharp one lands
+        if (Math.abs(vp.currentTime - t) > 0.15) vp.classList.add('old'); // previewer() takes it off when the frame for t lands
         show(t);
       }
       stamp.textContent = `${active === is ? 'Start' : 'End'} ${clock(t)}`;
@@ -341,10 +342,10 @@ function previewer(vp, d, ms, step) {
         if (want !== null) continue; // a newer time came in meanwhile
         vp.currentTime = at;
         await Promise.race([once(vp, 'seeked'), new Promise((ok) => setTimeout(ok, 3000))]);
-        if (want === null) vp.classList.add('on');
+        if (want === null) vp.className = 'on';
       }
     } catch (e) {
-      if (!sig.aborted) { dead = true; console.debug('[youtube] preview off:', e); } // the storyboard frame stays
+      if (!sig.aborted) { dead = true; vp.className = ''; console.debug('[youtube] preview off:', e); } // the storyboard frame shows from now on
     } finally {
       busy = false;
     }

@@ -39,11 +39,11 @@ function preview(vp, pr, f, len, d) { // pr: unused here, sabr.js needs it
     let i = segs.findIndex((s) => s.end > x);
     if (i < 0) i = segs.length - 1;
     const s = segs[i], last = i === segs.length - 1;
-    for (const j of x > s.end - 0.5 && !last ? [i, i + 1] : [i]) { // a seek only lands with a little data after the target
-      if (have.has(j)) continue;
-      sb.appendBuffer(await grab(segs[j], sig));
+    const js = (x > s.end - 0.5 && !last ? [i, i + 1] : [i]).filter((j) => !have.has(j)); // a seek only lands with a little data after the target
+    for (const [k, buf] of (await Promise.all(js.map((j) => grab(segs[j], sig)))).entries()) { // both at once, appended in order
+      sb.appendBuffer(buf);
       await once(sb, 'updateend');
-      have.add(j);
+      have.add(js[k]);
     }
     return Math.min(Math.max(x, s.t + 0.1), last ? s.end - 0.5 : Infinity); // its first frame may start a hair late
   });

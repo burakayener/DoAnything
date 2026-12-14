@@ -78,8 +78,9 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .sub + .range { margin-top: 24px; } /* no preview frame */
 .da-dlg .range .track { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--da-chip); }
 .da-dlg .shot { position: relative; margin: 24px auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
-.da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s; }
+.da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s, filter .15s; }
 .da-dlg .shot video.on { opacity: 1; }
+.da-dlg .shot video.old { filter: brightness(.6); } /* the last frame, while the one for the handle loads */
 .da-dlg .shot span { position: absolute; right: 8px; bottom: 8px; padding: 1px 4px; border-radius: 4px; background: var(--da-dim); color: var(--da-on-dim);
   font-size: 12px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .da-dlg .film { display: flex; height: 100%; }
