@@ -131,6 +131,19 @@ test('syncOnce: 409 on push re-plans once into a conflict', async () => {
   assert.equal(state().a.rev, 2);
 });
 
+test('syncOnce: a local edit made while an earlier PUT runs is kept, not pulled over', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 1), id: 'b' }]);
+  await syncOnce(s.fetchFn);
+  store.write('a', code('new')); // pushed first (ids run in order)
+  s.db.set('b', { ...R('remote', 2), id: 'b' });
+  s.onFirstPut(() => store.write('b', code('edited'))); // lands after the GET, before b is handled
+  const r = await syncOnce(s.fetchFn);
+  assert.deepEqual([r.conflicts, r.errors], [1, []]);
+  assert.equal(store.read('b').code, code('remote'));
+  assert.deepEqual(store.read('b-conflict'), { id: 'b-conflict', code: code('edited'), enabled: false });
+});
+
 test('syncOnce: 409 with script null re-pushes with baseRev 0, file stays enabled, no conflict copy', async () => {
   configure();
   const s = fakeServer([{ ...R('v1', 1), id: 'a' }]);

@@ -3,7 +3,7 @@ import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import { DEVTOOLS_OPS, EXTENSION_OPS } from '../shared/protocol.ts';
 import type { LocateResult, Push, ScriptFile } from '../shared/protocol.ts';
-import { MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
+import { fitMessage, MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
 import * as store from './store.ts';
 import { lockedSync, syncConfigured } from './sync.ts';
 import { errMsg } from '../shared/error.ts';
@@ -31,7 +31,7 @@ driver.catch((e) => log('driver failed', e));
 let lastPushed = '';
 function push(): void {
   // Files are fetched only for scripts that are on: installing one turned off downloads nothing.
-  const scripts = store.list().map((s) => (s.enabled ? withAssets(s, safePush) : s));
+  const scripts = store.list().map((s) => fitMessage(s.enabled ? withAssets(s, safePush) : s));
   const key = JSON.stringify(scripts);
   if (key === lastPushed) return;
   lastPushed = key;

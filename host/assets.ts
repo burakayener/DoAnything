@@ -17,6 +17,13 @@ import { errMsg } from '../shared/error.ts';
 
 // Native messaging caps one host->extension message at 1 MB; a script and its files travel in one.
 export const MAX_NATIVE_MESSAGE = 900_000;
+// Chrome closes the native port on a message over 1 MB, and every reconnect would push it again. A script that alone does not
+// fit goes without its code and files: an empty editor has nothing to save over the file on disk.
+export function fitMessage(s: ScriptFile): ScriptFile {
+  const n = Buffer.byteLength(JSON.stringify(s));
+  if (n <= MAX_NATIVE_MESSAGE) return s;
+  return { id: s.id, enabled: s.enabled, code: '', error: `script and its files are ${Math.round(n / 1000)} KB; the limit is ${MAX_NATIVE_MESSAGE / 1000} KB`, ...(s.versions ? { versions: s.versions } : {}) };
+}
 const RETRY_MS = 60_000;
 
 const cacheDir = () => path.join(homeDir(), 'cache');

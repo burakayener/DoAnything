@@ -64,6 +64,8 @@ test('versions: opt-in, edits go to the active one, switching restores it, rm dr
   store.write('a', code('v1'));
   assert.equal(store.versions('a'), null);
   assert.equal(store.list()[0]!.versions, undefined);
+  assert.throws(() => store.newVersion('a', 'no header'), /invalid script header/);
+  assert.equal(store.versions('a'), null); // a refused version leaves no record behind
   assert.equal(store.newVersion('a', code('v2'), 'hides shorts', 'Claude'), 2);
   assert.equal(store.read('a').code, code('v2'));
   assert.deepEqual(store.versions('a')!.list.map((v) => [v.n, v.note, v.by]), [[1, undefined, undefined], [2, 'hides shorts', 'Claude']]);

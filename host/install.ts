@@ -8,7 +8,7 @@ import { APPS, installed, onPath, type App } from '../gecko/apps.ts';
 import { defaultProfile, removeUserJs, userPrefs, writeUserJs } from '../gecko/profile.ts';
 import { errMsg } from '../shared/error.ts';
 import { dataDirIn } from '../shared/home.ts';
-import { geckoManifestDir, launcherPath } from './store.ts';
+import { chromeDataDirs, geckoManifestDir, launcherPath } from './store.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 // The PATH node when it is a link to this one (Homebrew's /opt/homebrew/bin/node): it survives `brew upgrade node`,
@@ -39,15 +39,7 @@ const launcher = launcherPath(home, 'host');
 const daLink = path.join(home, '.local', 'bin', 'da');
 const skillDir = path.join(home, '.claude', 'skills', 'doanything');
 const agentsMd = path.join(home, '.codex', 'AGENTS.md');
-const mac = path.join(home, 'Library', 'Application Support');
-const browserDirs = [
-  path.join(mac, 'Google', 'Chrome'),
-  path.join(mac, 'Google', 'ChromeForTesting'),
-  path.join(mac, 'Chromium'),
-  path.join(home, '.config', 'google-chrome'),
-  path.join(home, '.config', 'chromium'),
-];
-const nmDirs = [...browserDirs.filter((d) => fs.existsSync(d)), ...(userDataDir ? [userDataDir] : [])].map((d) => path.join(d, 'NativeMessagingHosts'));
+const nmDirs = [...chromeDataDirs(home).filter((d) => fs.existsSync(d)), ...(userDataDir ? [userDataDir] : [])].map((d) => path.join(d, 'NativeMessagingHosts'));
 const geckoLauncher = launcherPath(home, 'host-gecko');
 const geckoNm = geckoManifestDir(home, process.platform);
 // DOANYTHING_APPS=zen,firefox fakes app detection (tests); otherwise real /Applications or PATH.

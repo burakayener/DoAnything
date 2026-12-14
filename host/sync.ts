@@ -89,14 +89,19 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
     };
     const takeRemote = (id: string, r: Remote | null | undefined) => {
       if (r && !r.deleted) {
-        write(id, r.code);
+        write(id, r.code, !r.enabled); // a new file starts as it is remotely: never on for a moment
         setEnabled(id, r.enabled);
       } else remove(id);
       record(id, r);
     };
 
     const handle = async (id: string, l: Local | undefined, r: Remote | null | undefined, retried: boolean): Promise<void> => {
-      const op = planOne(l, r, base[id]);
+      let op = planOne(l, r, base[id]);
+      if (op === 'pull' || op === 'conflict') { // `local` was read before the PUTs awaited above: an edit made since must be seen, not overwritten
+        const s = list().find((x) => x.id === id);
+        l = s && { code: s.code, enabled: s.enabled };
+        op = planOne(l, r, base[id]);
+      }
       if (!r) delete base[id]; // stale base; a successful push records a fresh one
       if (op === 'push') {
         const res = await put(id, l ? { code: l.code, enabled: l.enabled, deleted: false } : { code: '', enabled: true, deleted: true }, r ? (base[id]?.rev ?? 0) : 0);
@@ -114,8 +119,7 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
       else if (op === 'conflict') {
         const c = conflictId(id, taken);
         taken.add(c);
-        write(c, l!.code); // save the local copy before the remote overwrites it
-        setEnabled(c, false);
+        write(c, l!.code, true); // save the local copy, off from the start, before the remote overwrites it
         takeRemote(id, r);
         out.conflicts++;
         await handle(c, { code: l!.code, enabled: false }, null, true); // pushes as a new script
@@ -187,7 +191,9 @@ export async function lockedSync(fetchFn?: typeof fetch): Promise<Summary | null
     writePrivate(statusJson(), { time: Date.now(), error: errMsg(e) } satisfies Status);
     throw e;
   } finally {
-    fs.rmSync(lockPath(), { force: true });
+    try { // only our own lock: past LOCK_STALE_MS another process may have taken it over
+      if (fs.readFileSync(lockPath(), 'utf8') === String(process.pid)) fs.rmSync(lockPath(), { force: true });
+    } catch {} // already gone
   }
 }
 

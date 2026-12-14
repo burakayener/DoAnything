@@ -42,7 +42,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
     const p = parseHeader(f.code);
     if (!p.ok || f.error) {
       const m = p.ok ? p.meta : null;
-      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: p.ok ? f.error : p.error, versions: f.versions });
+      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: f.error ?? (p.ok ? undefined : p.error), versions: f.versions }); // f.error: the host's (a script too large has no code)
       continue;
     }
     const m = p.meta;

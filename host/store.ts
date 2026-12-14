@@ -42,6 +42,11 @@ export const BROWSERS = ['chrome', 'zen', 'firefox'] as const;
 export type Browser = (typeof BROWSERS)[number];
 // What `./install.sh` writes and `da doctor` checks: the native host launchers and Firefox's manifest folder.
 export const launcherPath = (home: string, name: 'host' | 'host-gecko') => path.join(dataDirIn(home), 'bin', name);
+// The Chrome-family profile roots the host is registered in (install.ts) and checked in (doctor.ts).
+export const chromeDataDirs = (home: string) => {
+  const mac = path.join(home, 'Library', 'Application Support');
+  return [path.join(mac, 'Google', 'Chrome'), path.join(mac, 'Google', 'ChromeForTesting'), path.join(mac, 'Chromium'), path.join(home, '.config', 'google-chrome'), path.join(home, '.config', 'chromium')];
+};
 export const geckoManifestDir = (home: string, platform: NodeJS.Platform) =>
   platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Mozilla', 'NativeMessagingHosts') : path.join(home, '.mozilla', 'native-messaging-hosts');
 // Test-only override of how long a request may wait for the extension.
@@ -111,6 +116,7 @@ export function versions(id: string): Versions | null {
 
 // The current code becomes version 1 the first time; `code` becomes the next version and runs. `by`: who made it (the agent's name).
 export function newVersion(id: string, code: string, note?: string, by?: string): number {
+  checkCode(code); // before the version record says n is active
   const cur = read(id).code;
   const v = readVersionStore(id) ?? { active: 1, list: [{ n: 1, at: new Date().toISOString(), code: cur }] };
   const n = Math.max(...v.list.map((x) => x.n)) + 1;
@@ -154,11 +160,15 @@ export function read(id: string): ScriptFile {
   return s;
 }
 
+function checkCode(code: string): void {
+  const h = parseHeader(code);
+  if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
+}
+
 // Keeps the current enabled state; new scripts start enabled unless `startOff` (written straight to the .disabled file, so it never runs).
 export function write(id: string, code: string, startOff = false): void {
   checkId(id);
-  const h = parseHeader(code);
-  if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
+  checkCode(code);
   ensureDirs();
   // A versioned script's edits go to its active version, so switching away and back keeps them.
   const v = readVersionStore(id);

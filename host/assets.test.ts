@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { withAssets } from './assets.ts';
+import { fitMessage, MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
 
 let home: string;
 beforeEach(() => {
@@ -125,4 +125,14 @@ test('pinnedFetch: no compression asked for, a gzip reply is decoded anyway, oth
   } finally {
     https.default.get = real;
   }
+});
+
+test('a script too large for one native message goes without its code', () => {
+  const small = script();
+  assert.equal(fitMessage(small), small);
+  const big = { ...script('// @version 1'), code: script().code + '\n' + 'x'.repeat(MAX_NATIVE_MESSAGE), versions: { active: 1, list: [] } };
+  const out = fitMessage(big);
+  assert.equal(out.code, '');
+  assert.deepEqual(out.versions, big.versions);
+  assert.match(out.error!, /KB; the limit is 900 KB/);
 });

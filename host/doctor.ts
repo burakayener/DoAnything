@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
 import type { Found } from '../gecko/apps.ts';
-import { geckoManifestDir, launcherPath } from './store.ts';
+import { chromeDataDirs, geckoManifestDir, launcherPath } from './store.ts';
 import type { Browser } from './store.ts';
 
 export interface Status { browser: string; version: string; userScriptsAvailable: boolean }
@@ -38,7 +38,6 @@ export async function doctor(d: Deps): Promise<Report> {
     if (!pass) ok = false;
     lines.push(pass ? `✓ ${who}: ${what}` : `✗ ${who}: ${what} FIX: ${fix}`);
   };
-  const mac = path.join(d.home, 'Library', 'Application Support');
   const manifest = (dir: string, name: 'host' | 'host-gecko', key: string, id: string) => {
     const t = d.read(path.join(dir, `${HOST_NAME}.json`));
     try { const m = JSON.parse(t!); return m.path === launcherPath(d.home, name) && launcherOk(m.path) && (m[key] as string[]).includes(id); } catch { return false; }
@@ -59,7 +58,7 @@ export async function doctor(d: Deps): Promise<Report> {
   row('node', atLeast(d.node, [22, 18, 0]), `v${d.node} (need >= 22.18)`, 'install a newer Node (https://nodejs.org)');
   row('da', d.daOnPath, 'on PATH', `${installSh}, or add the PATH line it prints to your shell profile`);
   // The same dirs install.ts registers the host in (Chromium too), so a Chromium-only setup is checked, not skipped.
-  const chromeDirs = [path.join(mac, 'Google', 'Chrome'), path.join(mac, 'Chromium'), path.join(d.home, '.config', 'google-chrome'), path.join(d.home, '.config', 'chromium')].filter(d.exists);
+  const chromeDirs = chromeDataDirs(d.home).filter(d.exists);
   if (!chromeDirs.length) lines.push('- chrome: not installed, skipped');
   else {
     row('chrome', true, 'installed', '');
