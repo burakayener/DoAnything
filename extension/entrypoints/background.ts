@@ -5,7 +5,7 @@ import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
 import { handleInspect } from '../lib/inspect.ts';
-import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, limitOpResult, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts';
 import type { Reg, Status } from '../../shared/registry.ts';
@@ -258,7 +258,7 @@ export default defineBackground(() => {
     if (req.op === 'status')
       return { browser: import.meta.env.FIREFOX ? 'firefox' : 'chrome', version: chrome.runtime.getManifest().version, userScriptsAvailable: await userScriptsAvailable() };
     const tab = await resolveTab(req.tab);
-    if (!import.meta.env.FIREFOX && (CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (CDP_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!));
     if (req.op === 'close') {
       await chrome.tabs.remove(tab.id!);
       return null;
@@ -272,8 +272,8 @@ export default defineBackground(() => {
       if (first.error) throw new Error(first.error);
       return capResult(first.result);
     }
-    if (!import.meta.env.FIREFOX && (INSPECT_OPS as readonly string[]).includes(req.op)) return handleInspect(req as Parameters<typeof handleInspect>[0], tab);
-    if (!import.meta.env.FIREFOX && (ACTION_OPS as readonly string[]).includes(req.op)) return handleActions(req as Parameters<typeof handleActions>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (INSPECT_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleInspect(req as Parameters<typeof handleInspect>[0], tab));
+    if (!import.meta.env.FIREFOX && (ACTION_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleActions(req as Parameters<typeof handleActions>[0], tab.id!));
     throw new Error(`op not implemented yet: ${req.op}`);
   }
 

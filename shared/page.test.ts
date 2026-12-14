@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { grepSource, keyList, sourceLine, waitExpression } from './page.ts';
+import { MAX_SOURCE, readSource, grepSource, keyList, sourceLine, waitExpression } from './page.ts';
 
 test('grepSource: short lines are numbered whole', () => {
   assert.equal(grepSource('a\nfoo bar\nc', /foo/), '2: foo bar');
@@ -42,4 +42,9 @@ test('tabMatches: whole host or parent domain, then a path prefix', async () => 
   assert.equal(tabMatches('https://evilbank.com/', 'bank.com'), false);
   assert.equal(tabMatches('https://github.com/bar', 'github.com/foo'), false);
   assert.equal(tabMatches('http://localhost:3000/x', 'localhost:3000'), true);
+});
+
+test('readSource bounds a huge script before splitting', () => {
+  const out = readSource('a\n'.repeat(MAX_SOURCE), undefined, '1:2');
+  assert.equal(out, '1: a\n2: a');
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { capResult, EXTENSION_OPS } from './protocol.ts';
+import { capResult, limitOpResult, EXTENSION_OPS } from './protocol.ts';
 
 test('op list has no duplicates and includes phase 1 + 2 ops', () => {
   assert.equal(new Set(EXTENSION_OPS).size, EXTENSION_OPS.length);
@@ -13,4 +13,10 @@ test('capResult', () => {
   const r = capResult('x'.repeat(50), 10) as string;
   assert.match(r, /truncated: result was 52 chars, cap 10/);
   assert.ok(r.startsWith('"xxxxxxxxx'));
+});
+
+test('limitOpResult errors instead of truncating', () => {
+  assert.deepEqual(limitOpResult({ a: 1 }, 100), { a: 1 });
+  assert.equal(limitOpResult(undefined), undefined);
+  assert.throws(() => limitOpResult('x'.repeat(200), 100), /result too large.*nothing was truncated/);
 });

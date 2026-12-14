@@ -23,6 +23,7 @@ export function frameUrls(t: any): string[] {
 export const keyList = (name: string, k: string[] | null) => `${name}: ${k === null ? '(blocked)' : `${k.length}${k.length ? ` ${k.slice(0, 100).join(', ')}${k.length > 100 ? ', …' : ''}` : ''}`}`;
 
 export type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
+export const MAX_SOURCE = 16 * 1024 * 1024;
 export const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
 export const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? (sc.url ? '?' : `${sc.endLine + 1} lines`)}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
 
@@ -54,6 +55,7 @@ export function pickScript<T extends Script>(all: T[], query: string): T {
 
 // `da source` output for a script's text: --grep matches, or the --lines a:b window (default 1:200).
 export function readSource(src: string, grep?: string, range?: string): string {
+  if (src.length > MAX_SOURCE) src = src.slice(0, MAX_SOURCE); // a page-made script can be huge: bound before split/regex
   if (grep) return cap(grepSource(src, new RegExp(grep)));
   const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
   if (range && !m) throw new Error('--lines must look like a:b');

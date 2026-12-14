@@ -6,6 +6,14 @@ export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
   if (s.length <= cap) return value;
   return `${s.slice(0, cap)}...[truncated: result was ${s.length} chars, cap ${cap}]`;
 }
+// A devtools op result (HAR, PNG data URL, text) is never cut mid-way: that would hand `da` a broken file. Over the cap it is an error.
+// 32 MB: half of MAX_FRAME (64 MB), so JSON escaping cannot push a frame over; ~10x a large HAR or full-page PNG.
+export const OP_RESULT_MAX = 32 * 1024 * 1024;
+export function limitOpResult(value: unknown, max = OP_RESULT_MAX): unknown {
+  const n = JSON.stringify(value)?.length ?? 0;
+  if (n > max) throw new Error(`result too large: ${Math.round(n / 1e6)} MB, the limit is ${Math.round(max / 1e6)} MB (nothing was truncated; narrow the request)`);
+  return value;
+}
 export const REQUEST_TIMEOUT_MS = 10_000;
 // How long a debugger/session stays attached when idle: after a one-shot command, and while watching (net, console).
 export const ONE_SHOT_MS = 2 * 60_000;
