@@ -105,25 +105,34 @@ test('pinnedFetch: no compression asked for, a gzip reply is decoded anyway, oth
   const { pinnedFetch } = await import('./assets.ts');
   const https = await import('node:https');
   const zlib = await import('node:zlib');
-  // https.get is stubbed: a test server would be local, which pinnedLookup refuses by design.
+  // https.request is stubbed: a test server would be local, which pinnedLookup refuses by design.
   const { PassThrough } = await import('node:stream');
-  const real = https.default.get;
+  const http = await import('node:http');
+  const real = https.default.request;
+  const realHttp = http.default.request;
+  const ended: unknown[] = [];
   const seen: Record<string, unknown>[] = [];
   const reply = (encoding: string, body: Buffer) =>
     ((_: string, opts: { headers: Record<string, unknown> }, cb: (r: unknown) => void) => {
       seen.push(opts.headers);
       const res = Object.assign(new PassThrough(), { statusCode: 200, rawHeaders: ['content-encoding', encoding] });
       queueMicrotask(() => (cb(res), res.end(body)));
-      return { on: () => undefined };
+      const req = { on: () => req, end: (b: unknown) => ended.push(b) };
+      return req;
     }) as never;
   try {
-    https.default.get = reply('gzip', zlib.gzipSync('hello'));
+    https.default.request = reply('gzip', zlib.gzipSync('hello'));
     assert.equal(await (await pinnedFetch('https://x/a.js', {})).text(), 'hello');
     assert.equal(seen[0]!['accept-encoding'], 'identity');
-    https.default.get = reply('br', Buffer.from('x'));
+    https.default.request = reply('br', Buffer.from('x'));
     await assert.rejects(pinnedFetch('https://x/a.js', {}), /unsupported content-encoding: br/);
+    // http too, with a method, headers (any case, over the defaults) and a body: what GM requests need
+    http.default.request = reply('identity', Buffer.from('plain'));
+    assert.equal(await (await pinnedFetch('http://x/a', { method: 'POST', headers: [['User-Agent', 'me']], body: 'b' })).text(), 'plain');
+    assert.deepEqual([seen.at(-1)!['user-agent'], ended.at(-1)], ['me', 'b']);
   } finally {
-    https.default.get = real;
+    https.default.request = real;
+    http.default.request = realHttp;
   }
 });
 

@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import path from 'node:path';
@@ -38,7 +39,7 @@ async function checkUrl(u: URL, lookup: (h: string) => Promise<string[]>): Promi
   const bad = ips.find(isLocalHost);
   if (bad) throw new Error(`refusing a local address: ${u.hostname}${bad === u.hostname ? '' : ` (${bad})`}`);
 }
-const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
+export const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
 
 // The check above gives a clear error early; this one runs on the addresses the socket actually connects to, so a
 // name that re-resolves to a local address between the two (DNS rebinding) is still refused.
@@ -50,23 +51,26 @@ const pinnedLookup = ((host: string, opts: { all?: boolean }, cb: (...a: unknown
     opts.all ? cb(null, addrs) : cb(null, addrs[0]!.address, addrs[0]!.family);
   }, cb)) as unknown as LookupFunction;
 
-// fetch with no redirects followed, over a socket whose address passed pinnedLookup. Asks for no compression, as
-// node:https does not undo it; a server that compresses anyway is decoded when it is gzip or deflate.
-export const pinnedFetch = ((href: string, init: { signal?: AbortSignal }) =>
+// fetch with no redirects followed, over a socket whose address passed pinnedLookup (http too: GM requests). Asks for no
+// compression, as node:https does not undo it; a server that compresses anyway is decoded when it is gzip or deflate.
+export const pinnedFetch = ((href: string, init: { signal?: AbortSignal; method?: string; headers?: [string, string][]; body?: string | Uint8Array }) =>
   new Promise<Response>((resolve, reject) => {
-    https
-      .get(href, { lookup: pinnedLookup, signal: init.signal, headers: { 'accept-encoding': 'identity', 'user-agent': 'DoAnything' } }, (res) => {
+    const headers = { 'accept-encoding': 'identity', 'user-agent': 'DoAnything', ...Object.fromEntries((init.headers ?? []).map(([k, v]) => [k.toLowerCase(), v])) };
+    (href.startsWith('http:') ? http : https)
+      .request(href, { method: init.method, lookup: pinnedLookup, signal: init.signal, headers }, (res) => {
         const headers = new Headers();
         for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
         const status = res.statusCode ?? 502;
-        if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, headers })));
+        const statusText = res.statusMessage ?? '';
+        if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, statusText, headers })));
         const enc = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase();
         if (enc !== 'identity' && enc !== 'gzip' && enc !== 'deflate') return void (res.destroy(), reject(new Error(`unsupported content-encoding: ${enc}`)));
         let body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
         if (enc !== 'identity') body = body.pipeThrough(new DecompressionStream(enc) as unknown as TransformStream<Uint8Array, Uint8Array>);
-        resolve(new Response(body, { status, headers }));
+        resolve(new Response(body, { status, statusText, headers }));
       })
-      .on('error', reject);
+      .on('error', reject)
+      .end(init.body);
   })) as typeof fetch;
 
 // Reads at most MAX_FILE bytes, whatever content-length says.

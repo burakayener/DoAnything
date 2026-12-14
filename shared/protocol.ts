@@ -68,8 +68,17 @@ export const EXTENSION_OPS = [
   'tabs', 'eval', 'open', 'close', ...DEVTOOLS_OPS, 'status',
 ] as const satisfies readonly ExtensionRequest['op'][];
 
+// GM_xmlhttpRequest allowed only by `@connect *`: the host fetches it. `gmfetch` answers with the head and the number
+// of chunks; the body (base64, GM_CHUNK raw bytes each, under Chrome's 1 MB host->extension cap) is pulled with `gmchunk`.
+export type GmFetchReq = { method: string; url: string; headers: [string, string][]; body?: { text?: string; b64?: string }; timeout: number };
+export type GmFetchResult = { status: number; statusText: string; finalUrl: string; headers: string; mime: string; chunks: number };
+export const GM_CHUNK = 589_824; // a multiple of 3, so chunks' base64 strings concatenate
+
 // extension -> host
 export type HostRequest =
+  | { id: number; op: 'gmfetch'; key: string; req: GmFetchReq }
+  | { id: number; op: 'gmchunk'; key: string; n: number }
+  | { id: number; op: 'gmabort'; key: string }
   | { id: number; op: 'resend' }
   | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }
