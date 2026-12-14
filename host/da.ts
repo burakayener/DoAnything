@@ -279,7 +279,7 @@ async function main(a: string[]): Promise<void> {
       if (cmd === 'watch' || cmd === 'unwatch') await call({ op: cmd, tab: t, ...(f['--reload'] ? { reload: true } : {}) });
       else if (cmd === 'net' || cmd === 'console') {
         const r = (await call({ op: cmd, tab: t, all: f['--all'], grep: f['--grep'], json: f['--json'], clear: f['--clear'], raw: f['--raw'] })) as string;
-        if (r) say(r, f['--json']);
+        if (r) say(r, !!f['--json']);
       } else if (cmd === 'req') {
         const n = Number(arg(pos, 1, 'req <tab> <n>'));
         if (!Number.isInteger(n)) fail('usage: da req <tab> <n>');
