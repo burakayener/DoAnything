@@ -91,14 +91,14 @@ export default defineBackground(() => {
     backoff = Math.min(backoff * 2, 30_000);
   }
 
-  function hostRequest(msg: Record<string, unknown>): Promise<unknown> {
+  function hostRequest(msg: Record<string, unknown>, ms = REQUEST_TIMEOUT_MS): Promise<unknown> {
     if (!port) return Promise.reject(new Error('host not connected'));
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => {
         pending.delete(id);
         reject(new Error('host request timed out'));
-      }, REQUEST_TIMEOUT_MS);
+      }, ms);
       pending.set(id, { resolve, reject, timer: t });
       try {
         port!.postMessage({ id, ...msg });
@@ -138,7 +138,7 @@ export default defineBackground(() => {
   // ---- scripts sync ----
   let live: Status['scripts'] | null = null; // this worker's view; after a restart, the stored status
   let syncQueue: Promise<unknown> = Promise.resolve();
-  const { tokenFor, listenUserScripts } = initGmBridge(async () => live ?? (await readStatus())?.scripts ?? []);
+  const { tokenFor, listenUserScripts } = initGmBridge(async () => live ?? (await readStatus())?.scripts ?? [], hostRequest);
 
   async function tabsFor(r: Reg): Promise<number[]> {
     try {

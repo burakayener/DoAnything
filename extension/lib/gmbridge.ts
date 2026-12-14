@@ -1,5 +1,6 @@
-import { connectAllows } from '../../shared/gm.ts';
+import { connectVia } from '../../shared/gm.ts';
 import { errMsg } from '../../shared/error.ts';
+import type { GmFetchReq, GmFetchResult } from '../../shared/protocol.ts';
 import type { Status } from '../../shared/registry.ts';
 import { isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
@@ -7,7 +8,7 @@ import { fetchBlobUrl, launchableName } from './gmfetch.ts';
 
 // GM_* API for granted scripts: tokens, values, xhr, download, notifications. Must run synchronously at worker start.
 // `getScripts` is the current script list a call is checked against.
-export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
+export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostRequest: (msg: Record<string, unknown>, ms?: number) => Promise<unknown>) {
   // ---- GM tokens: a script proves which script it is with HMAC(secret, id), baked into its own world's code ----
   let secret: Promise<CryptoKey> | undefined;
   const key = () =>
@@ -44,8 +45,21 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
     }
   };
   const reach = (meta: Meta, url: URL, sender: chrome.runtime.MessageSender) => {
-    if (!connectAllows(meta.connects, url.host, pageHost(sender))) throw new Error(`@connect does not allow ${url.host}; add // @connect ${url.hostname}`);
+    const via = connectVia(meta.connects, url.host, pageHost(sender));
+    if (!via) throw new Error(`@connect does not allow ${url.host}; add // @connect ${url.hostname}`);
+    return via;
   };
+  // A request allowed only by `*` is made by the native host (it checks the address it connects to; no cookies).
+  // The body comes back in pieces under the native message cap; the pieces' base64 strings just concatenate.
+  async function viaHost(req: GmFetchReq, ac: AbortController) {
+    const key = crypto.randomUUID();
+    const stop = new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => (void hostRequest({ op: 'gmabort', key }).catch(() => {}), no(ac.signal.reason)), { once: true }));
+    const ask = (msg: Record<string, unknown>, ms?: number) => Promise.race([hostRequest({ key, ...msg }, ms), stop]);
+    const r = (await ask({ op: 'gmfetch', req }, 130_000)) as GmFetchResult;
+    let b64 = '';
+    for (let n = 0; n < r.chunks; n++) b64 += (await ask({ op: 'gmchunk', n })) as string;
+    return { status: r.status, statusText: r.statusText, finalUrl: r.finalUrl, headers: r.headers, mime: r.mime, b64 };
+  }
   let valueChain: Promise<unknown> = Promise.resolve();
   const editValues = (id: string, fn: (v: Record<string, unknown>) => void) => {
     const job = valueChain.then(async () => {
@@ -173,12 +187,14 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
         need('xmlhttpRequest', 'xmlHttpRequest');
         const q = m.req ?? {};
         const url = httpUrl(q.url);
-        reach(meta, url, sender);
+        const via = reach(meta, url, sender);
         const ac = new AbortController();
         const key = `${m.id}\0${String(m.rid)}`;
         inflight.set(key, ac);
         const timer = q.timeout > 0 ? setTimeout(() => ac.abort(new Error('timed out')), Math.min(q.timeout, 120_000)) : undefined;
         try {
+          if (via === 'host')
+            return await viaHost({ method: String(q.method || 'GET'), url: url.href, headers: Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)]), body: q.body, timeout: Number(q.timeout) || 0 }, ac);
           const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
           const headers = Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)] as [string, string]);
           // A redirect would carry the request, cookies and all, to a host never checked (a worker cannot read where it
