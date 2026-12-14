@@ -30,7 +30,10 @@ const SH_SHIM_MARKER = '# DoAnything CLI shim';
 // Converts a simulated win32 path back to POSIX separators when win32 tests run on macOS/Linux.
 const fsPath = (s: string) => (process.platform === 'win32' ? s : s.replace(/\\/g, '/'));
 const lstat = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false });
-const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+// PowerShell also ends a '...' string at the typographic quotes ‘ ’ ‚ ‛, so those are doubled too.
+export const psQuote = (s: string) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
+// Single quotes in sh: nothing inside expands ($, backtick), and a ' becomes '\''.
+const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 function defaultNodeBin(platform: NodeJS.Platform): string {
   // The PATH node when it is a link to this one (Homebrew's /opt/homebrew/bin/node): it survives `brew upgrade node`,
@@ -331,9 +334,10 @@ export function install(opts: InstallOptions): void {
       throw new Error(`${c.daSh} exists and does not belong to DoAnything; refusing to overwrite`);
     }
     fs.writeFileSync(fsPath(c.daCmd), `@echo off\r\n${CMD_SHIM_MARKER}\r\n"${c.nodeBin}" "${c.daTs}" %*\r\n`);
+    // For Git Bash: $ and backticks are legal in Windows paths, so the paths are single-quoted.
     const nodePosix = c.nodeBin.replace(/\\/g, '/');
     const daPosix = c.daTs.replace(/\\/g, '/');
-    fs.writeFileSync(fsPath(c.daSh), `#!/bin/sh\n${SH_SHIM_MARKER}\nexec "${nodePosix}" "${daPosix}" "$@"\n`);
+    fs.writeFileSync(fsPath(c.daSh), `#!/bin/sh\n${SH_SHIM_MARKER}\nexec ${shQuote(nodePosix)} ${shQuote(daPosix)} "$@"\n`);
     c.log(`da: ${c.daCmd} -> ${c.daTs}`);
     const rawPath = c.env.PATH ?? c.env.Path ?? '';
     const onUserPath = rawPath.split(';').some((d) => d.trim().toLowerCase() === c.binDir.toLowerCase());

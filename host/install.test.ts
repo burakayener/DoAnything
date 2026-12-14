@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME } from '../shared/constants.ts';
 import { onPath } from '../gecko/apps.ts';
-import { install, remove } from './install.ts';
+import { install, psQuote, remove } from './install.ts';
 import { BRAVE_OWN_REG_KEY, BRAVE_REG_KEY, CHROME_REG_KEY, EDGE_REG_KEY, MOZILLA_REG_KEY, createMemoryRegistry } from './winreg.ts';
 
 const script = path.join(import.meta.dirname, 'install.ts');
@@ -277,7 +277,7 @@ test('win32 (mock registry): Chrome, Edge, Zen install, idempotent, uninstall', 
   const daSh = readFile(p.join(home, '.doanything', 'bin', 'da'));
   assert.ok(daCmd.startsWith('@echo off\r\n'));
   assert.ok(daCmd.includes('"C:\\Program Files\\nodejs\\node.exe" ') && daCmd.includes('%*'));
-  assert.ok(daSh.startsWith('#!/bin/sh\n') && daSh.includes('exec "C:/Program Files/nodejs/node.exe"'));
+  assert.ok(daSh.startsWith('#!/bin/sh\n') && daSh.includes("exec 'C:/Program Files/nodejs/node.exe'"));
 
   assert.equal(shortcuts.length, 2);
   assert.equal(shortcuts[0]!.target, 'C:\\Program Files\\nodejs\\node.exe');
@@ -550,5 +550,18 @@ test('win32: refuses a path with % (cmd expands it in the launcher)', () => {
     /refusing to write/,
   );
   assert.ok(!fs.existsSync(path.join(home, '.doanything')));
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('psQuote doubles every quote PowerShell ends a single-quoted string at', () => {
+  assert.equal(psQuote("O'Neil"), "'O''Neil'");
+  assert.equal(psQuote('x\u2019;calc;\u2018'), "'x\u2019\u2019;calc;\u2018\u2018'");
+});
+
+test('win32: the Git Bash da shim single-quotes paths ($ and backticks are legal on Windows)', () => {
+  const home = tmp();
+  install({ home, homeOpt: true, platform: 'win32', env: { PATH: '' }, registry: createMemoryRegistry(), nodeBin: "C:\\a$(x)`y`'z\\node.exe", log: () => {} });
+  const shim = fs.readFileSync(path.join(home, '.doanything', 'bin', 'da'), 'utf8');
+  assert.match(shim, /\nexec 'C:\/a\$\(x\)`y`'\\''z\/node\.exe' '[^']*\/host\/da\.ts' "\$@"\n$/);
   fs.rmSync(home, { recursive: true, force: true });
 });
