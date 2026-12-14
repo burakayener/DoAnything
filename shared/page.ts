@@ -119,3 +119,15 @@ export function waitExpression(selector: string, ms: number): string {
     } catch (e) { reject(e); }
   })`;
 }
+
+// A tab string is a host, optionally with a path prefix (no scheme, query or fragment). The host must be the tab's
+// host or a parent domain of it, so `bank.com` never matches `evil.example/?x=bank.com` or `bank.com.evil.example`.
+export function tabMatches(url: string | undefined, query: string): boolean {
+  let u: URL;
+  try { u = new URL(url ?? ''); } catch { return false; }
+  const q = query.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').toLowerCase();
+  const i = q.indexOf('/');
+  const qh = i < 0 ? q : q.slice(0, i);
+  const h = u.host.toLowerCase();
+  return !!qh && (h === qh || h.endsWith('.' + qh)) && u.pathname.toLowerCase().startsWith(i < 0 ? '/' : q.slice(i));
+}

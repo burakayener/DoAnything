@@ -1,5 +1,6 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { runsHere } from '../../shared/matchPattern.ts';
+import { tabMatches } from '../../shared/page.ts';
 import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
@@ -208,9 +209,10 @@ export default defineBackground(() => {
         throw new Error(`no tab with id ${tab}`);
       }
     }
-    const t = (await chrome.tabs.query({})).find((x) => x.url?.includes(tab));
-    if (!t) throw new Error(`no open tab URL contains "${tab}"`);
-    return t;
+    const m = (await chrome.tabs.query({})).filter((x) => tabMatches(x.url, tab));
+    if (!m.length) throw new Error(`no open tab matches "${tab}"`);
+    if (m.length > 1) throw new Error(`"${tab}" matches ${m.length} tabs, use an id: ${m.map((x) => `${x.id} ${x.url}`).join(', ')}`);
+    return m[0]!;
   }
 
   // Gecko: the host's BiDi driver finds a tab by the nonce this leaves in the page's main world.

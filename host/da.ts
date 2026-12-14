@@ -11,7 +11,7 @@ import { errMsg } from '../shared/error.ts';
 
 const HELP = `da - DoAnything CLI
   da tabs                      list tabs: id<TAB>url<TAB>title
-  da eval <tab> <code|-> [--main]  run JS in a tab (number = tab id, else URL substring); - reads stdin;
+  da eval <tab> <code|-> [--main]  run JS in a tab (number = tab id, else host+path text such as youtube.com or github.com/foo; must match one tab); - reads stdin;
                                --main runs in the page's own world (page globals visible)
   da shot <tab> <out.png>      screenshot a tab to a PNG file
   da open <url>                open a URL in a background tab, wait for load: id<TAB>url<TAB>title

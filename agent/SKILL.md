@@ -10,7 +10,7 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 ## Loop
 
 1. `da tabs` lists tabs (`id<TAB>url<TAB>title`). Find the site's tab. If it is not open, `da open <url>` opens a background tab (user's view is not disturbed); `da close <tab>` when done.
-2. Probe the live page with `da eval <tab> '<js>'`: `querySelectorAll`, `getComputedStyle`, `outerHTML` of small subtrees. Keep outputs small (slice, count, pick attributes). `<tab>` is a tab id or a URL substring. `da eval` runs in an isolated world (DOM shared, page JS globals not visible); add `--main` to read page globals or app state (`window.__NEXT_DATA__`, framework stores) and `__da.errors` of `@world main` scripts.
+2. Probe the live page with `da eval <tab> '<js>'`: `querySelectorAll`, `getComputedStyle`, `outerHTML` of small subtrees. Keep outputs small (slice, count, pick attributes). `<tab>` is a tab id, or a host or host+path (`youtube.com`, `github.com/foo`; whole host labels, query and fragment ignored) that must match exactly one tab. `da eval` runs in an isolated world (DOM shared, page JS globals not visible); add `--main` to read page globals or app state (`window.__NEXT_DATA__`, framework stores) and `__da.errors` of `@world main` scripts.
 3. Write the script: `da write <id> -` (heredoc on stdin) or a file. Editing an existing one: `da cat <id>` first. Check `da ls` for ids in use.
 4. Verify with `da eval`: element gone / style applied, and `da eval <tab> 'globalThis.__da?.errors'` is empty.
 5. For `@run-at document-start` behavior, verify after `da eval <tab> 'location.reload()'` (wait a moment, then probe again).

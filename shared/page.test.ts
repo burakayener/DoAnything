@@ -30,3 +30,16 @@ test('waitExpression embeds the escaped selector and ms', () => {
   assert.ok(e.includes('document.querySelector("a[href=\\"x\\"]")'));
   assert.ok(e.includes('setTimeout(() => done(false), 1234)'));
 });
+
+test('tabMatches: whole host or parent domain, then a path prefix', async () => {
+  const { tabMatches } = await import('./page.ts');
+  assert.equal(tabMatches('https://evil.example/?x=bank.com', 'bank.com'), false);
+  assert.equal(tabMatches('https://evil.example/bank.com/x', 'bank.com'), false);
+  assert.equal(tabMatches('https://evil.example/#bank.com', 'bank.com'), false);
+  assert.equal(tabMatches('https://www.bank.com/login', 'bank.com'), true);
+  assert.equal(tabMatches('https://github.com/foo/bar?x=1', 'https://github.com/foo'), true);
+  assert.equal(tabMatches('https://bank.com.evil.example/', 'bank.com'), false);
+  assert.equal(tabMatches('https://evilbank.com/', 'bank.com'), false);
+  assert.equal(tabMatches('https://github.com/bar', 'github.com/foo'), false);
+  assert.equal(tabMatches('http://localhost:3000/x', 'localhost:3000'), true);
+});
