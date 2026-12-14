@@ -11,6 +11,9 @@ const MAX_MS = 120_000;
 // What fetch() refuses to send; a script setting one gets it dropped, as in the extension.
 const FORBIDDEN = /^(accept-charset|accept-encoding|access-control-request-.*|connection|content-length|cookie2?|date|dnt|expect|host|keep-alive|origin|referer|te|trailer|transfer-encoding|upgrade|via|proxy-.*|sec-.*)$/i;
 
+// One byte budget for every body being read or held, so parallel requests cannot exhaust the host's memory.
+const BUDGET = 64 * 1024 * 1024;
+let used = 0;
 const aborts = new Map<string, AbortController>();
 const held = new Map<string, { buf: Buffer; timer: NodeJS.Timeout }>();
 const refused = (ip: string, host: string) => new Error(`@connect * does not reach private address ${ip}${ip === host ? '' : ` (${host})`}; list the host in @connect to allow it`);
@@ -42,14 +45,17 @@ export async function gmFetch(key: string, q: GmFetchReq, fetchImpl: typeof fetc
     try {
       for await (const c of r.body ?? []) {
         if ((n += c.length) > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
+        if ((used += c.length) > BUDGET) throw (void (used -= c.length), new Error('too many large @connect * responses at once; try again'));
         parts.push(Buffer.from(c));
       }
     } catch (e) {
+      used -= parts.reduce((a, p) => a + p.length, 0);
       throw ac.signal.aborted ? ac.signal.reason : e;
     }
     const buf = Buffer.concat(parts);
     const chunks = Math.ceil(buf.length / GM_CHUNK);
-    if (chunks) held.set(key, { buf, timer: setTimeout(() => held.delete(key), MAX_MS).unref() });
+    if (chunks) held.set(key, { buf, timer: setTimeout(() => free(key), MAX_MS).unref() });
+    else used -= buf.length;
     return { status: r.status, statusText: r.statusText, finalUrl: u.href, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', chunks };
   } finally {
     clearTimeout(timer);
@@ -57,17 +63,21 @@ export async function gmFetch(key: string, q: GmFetchReq, fetchImpl: typeof fetc
   }
 }
 
+function free(key: string): void {
+  const h = held.get(key);
+  if (h) (clearTimeout(h.timer), held.delete(key), (used -= h.buf.length));
+}
+
 // The n-th piece of a finished response, base64; the last one frees it.
 export function gmChunk(key: string, n: number): string {
   const h = held.get(key);
   if (!h) throw new Error('response is gone');
   const end = (n + 1) * GM_CHUNK;
-  if (end >= h.buf.length) (clearTimeout(h.timer), held.delete(key));
+  if (end >= h.buf.length) free(key);
   return h.buf.subarray(n * GM_CHUNK, end).toString('base64');
 }
 
 export function gmAbort(key: string): void {
   aborts.get(key)?.abort(new Error('aborted'));
-  const h = held.get(key);
-  if (h) (clearTimeout(h.timer), held.delete(key));
+  free(key);
 }

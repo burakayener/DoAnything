@@ -75,3 +75,14 @@ test('abort and timeout reject the request', async () => {
   await assert.rejects(p, /aborted/);
   await assert.rejects(gmFetch('k12', req('https://x.example.org/', { timeout: 20 }), hang, pub), /timed out/);
 });
+
+test('a global byte budget fails a request that would exceed it, and frees on chunk-out', async () => {
+  const body = () => Buffer.alloc(13 * 1024 * 1024);
+  const rs = [];
+  for (let i = 0; i < 4; i++) rs.push(await gmFetch(`b${i}`, req('https://x.example.org/'), reply(body()), pub));
+  await assert.rejects(gmFetch('b4', req('https://x.example.org/'), reply(body()), pub), /too many large @connect \* responses at once/);
+  pull('b0', rs[0]!.chunks);
+  await gmFetch('b5', req('https://x.example.org/'), reply(body()), pub);
+  gmAbort('b5');
+  for (let i = 1; i < 4; i++) gmAbort(`b${i}`);
+});
