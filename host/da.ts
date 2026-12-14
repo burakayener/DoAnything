@@ -7,6 +7,7 @@ import { diffCaptures, formatDiff } from '../shared/netdiff.ts';
 import * as store from './store.ts';
 import { VERDICTS, writeHeader } from '../shared/userscript.ts';
 import { checkUrl, conflictIds, gatedList, syncConfigured, lockedSync, readStatus, writeConfig, type Summary } from './sync.ts';
+import { clean } from '../shared/clean.ts';
 import { errMsg } from '../shared/error.ts';
 
 const HELP = `da - DoAnything CLI
@@ -107,6 +108,7 @@ async function call(req: Record<string, unknown>): Promise<unknown> {
 
 const readInput = (src: string) => fs.readFileSync(src === '-' ? 0 : src, 'utf8');
 const tab = (s: string) => (/^\d+$/.test(s) ? Number(s) : s);
+const say = (s: unknown, json = false) => console.log(clean(String(s), json));
 const tabLine = (t: { id: number; url: string; title: string }) => `${t.id}\t${t.url}\t${String(t.title).replace(/\s+/g, ' ')}`;
 const arg = (a: string[], i: number, usage: string) => a[i] ?? fail(`usage: da ${usage}`);
 
@@ -153,14 +155,14 @@ function readToken(): Promise<string> {
 
 function printGated(): void {
   const g = gatedList();
-  if (g.length) console.log(`pulled but turned off (new or wider than your copy), review then \`da enable <id>\`:\n${g.map((x) => `  ${x.id}: ${x.reasons.join('; ')}`).join('\n')}`);
+  if (g.length) say(`pulled but turned off (new or wider than your copy), review then \`da enable <id>\`:\n${g.map((x) => `  ${x.id}: ${x.reasons.join('; ')}`).join('\n')}`);
 }
 
 async function runSync(): Promise<void> {
   const s = (await lockedSync()) ?? fail('another sync is already running');
   console.log(summaryLine(s));
   printGated();
-  for (const e of s.errors) console.error(`  ${e}`);
+  for (const e of s.errors) console.error(clean(`  ${e}`));
   if (s.errors.length) process.exitCode = 1;
 }
 
@@ -168,7 +170,7 @@ async function sync(a: string[]): Promise<void> {
   if (a[1] === undefined) return runSync();
   if (a[1] === 'status') {
     const st = readStatus();
-    console.log(st ? `last sync: ${new Date(st.time).toISOString()}${st.summary ? `  ${summaryLine(st.summary)}` : ''}${st.error ? `\nerror: ${st.error}` : ''}` : 'never synced');
+    say(st ? `last sync: ${new Date(st.time).toISOString()}${st.summary ? `  ${summaryLine(st.summary)}` : ''}${st.error ? `\nerror: ${st.error}` : ''}` : 'never synced');
     printGated();
     const c = conflictIds(store.list().map((s) => s.id));
     if (c.length) console.log(`conflicts (disabled copies of your local edits, keep one):\n${c.map((i) => `  ${i}`).join('\n')}`);
@@ -238,14 +240,14 @@ async function main(a: string[]): Promise<void> {
       return;
     case 'tabs': {
       const tabs = (await call({ op: 'tabs' })) as { id: number; url: string; title: string }[];
-      for (const t of tabs) console.log(tabLine(t));
+      for (const t of tabs) say(tabLine(t));
       return;
     }
     case 'eval': {
       const { pos, f } = flags(a, ['--main']);
       const code = arg(pos, 1, 'eval <tab> <code|-> [--main]');
       const result = await call({ op: 'eval', tab: tab(arg(pos, 0, 'eval <tab> <code|-> [--main]')), code: code === '-' ? fs.readFileSync(0, 'utf8') : code, main: f['--main'] });
-      console.log(JSON.stringify(result) ?? 'undefined');
+      say(JSON.stringify(result) ?? 'undefined', true);
       return;
     }
     case 'shot': {
@@ -259,7 +261,7 @@ async function main(a: string[]): Promise<void> {
     }
     case 'open': {
       const t = (await call({ op: 'open', url: arg(a, 1, 'open <url>') })) as { id: number; url: string; title: string };
-      console.log(tabLine(t));
+      say(tabLine(t));
       return;
     }
     case 'close':
@@ -277,11 +279,11 @@ async function main(a: string[]): Promise<void> {
       if (cmd === 'watch' || cmd === 'unwatch') await call({ op: cmd, tab: t, ...(f['--reload'] ? { reload: true } : {}) });
       else if (cmd === 'net' || cmd === 'console') {
         const r = (await call({ op: cmd, tab: t, all: f['--all'], grep: f['--grep'], json: f['--json'], clear: f['--clear'], raw: f['--raw'] })) as string;
-        if (r) console.log(r);
+        if (r) say(r, f['--json']);
       } else if (cmd === 'req') {
         const n = Number(arg(pos, 1, 'req <tab> <n>'));
         if (!Number.isInteger(n)) fail('usage: da req <tab> <n>');
-        console.log(await call({ op: 'req', tab: t, n, raw: f['--raw'] }));
+        say(await call({ op: 'req', tab: t, n, raw: f['--raw'] }));
       } else {
         const out = arg(pos, 1, 'har <tab> <out.har>');
         const har = (await call({ op: 'har', tab: t, raw: f['--raw'] })) as { log: { entries: unknown[] } };
@@ -306,7 +308,7 @@ async function main(a: string[]): Promise<void> {
         : cmd === 'coverage' ? { op: cmd, tab: t, action: ['start', 'stop'].includes(pos[0]!) ? pos[0] : fail('usage: da coverage start|stop <tab>') }
         : { op: cmd, tab: t },
       );
-      if (r) console.log(r);
+      if (r) say(r);
       return;
     }
     case 'click':
@@ -332,9 +334,9 @@ async function main(a: string[]): Promise<void> {
         : cmd === 'nav' ? { op: cmd, tab: t, url: x }
         : { op: cmd, tab: t, selector: x, ms },
       );
-      if (cmd === 'nav') console.log(`${r.url}\t${r.title}`);
+      if (cmd === 'nav') say(`${r.url}\t${r.title}`);
       else if (cmd === 'wait') console.log(r.found ? `found ${r.ms} ms` : `timeout ${r.ms} ms`);
-      else if (r != null) console.log(r);
+      else if (r != null) say(r);
       return;
     }
     case 'net-diff': {
@@ -355,12 +357,14 @@ async function main(a: string[]): Promise<void> {
       for (const s of store.list()) {
         const name = /^\s*\/\/\s*@name\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';
         const desc = /^\s*\/\/\s*@description\s+(.*?)\s*$/m.exec(s.code)?.[1] ?? '';
-        console.log(`${s.id}\t${s.enabled ? 'enabled' : 'disabled'}\t${name}${desc ? `\t${desc}` : ''}`);
+        say(`${s.id}\t${s.enabled ? 'enabled' : 'disabled'}\t${name}${desc ? `\t${desc}` : ''}`);
       }
       return;
-    case 'cat':
-      process.stdout.write(store.read(arg(a, 1, 'cat <id>')).code);
+    case 'cat': {
+      const c = store.read(arg(a, 1, 'cat <id>')).code;
+      process.stdout.write(process.stdout.isTTY ? clean(c) : c);
       return;
+    }
     case 'write':
       store.write(arg(a, 1, 'write <id> <file|->'), readInput(arg(a, 2, 'write <id> <file|->')));
       return;
@@ -413,6 +417,6 @@ function takeBrowser(a: string[]): string[] {
 }
 
 Promise.resolve().then(() => main(takeBrowser(process.argv.slice(2)))).catch((e) => {
-  console.error(`da: ${errMsg(e).split('\n')[0]}`);
+  console.error(clean(`da: ${errMsg(e).split('\n')[0]}`));
   process.exit(1);
 });
