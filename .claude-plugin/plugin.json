@@ -4,5 +4,6 @@
   "author": { "name": "kemalilketuna" },
   "homepage": "https://github.com/kemalilketuna/DoAnything",
   "repository": "https://github.com/kemalilketuna/DoAnything",
+  "license": "MIT",
   "keywords": ["userscript", "browser", "chrome", "firefox", "tampermonkey"]
 }

@@ -6,8 +6,8 @@ What comes next, in order. Decisions already taken are in [DECISIONS.md](DECISIO
 
 Small, and each one unblocks something later.
 
-- [ ] `LICENSE` (nobody can legally reuse or contribute without one; the plugin directory also requires it).
-- [ ] GitHub description, topics (`userscript`, `tampermonkey`, `browser-extension`, `claude-code`, `ai-agents`) and homepage (the site, once it exists).
+- [x] `LICENSE` (MIT) (nobody can legally reuse or contribute without one; the plugin directory also requires it).
+- [x] GitHub description, topics (`userscript`, `tampermonkey`, `browser-extension`, `claude-code`, `ai-agents`); homepage once the site exists.
 - [x] PR CI: `.github/workflows/ci.yml` runs `pnpm test`, `pnpm typecheck`, `pnpm build` and the server checks on every push and PR.
 - [x] `SECURITY.md` (how to report a vulnerability privately) and issue templates: bug, and "on site X I want Y" (a script request; feeds the examples and the market).
 
