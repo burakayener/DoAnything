@@ -333,7 +333,7 @@ export default defineBackground(() => {
     const url = c.url ?? (c.status === 'loading' ? tab.url : undefined);
     if (!url || !/^https:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId)) return;
     offered.add(tabId);
-    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId });
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId, active: false });
   });
 
   // Once a day: note newer versions in storage ("updates"). Never applied here: a person reviews each one on the install page.

@@ -104,7 +104,7 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
       <div className="panel divide-y divide-rule">
         <div className="flex flex-col gap-1.5 px-4 py-3">
           <h2 className="text-sm text-muted">Runs on</h2>
-          <Sites matches={shownSites(meta).matches} excludes={meta.excludeMatches} max={6} />
+          <Sites matches={shownSites(meta).matches} excludes={meta.excludeMatches} max={Infinity} />
           {newSites.length > 0 && (
             <p className="flex items-start gap-2 text-sm text-ink-2">
               <span className="chip chip--amber shrink-0">New</span>
