@@ -1,6 +1,6 @@
 ---
 name: doanything
-description: Change how a website looks or behaves in the user's own Chrome by writing a persistent userscript, and understand what a site does (network requests, API calls, event listeners, page code). Use when the user wants to hide or close a popup/modal/banner, change a font or style, auto-click something, remove elements, or tweak any page on a specific site ("on site X I want Y", "bu sayfada", "şu sitede", "popup çıkmasın", "fontu değiştir", "şu reklamı kaldır", "otomatik tıkla"); or to observe a site ("hangi istek gidiyor", "network'e bak", "HAR", "bu buton ne yapıyor", "event listener", "which API does this call").
+description: Change how a website looks or behaves in the user's own Chrome by writing a persistent userscript, and understand what a site does (network requests, API calls, event listeners, page code). Use when the user wants to hide or close a popup/modal/banner, change a font or style, auto-click something, remove elements, or tweak any page on a specific site ("on site X I want Y", "bu sayfada", "şu sitede", "popup çıkmasın", "fontu değiştir", "şu reklamı kaldır", "otomatik tıkla"); or to change or fix a userscript, including one kept in a repo (an example script's lib files); or to observe a site ("hangi istek gidiyor", "network'e bak", "HAR", "bu buton ne yapıyor", "event listener", "which API does this call").
 ---
 
 # DoAnything
@@ -15,6 +15,14 @@ Do it end to end without asking for confirmation; the user trusts you. The `da` 
 4. Verify with `da eval`: element gone / style applied, and `da eval <tab> 'globalThis.__da?.errors'` is empty.
 5. For `@run-at document-start` behavior, verify after `da eval <tab> 'location.reload()'` (wait a moment, then probe again).
 6. Report briefly: what changed and the script id (`da disable|rm <id>` undoes it).
+
+## Browser first, repo last
+
+DoAnything exists to put custom JS straight into the user's browser, so the running copy is where work happens. When a script also lives in a repo (e.g. this project's `examples/`), change it in the browser first, test it there, and only then copy it to the repo:
+
+1. Edit the live copy: `da write <id>` for the script, `~/.doanything/lib/<path>` for its `@require lib/...` files (saved files reload at once). Before the first edit, check that the live copy matches the repo (`cmp`); if not, ask which one is right.
+2. Test it in a real tab of the site: reload, drive it with `da click|key|eval`, read `__da.errors` / `da console`, take a `da shot` if it is visual. Fix and repeat in the live copy.
+3. Only when it works, copy the files to the repo (and its README if the change is worth a line). Never edit the repo first and leave the browser on the old code, or the other way round, without saying so.
 
 ## Commands
 
