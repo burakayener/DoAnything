@@ -20,18 +20,18 @@ export function redactHeaders(headers: Headers | undefined, raw = false): Header
   return out;
 }
 
-const PARAM_EXACT = new Set(['code', 'key', 'sig', 'sid', 'otp', 'pwd', 'passwd', 'assertion', 'pass', 'pin', 'ticket', 'access', 'x-goog-api-key']);
+const PARAM_EXACT = new Set(['code', 'key', 'sig', 'sid', 'otp', 'pwd', 'passwd', 'assertion', 'pass', 'pin', 'ticket', 'access', 'totp', 'refresh', 'x-goog-api-key']);
 const PARAM_SUBSTR = ['token', 'secret', 'session', 'auth', 'password', 'signature', 'credential', 'jwt', 'api-key', 'api_key', 'apikey'];
 export const isSensitiveParam = (name: string) => {
   const n = name.toLowerCase();
-  return PARAM_EXACT.has(n) || PARAM_SUBSTR.some((s) => n.includes(s));
+  return PARAM_EXACT.has(n) || /[_-]key$/.test(n) || PARAM_SUBSTR.some((s) => n.includes(s));
 };
 
 // Masks values of sensitive query/fragment params and URL userinfo, keeps the rest of the URL as is. Text-based so relative/odd URLs never throw.
 // A value that embeds a URL/query (`?next=https://y/%3Ftoken%3Dabc`) is masked whole when its decoded form holds a secret.
 export function redactUrl(url: string, raw = false): string {
   if (raw || !url) return url;
-  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@\s]*@/i, '$1<redacted>@').replace(/([?&#;])([^=&#;\s]+)=([^&#;\s]*)/g, (m, sep: string, name: string, val: string) => {
+  return String(url).replace(/^([a-z][a-z0-9+.-]*:)?\/\/[^/?#\s]*@/i, (_, s = '') => `${s}//<redacted>@`).replace(/([?&#;])([^=&#;\s]+)=([^&#;\s]*)/g, (m, sep: string, name: string, val: string) => {
     let n = name, d = val;
     try { n = decodeURIComponent(name); } catch {}
     try { d = decodeURIComponent(val); } catch {}

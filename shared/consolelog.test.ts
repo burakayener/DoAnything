@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONSOLE_TEXT_MAX, createConsoleLog, formatConsoleEntry, toConsoleEntry } from './consolelog.ts';
+import { CONSOLE_TEXT_MAX, createConsoleLog, formatConsoleEntry, redactText, toConsoleEntry } from './consolelog.ts';
 
 const frame = { functionName: 'f', url: 'https://a.com/app.js', lineNumber: 41, columnNumber: 2 };
 
@@ -61,4 +61,12 @@ test('URLs inside message text and stack lines are redacted, punctuation and oth
   assert.equal(f('plain text, no url. (ok)'), 'error  plain text, no url. (ok)');
   assert.equal(f('open https://x/a?page=2.'), 'error  open https://x/a?page=2.');
   assert.equal(f('fetch failed https://x/?token=abc)', true), 'error  fetch failed https://x/?token=abc)');
+});
+
+test('redactText: any scheme and scheme-less URLs, trailing punctuation kept', () => {
+  assert.equal(redactText('x wss://h/p?token=abc, y'), 'x wss://h/p?token=<redacted 3 chars>, y');
+  assert.equal(redactText('ftp://u:p@h/f?key=k.'), 'ftp://<redacted>@h/f?key=<redacted 1 chars>.');
+  assert.equal(redactText('see //h/p?secret=abc)'), 'see //h/p?secret=<redacted 3 chars>)');
+  assert.equal(redactText('app://h/p?sid=1'), 'app://h/p?sid=<redacted 1 chars>');
+  assert.equal(redactText('a//b?token=1 c'), 'a//b?token=1 c');
 });

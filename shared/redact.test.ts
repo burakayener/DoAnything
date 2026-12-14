@@ -47,3 +47,11 @@ test('redactHeaders: url-valued headers go through redactUrl, raw skips', () => 
   for (const v of Object.values(redactHeaders(h))) assert.match(v, /redacted/);
   assert.equal(redactHeaders(h, true).Location, h.Location);
 });
+
+test('redactUrl: *_key/*-key, totp, refresh; keyword/monkey/keys/hotkey stay; last @ in userinfo', () => {
+  for (const n of ['access_key', 'private_key', 'client-key', 'totp', 'refresh']) assert.match(redactUrl(`/p?${n}=abc`), /<redacted 3 chars>/, n);
+  for (const n of ['keyword', 'monkey', 'keys', 'hotkey']) assert.equal(redactUrl(`/p?${n}=abc`), `/p?${n}=abc`, n);
+  assert.equal(redactUrl('https://u:p@ss@h/'), 'https://<redacted>@h/');
+  assert.equal(redactUrl('//user:pw@host/p'), '//<redacted>@host/p');
+  assert.equal(redactUrl('https://h/a@b'), 'https://h/a@b');
+});
