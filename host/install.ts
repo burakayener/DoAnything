@@ -9,6 +9,7 @@ import { defaultProfile, removeUserJs, userPrefs, writeUserJs } from '../gecko/p
 import { errMsg } from '../shared/error.ts';
 import { dataDirIn } from '../shared/home.ts';
 import { braveSharedChromeDir, chmodIfPosix, chromiumBrowserBins, chromiumBrowserDirs, geckoManifestDir, launcherPath } from './store.ts';
+import { POWERSHELL_EXE } from '../shared/winexe.ts';
 import {
   BRAVE_OWN_REG_KEY,
   BRAVE_REG_KEY,
@@ -61,7 +62,7 @@ function shLauncher(nodeBin: string, hostTs: string, vars: [string, string][]): 
 
 function defaultCreateShortcut(target: string, args: string, out: string): { ok: boolean; err?: string } {
   const ps = `$s = (New-Object -ComObject WScript.Shell).CreateShortcut(${psQuote(out)}); $s.TargetPath = ${psQuote(target)}; $s.Arguments = ${psQuote(args)}; $s.WindowStyle = 7; $s.Save()`;
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+  const r = spawnSync(POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-Command', ps], {
     encoding: 'utf8',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],

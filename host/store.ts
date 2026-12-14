@@ -7,6 +7,7 @@ import { APPS, type App } from '../gecko/apps.ts';
 import { isLocalRequire, isValidId, parseHeader } from '../shared/userscript.ts';
 import { REQUEST_TIMEOUT_MS } from '../shared/protocol.ts';
 import type { ScriptFile, Versions } from '../shared/protocol.ts';
+import { POWERSHELL_EXE } from '../shared/winexe.ts';
 
 const EXT = '.user.js';
 const OFF = '.disabled';
@@ -140,7 +141,7 @@ const posixParentComm = () => execFileSync('ps', ['-o', 'comm=', '-p', String(pr
 export const WIN_PARENT_TIMEOUT_MS = 5000;
 const winParentComm = () => {
   const script = `$p=${process.ppid};for($i=0;$i -lt 4 -and $p;$i++){$o=Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue;if(!$o){break};$n=($o.Name -as [string]).ToLower();if($n -ne 'cmd.exe' -and $n -ne 'conhost.exe'){if($o.ExecutablePath){$o.ExecutablePath}else{$o.Name};break};$p=$o.ParentProcessId}`;
-  return execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+  return execFileSync(POWERSHELL_EXE, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],

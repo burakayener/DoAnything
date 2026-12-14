@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { HOST_NAME } from '../shared/constants.ts';
+import { REG_EXE } from '../shared/winexe.ts';
 
 export const CHROME_REG_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST_NAME}`;
 export const EDGE_REG_KEY = `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${HOST_NAME}`;
@@ -22,7 +23,7 @@ export interface Registry {
 export type RegExec = (args: string[]) => string;
 
 const defaultExec: RegExec = (args) =>
-  execFileSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync(REG_EXE, args, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 
 // Parses `reg.exe query <key> /ve` stdout across Windows locales.
 // Example line: "    (Default)    REG_SZ    C:\Users\My User\.doanything\manifests\com.doanything.host.chrome.json"

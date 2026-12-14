@@ -6,6 +6,7 @@ import { readConfig, writeConfig } from './config.ts';
 import { connectBidi, openSession } from './bidi.ts';
 import { checkListener, lsofListeners } from './listener.ts';
 import { errMsg } from '../shared/error.ts';
+import { POWERSHELL_EXE } from '../shared/winexe.ts';
 
 export interface Opts { app?: string; restart?: boolean; install?: string; port?: number; bin?: string; profile?: string }
 
@@ -43,7 +44,7 @@ export const defaultDeps = (): Deps => ({
     if (process.platform === 'win32') {
       const name = path.win32.basename(bin).replace(/'/g, "''");
       const script = `Get-CimInstance Win32_Process -Filter "Name='${name}'" | ForEach-Object { "$($_.ProcessId)\`t$($_.ExecutablePath)" }`;
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+      const out = execFileSync(POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
       return parseWinPids(out, bin);
     }
     const mac = process.platform === 'darwin';

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { POWERSHELL_EXE } from '../shared/winexe.ts';
 
 export interface Listener { pid: number; command: string; uid?: number; addrs: string[] }
 
@@ -46,7 +47,7 @@ const winScript = (port: number) =>
 export function lsofListeners(port: number): string {
   if (process.platform === 'win32') {
     try {
-      return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', winScript(port)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 15_000 }).replace(/\r/g, '');
+      return execFileSync(POWERSHELL_EXE, ['-NoProfile', '-NonInteractive', '-Command', winScript(port)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 15_000 }).replace(/\r/g, '');
     } catch (e) {
       throw new Error(`cannot run PowerShell to check who listens on port ${port} (${(e as Error).message.split('\n')[0]}); free the port or pick another (da start --port <n>)`);
     }
