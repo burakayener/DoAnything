@@ -54,7 +54,10 @@ export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
   return null;
 }
 
-export const formatConsoleEntry = (e: ConsoleEntry, raw = false): string => `${e.level}  ${e.text}${e.url ? `  (${redactUrl(e.url, raw)}:${e.line})` : ''}`;
+// URLs inside free text (messages, stack lines); trailing punctuation stays outside the URL.
+export const redactText = (t: string, raw = false): string => raw ? t : t.replace(/https?:\/\/[^\s"'`<>]+/gi, (u) => { const tail = /[)\]}.,;:!?]*$/.exec(u)![0]; return redactUrl(u.slice(0, u.length - tail.length)) + tail; });
+
+export const formatConsoleEntry = (e: ConsoleEntry, raw = false): string => `${e.level}  ${redactText(e.text, raw)}${e.url ? `  (${redactUrl(e.url, raw)}:${e.line})` : ''}`;
 
 // `parse` maps a browser event to an entry (CDP by default; Firefox passes its BiDi mapping).
 export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, params: P) => ConsoleEntry | null = toConsoleEntry) {

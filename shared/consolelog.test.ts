@@ -52,3 +52,13 @@ test('console entry url redacts secret params unless raw', () => {
   assert.equal(formatConsoleEntry(e), 'log  x  (https://a.com/a.js?token=<redacted 3 chars>:1)');
   assert.equal(formatConsoleEntry(e, true), 'log  x  (https://a.com/a.js?token=abc:1)');
 });
+
+test('URLs inside message text and stack lines are redacted, punctuation and other text kept', () => {
+  const f = (text: string, raw?: boolean) => formatConsoleEntry({ level: 'error', text }, raw);
+  assert.equal(f('fetch failed https://x/?token=abc)'), 'error  fetch failed https://x/?token=<redacted 3 chars>)');
+  assert.equal(f('see "https://x/a?code=1&b=2", then \'http://y/?sig=z\'.'), 'error  see "https://x/a?code=<redacted 1 chars>&b=2", then \'http://y/?sig=<redacted 1 chars>\'.');
+  assert.equal(f('Error: x\n    at f (https://x/a.js?key=abc:5:1)'), 'error  Error: x\n    at f (https://x/a.js?key=<redacted 3 chars>:5:1)');
+  assert.equal(f('plain text, no url. (ok)'), 'error  plain text, no url. (ok)');
+  assert.equal(f('open https://x/a?page=2.'), 'error  open https://x/a?page=2.');
+  assert.equal(f('fetch failed https://x/?token=abc)', true), 'error  fetch failed https://x/?token=abc)');
+});
