@@ -18,6 +18,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0 # tags and history, for the release notes
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1; third-party, pinned since this job holds the AMO keys
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -56,7 +58,13 @@ jobs:
         with:
           subject-path: out/*
 
+      # Commits land on main without PRs, so --generate-notes would be empty: list the feat/fix subjects instead.
+      - name: Release notes
+        run: |
+          PREV=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          { git log --format='- %s' ${PREV:+"$PREV.."}"$GITHUB_REF_NAME" | grep -E '^- (feat|fix)(\(|:|!)' || echo '- Maintenance release.'; } > notes.md
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file notes.md
