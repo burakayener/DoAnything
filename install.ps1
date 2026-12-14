@@ -42,6 +42,18 @@ function Download-File([string]$Url, [string]$OutFile) {
   }
 }
 
+# Aborts unless SHA256SUMS ($Sums) lists $Name with $File's hash (sha256sum format: "<hex>  <name>" or "<hex> *<name>").
+function Assert-Sum([string]$File, [string]$Name, [string]$Sums) {
+  $want = $null
+  foreach ($line in Get-Content -LiteralPath $Sums) {
+    $f = $line -split '\s+', 2
+    if ($f.Count -eq 2 -and ($f[1] -eq $Name -or $f[1] -eq "*$Name")) { $want = $f[0].ToLowerInvariant(); break }
+  }
+  if (-not $want) { Die "SHA256SUMS has no entry for $Name" }
+  $got = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($got -ne $want) { Die "checksum mismatch for $Name (expected $want, got $got); not installing" }
+}
+
 function New-ZipFromDir([string]$SourceDir, [string]$DestPath) {
   Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -108,25 +120,44 @@ if (-not $ScriptDir -or -not (Test-Path -LiteralPath $ExtPkg)) {
   if ($Tag -notlike 'v*') { Die "no release found at $RepoUrl/releases" }
 
   $TmpBase = Join-Path ([System.IO.Path]::GetTempPath()) ("doanything-" + [System.Guid]::NewGuid().ToString('N'))
-  $TmpZip = "$TmpBase.zip"
-  New-Item -ItemType Directory -Path $TmpBase -Force | Out-Null
+  # The tarball is built and checksummed by the release workflow (not GitHub's on-the-fly archive).
+  $Src = "doanything-$($Tag.Substring(1))-src.tar.gz"
+  $TmpSums = Join-Path $TmpBase 'SHA256SUMS'
+  $TmpSrc = Join-Path $TmpBase $Src
+  $TmpOut = Join-Path $TmpBase 'src'
+  New-Item -ItemType Directory -Path $TmpOut -Force | Out-Null
   try {
-    if (-not (Download-File "$RepoUrl/archive/refs/tags/$Tag.zip" $TmpZip)) {
-      Die "download of $Tag failed"
+    if (-not (Download-File "$RepoUrl/releases/download/$Tag/SHA256SUMS" $TmpSums)) {
+      Die "release $Tag has no SHA256SUMS (published before checksums); refusing to install unverified code"
     }
-    Expand-Archive -LiteralPath $TmpZip -DestinationPath $TmpBase -Force
-    $Inner = Get-ChildItem -LiteralPath $TmpBase -Directory | Select-Object -First 1
-    if (-not $Inner) { Die "unexpected release archive layout for $Tag" }
+    if (-not (Download-File "$RepoUrl/releases/download/$Tag/$Src" $TmpSrc)) { Die "download of $Tag failed" }
+    Assert-Sum $TmpSrc $Src $TmpSums
+    # Optional and stronger: proves the release workflow built it (a SHA256SUMS in the same release cannot).
+    $Prov = 'checksum verified; provenance not checked: gh not available'
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+      $prevEap = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      & gh auth status *> $null
+      $loggedIn = $LASTEXITCODE -eq 0
+      if ($loggedIn) { & gh attestation verify $TmpSrc --repo ($RepoUrl -replace '^https://github\.com/', '') *> $null }
+      $attested = $LASTEXITCODE -eq 0
+      $ErrorActionPreference = $prevEap
+      if (-not $loggedIn) { $Prov = 'checksum verified; provenance not checked: gh not logged in' }
+      elseif (-not $attested) { Die "$Src could not be verified as built by this repo's release workflow and may have been tampered with; do not install it, and report it at $RepoUrl/issues" }
+      else { $Prov = 'checksum and provenance verified' }
+    }
+    # tar.exe (bsdtar) ships with Windows 10 1803+.
+    & tar.exe -xzf $TmpSrc -C $TmpOut --strip-components=1
+    if ($LASTEXITCODE -ne 0) { Die "unpacking $Src failed" }
     if (Test-Path -LiteralPath $App) { Remove-Item -LiteralPath $App -Recurse -Force }
     $AppParent = Split-Path -Parent $App
     if (-not (Test-Path -LiteralPath $AppParent)) { New-Item -ItemType Directory -Path $AppParent -Force | Out-Null }
-    Move-Item -LiteralPath $Inner.FullName -Destination $App
+    Move-Item -LiteralPath $TmpOut -Destination $App
   } finally {
-    if (Test-Path -LiteralPath $TmpZip) { Remove-Item -LiteralPath $TmpZip -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $TmpBase) { Remove-Item -LiteralPath $TmpBase -Recurse -Force -ErrorAction SilentlyContinue }
   }
 
-  Write-Host "DoAnything $Tag in $App"
+  Write-Host "DoAnything $Tag in $App ($Prov)"
   $PsExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell.exe' }
   & $PsExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'install.ps1') @OriginalArgs
   exit $LASTEXITCODE
@@ -202,6 +233,7 @@ try {
   $Prebuilt = $false
   $OutDir = Join-Path $Root 'extension\.output'
   $Zip = Join-Path $OutDir 'chrome.zip'
+  $Sums = Join-Path $OutDir 'SHA256SUMS'
   $ChromeOut = Join-Path $OutDir 'chrome-mv3'
   if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
@@ -221,7 +253,8 @@ try {
     }
   }
 
-  if ($MatchesRelease -and (Download-File "$Rel/doanything-$Version-chrome.zip" $Zip)) {
+  if ($MatchesRelease -and (Download-File "$Rel/SHA256SUMS" $Sums) -and (Download-File "$Rel/doanything-$Version-chrome.zip" $Zip)) {
+    Assert-Sum $Zip "doanything-$Version-chrome.zip" $Sums
     if (Test-Path -LiteralPath $ChromeOut) { Remove-Item -LiteralPath $ChromeOut -Recurse -Force }
     Expand-Archive -LiteralPath $Zip -DestinationPath $ChromeOut -Force
     $Prebuilt = $true
@@ -231,7 +264,7 @@ try {
     Invoke-Pnpm @('install', '--frozen-lockfile', '--filter', '!@doanything/server')
     Invoke-Pnpm @('build')
   }
-  if (Test-Path -LiteralPath $Zip) { Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue }
+  foreach ($f in @($Zip, $Sums)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
 
   # Detect installed Gecko browsers via gecko/apps.ts.
   $GeckoLines = & node -e "import('./gecko/apps.ts').then(m=>{for(const a of m.installed())console.log(a.app)})"
@@ -241,8 +274,10 @@ try {
   $Interactive = $false
   try { $Interactive = (-not [Console]::IsInputRedirected) -and (-not [Console]::IsOutputRedirected) } catch {}
   if ((Has-Gecko 'zen') -and (-not $AllowUnsigned) -and $Interactive) {
-    $ans = Read-Host 'Allow unsigned add-ons in Zen? DoAnything is not signed by Mozilla [Y/n]'
-    if ($ans -notin @('n', 'N', 'no', 'No')) { $AllowUnsigned = $true }
+    Write-Host 'Zen only runs add-ons signed by Mozilla; DoAnything built from source is not.'
+    Write-Host 'Saying yes sets xpinstall.signatures.required=false in your Zen profile (user.js); install.ps1 --uninstall reverts it.'
+    $ans = Read-Host 'Allow unsigned add-ons in Zen? [y/N]'
+    if ($ans -in @('y', 'Y', 'yes', 'Yes')) { $AllowUnsigned = $true }
   }
 
   $InstallArgs = @($OriginalArgs)
