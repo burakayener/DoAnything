@@ -214,7 +214,7 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
 
 // This machine or its network, by name or literal address.
 // Takes a URL's hostname (already canonical: numeric IPv4 forms are dotted, IPv6 compressed). By name only: a public
-// name that resolves to a private address is not caught here (the host resolves before it downloads; a worker cannot).
+// name that resolves to a private address is not caught here (the host checks resolved IPs for @require downloads; a worker cannot, so GM requests to a rebinding name get through).
 export function isLocalHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   return h.includes(':')
@@ -224,8 +224,10 @@ export function isLocalHost(hostname: string): boolean {
 
 // Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
 // host and its subdomains; `*` any host except local ones, which must be listed by name.
+// Intranet names (single-label, .lan, .home.arpa, ...) count as local here only; assets.ts feeds isLocalHost resolved IPs.
+const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain)$/.test(h);
 export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
   host = host.toLowerCase();
   if (host === pageHost.toLowerCase()) return true;
-  return connects.some((c) => (c === '*' ? !isLocalHost(host) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
+  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
 }

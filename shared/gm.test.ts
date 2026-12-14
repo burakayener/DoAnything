@@ -85,6 +85,10 @@ test('connectAllows', () => {
     assert.ok(!connectAllows(['*'], new URL(u).hostname, 'a.com'), u);
   assert.ok(connectAllows(['*', 'localhost'], 'localhost', 'a.com'));
   assert.ok(connectAllows(['*'], 'fcdn.example', 'a.com')); // a name, not an IPv6 range
+  for (const h of ['router', 'nas.lan', 'printer.home.arpa', 'x.corp', 'x.intranet', 'x.home', 'x.localdomain', 'localhost.', 'router.'])
+    assert.ok(!connectAllows(['*'], h, 'a.com'), h);
+  for (const h of ['x.y', 'fcdn.example', 'api.github.com', '8.8.8.8', '2001:db8::1']) assert.ok(connectAllows(['*'], h, 'a.com'), h);
+  assert.ok(connectAllows(['router'], 'router', 'a.com'));
 });
 
 // A fake port: the test plays the background by calling push() / drop().
