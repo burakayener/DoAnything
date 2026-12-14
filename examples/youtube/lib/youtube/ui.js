@@ -77,7 +77,7 @@ function paint() {
   if (dlg?.dataset.view === 'busy') {
     if (!job) return dlg.close();
     dlg.querySelector('.bar i').style.transform = `scaleX(${job.pct / 100})`;
-    dlg.querySelector('.note').textContent = job.total ? `${job.pct}%, ${mb(job.got)} of ${mb(job.total)}` : 'Starting…';
+    dlg.querySelector('.note').textContent = job.got ? `${job.pct}%, ${mb(job.got)} of ${mb(job.total)}` : 'Starting…'; // mb() never says 0
   }
 }
 
@@ -225,16 +225,22 @@ async function open() {
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
   // The large frame above the strip shows the moment under the handle moved last: the storyboard image (big: the sharpest
-  // level) at once, then the sharp picture from preview() when it arrives. pv: the ~480p video preview() streams; ar: its width / height.
-  const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
-  const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
+  // level) at once, then the sharp picture from preview() when it arrives. ar: the video's width / height; h: the frame's
+  // height (as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free: Shorts are tall).
+  // pv: the video preview() streams, sized to the frame in device pixels (720p on a 2x screen): the smallest at least 90 % as
+  // tall, never under 480p, at most 1080p; of those the lowest frame rate and bitrate (one frame is shown, so 60 fps only
+  // costs bytes). Only formats this browser's MediaSource plays.
+  const pvs = fm.filter((f) => /^video\/mp4/.test(f.mimeType) && Math.min(f.width, f.height) <= 1080 && window.MediaSource?.isTypeSupported(f.mimeType))
+    .sort((a, b) => a.height - b.height || (a.fps || 0) - (b.fps || 0) || a.bitrate - b.bitrate);
+  const big = lvs?.at(-1), ar = pvs[0] ? pvs[0].width / pvs[0].height : big && big.W / big.H, vp = el('video');
+  const h = ar && Math.min(cw / ar, Math.max(180, innerHeight * 0.85 - 300));
+  const pv = pvs.find((f) => f.height >= Math.max(480, 0.9 * h * devicePixelRatio)) || pvs.at(-1);
   if (ar) {
-    const h = Math.min(cw / ar, Math.max(180, innerHeight * 0.85 - 300)); // as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free (Shorts are tall)
     shot.style.width = `${h * ar}px`;
     shot.style.height = `${h}px`;
     shot.append(vp, stamp);
   }
-  const show = pv && window.MediaSource?.isTypeSupported(pv.mimeType) ? preview(vp, pr, pv, len, d) : null;
+  const show = pv ? preview(vp, pr, pv, len, d) : null;
   track.append(sel);
   rng.append(track, is, ie);
   // Now: puts a handle where the page's own player is
