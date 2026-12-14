@@ -55,12 +55,14 @@ export function pickScript<T extends Script>(all: T[], query: string): T {
 
 // `da source` output for a script's text: --grep matches, or the --lines a:b window (default 1:200).
 export function readSource(src: string, grep?: string, range?: string): string {
-  if (src.length > MAX_SOURCE) src = src.slice(0, MAX_SOURCE); // a page-made script can be huge: bound before split/regex
-  if (grep) return cap(grepSource(src, new RegExp(grep)));
+  const cut = src.length > MAX_SOURCE;
+  if (cut) src = src.slice(0, MAX_SOURCE); // a page-made script can be huge: bound before split/regex
+  const note = cut ? `\n... source truncated at ${MAX_SOURCE / 1048576} MB` : '';
+  if (grep) return cap(grepSource(src, new RegExp(grep))) + note;
   const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
   if (range && !m) throw new Error('--lines must look like a:b');
   const [a, b] = m ? [Number(m[1]), Number(m[2])] : [1, 200];
-  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n'));
+  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n')) + note;
 }
 
 type PageInfo = { url: string; title: string; local: string[] | null; session: string[] | null; res: Record<string, number>; sw: string[]; mcp: string[] | null };

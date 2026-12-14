@@ -54,5 +54,7 @@ test('tabMatches: whole host or parent domain, then a path prefix', async () => 
 
 test('readSource bounds a huge script before splitting', () => {
   const out = readSource('a\n'.repeat(MAX_SOURCE), undefined, '1:2');
-  assert.equal(out, '1: a\n2: a');
+  assert.equal(out, '1: a\n2: a\n... source truncated at 16 MB');
+  assert.match(readSource('a\n'.repeat(MAX_SOURCE), 'a'), /\n\.\.\. source truncated at 16 MB$/);
+  assert.equal(readSource('a\nb', undefined, '1:2'), '1: a\n2: b');
 });
