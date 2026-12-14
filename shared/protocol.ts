@@ -10,7 +10,8 @@ export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
 // 32 MB: half of MAX_FRAME (64 MB), so JSON escaping cannot push a frame over; ~10x a large HAR or full-page PNG.
 export const OP_RESULT_MAX = 32 * 1024 * 1024;
 export function limitOpResult(value: unknown, max = OP_RESULT_MAX): unknown {
-  const n = JSON.stringify(value)?.length ?? 0;
+  const s = JSON.stringify(value);
+  const n = s === undefined ? 0 : new TextEncoder().encode(s).length; // bytes, not UTF-16 units: the frame cap is in bytes
   if (n > max) throw new Error(`result too large: ${Math.round(n / 1048576)} MB, the limit is ${Math.round(max / 1048576)} MB (nothing was truncated; narrow the request)`);
   return value;
 }
