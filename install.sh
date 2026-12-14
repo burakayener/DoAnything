@@ -43,17 +43,18 @@ if [ ! -f "$0" ] || [ ! -f "$(dirname "$0")/extension/package.json" ]; then
   curl -fsSL -o "$TMP/$SRC" "$REPO_URL/releases/download/$TAG/$SRC" || die "download of $TAG failed"
   verify "$TMP/$SRC" "$SRC" "$TMP/SHA256SUMS"
   # Optional and stronger: proves the release workflow built it (a SHA256SUMS in the same release cannot).
+  PROV="checksum verified; provenance not checked: gh not available"
   if ! command -v gh >/dev/null 2>&1; then :
   elif ! gh auth status >/dev/null 2>&1; then
-    echo "gh is not logged in: skipping the attestation check, checksum only" >&2
+    PROV="checksum verified; provenance not checked: gh not logged in"
   else
     gh attestation verify "$TMP/$SRC" --repo "${REPO_URL#https://github.com/}" >/dev/null 2>&1 \
       || die "$SRC could not be verified as built by this repo's release workflow and may have been tampered with; do not install it, and report it at $REPO_URL/issues"
-    echo "attestation verified"
+    PROV="checksum and provenance verified"
   fi
   mkdir "$TMP/src" && tar -xz -C "$TMP/src" --strip-components=1 -f "$TMP/$SRC" || die "unpacking $SRC failed"
   rm -rf "$APP" && mkdir -p "$(dirname "$APP")" && mv "$TMP/src" "$APP" && rm -rf "$TMP"
-  echo "DoAnything $TAG in $APP (checksum verified)"
+  echo "DoAnything $TAG in $APP ($PROV)"
   # stdin is the curl pipe; give the Zen prompt and `da start` the terminal when there is one.
   if (: </dev/tty) 2>/dev/null; then exec sh "$APP/install.sh" "$@" </dev/tty; fi
   exec sh "$APP/install.sh" "$@"
