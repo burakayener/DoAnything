@@ -1,0 +1,33 @@
+/* Starlight with Tailwind, in the extension's Console tokens. Both colourways: the tokens switch under data-theme="light", which Starlight sets. */
+@layer base, starlight, theme, components, utilities;
+
+@import "@astrojs/starlight-tailwind";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./theme.css";
+
+@layer utilities {
+  /* Replaces starlight-tailwind's grey-scale mapping: the Console tokens already carry both colourways. */
+  :root, :root[data-theme="light"] {
+    --sl-font: var(--font-sans);
+    --sl-font-mono: var(--font-mono);
+    --sl-color-white: var(--color-ink); --sl-color-gray-1: var(--color-ink); --sl-color-gray-2: var(--color-ink-2);
+    --sl-color-gray-3: var(--color-muted); --sl-color-gray-4: var(--color-rule-2); --sl-color-gray-5: var(--color-rule);
+    --sl-color-gray-6: var(--color-paper-2); --sl-color-gray-7: var(--color-paper-2); --sl-color-black: var(--color-paper);
+    --sl-color-accent-low: var(--color-accent-soft); --sl-color-accent: var(--color-accent); --sl-color-accent-high: var(--color-accent);
+    --sl-color-text-accent: var(--color-accent); --sl-color-text-invert: var(--color-accent-ink);
+    --sl-color-bg-nav: var(--color-paper); --sl-color-bg-sidebar: var(--color-paper);
+    --sl-color-bg-inline-code: var(--color-paper-2);
+    --sl-color-hairline-light: var(--color-rule); --sl-color-hairline: var(--color-rule); --sl-color-hairline-shade: var(--color-paper);
+    --sl-text-h1: var(--text-section);
+  }
+}
+
+@layer components {
+  h1#_top, .sl-markdown-content :is(h1, h2, h3), .site-title { font-weight: 500; letter-spacing: var(--tracking-display); }
+  .site-title { color: var(--color-ink); }
+  .site-title img { height: 1.75rem; width: auto; }
+  .sl-markdown-content a { color: var(--color-ink); text-decoration-color: var(--color-rule-2); }
+  .sl-markdown-content a:hover { color: var(--color-accent); }
+  :is(a, button, input, summary):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+}

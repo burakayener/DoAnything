@@ -5,6 +5,7 @@ packages:
   - gecko
   - server
   - scripts
+  - site
 allowBuilds:
   esbuild: true
   workerd: true
