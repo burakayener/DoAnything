@@ -205,7 +205,9 @@ export default defineBackground(() => {
     }
     for (const r of current) if (r.worldId && !regs.some((x) => x.worldId === r.worldId)) await chrome.userScripts.resetWorldConfiguration(r.worldId).catch(() => {});
     // A deleted script's stored values go with it; a disabled one keeps them.
-    const gone = (await chrome.storage.local.getKeys()).filter((k) => k.startsWith('gm:') && !files.some((f) => 'gm:' + f.id === k));
+    // Only for a complete, non-empty push (merge() returns the list only on the final non-partial message): an empty list
+    // is what a host that failed to load its scripts sends, and must not wipe every script's values.
+    const gone = !files.length ? [] : (await chrome.storage.local.getKeys()).filter((k) => k.startsWith('gm:') && !files.some((f) => 'gm:' + f.id === k));
     if (gone.length) await chrome.storage.local.remove(gone);
     const scripts = infos.map((i) => (failed.has(i.id) ? { ...i, error: failed.get(i.id) } : i));
     await patchStatus({ userScriptsAvailable: true, scripts });
