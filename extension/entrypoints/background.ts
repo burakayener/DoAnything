@@ -349,7 +349,7 @@ export default defineBackground(() => {
       if (!check?.startsWith('https://') || !code.startsWith('https://')) continue;
       try {
         const r = await fetch(check, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
-        const v = r.ok ? headerVersion(await readCapped(r, 200_000)) : '';
+        const v = r.ok && r.url.startsWith('https://') ? headerVersion(await readCapped(r, 200_000)) : '';
         if (v && isNewer(v, p.meta.version)) updates[s.id] = { version: v, url: code };
       } catch {} // offline, moved: try again tomorrow
     }
