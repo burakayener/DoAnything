@@ -1,0 +1,285 @@
+---
+import "../styles/landing.css";
+import FontPreload from "../components/FontPreload.astro";
+import Icons from "../components/Icons.astro";
+import ThemeToggle from "../components/ThemeToggle.astro";
+import logo from "../../../extension/assets/logo.svg?raw";
+import logoLight from "../../../extension/assets/logo-light.svg?raw";
+import script from "../../../examples/youtube/youtube-classic-font.user.js?raw";
+
+const repo = "https://github.com/kemalilketuna/DoAnything";
+const raw = "https://raw.githubusercontent.com/kemalilketuna/DoAnything/main";
+
+const installs = [
+	{ id: "agent", tab: "Your agent", note: "Paste into your coding agent", text: `Install DoAnything by following ${raw}/INSTALL.md`, shell: false },
+	{ id: "curl", tab: "curl", note: "Then run da doctor", text: `curl -fsSL ${raw}/install.sh | sh`, shell: true },
+	{ id: "plugin", tab: "Plugin", note: "The skill only; the curl line adds da", text: "/plugin install doanything --marketplace kemalilketuna/DoAnything", shell: false },
+];
+
+// A sample session, shortened: the commands are real, the output is what they print on youtube.com.
+const probe = `da eval youtube.com '[...document.fonts].some(f=>/Marquee/.test(f.family))'`;
+const session = [
+	{ k: "you", t: "on youtube.com bring back the old title font" },
+	{ k: "cmd", t: probe },
+	{ k: "out", t: "true" },
+	{ k: "cmd", t: "da write youtube-classic-font - <<'EOF'" },
+	{ k: "cmd", t: probe },
+	{ k: "out", t: "false" },
+	{ k: "agent", t: "Done. Titles are back in Roboto." },
+];
+
+const commands = [
+	{ cmd: "da eval", args: "<tab> <js>", line: "JavaScript in the live page" },
+	{ cmd: "da watch", args: "<tab> --reload", line: "Every request and console line" },
+	{ cmd: "da listeners", args: "<tab> <selector>", line: "The code behind a button" },
+	{ cmd: "da click", args: "<tab> <selector>", line: "Real clicks, keys, typing" },
+	{ cmd: "da write", args: "<id> -", line: "Saved, live in open tabs" },
+];
+
+const diff = [
+	["who writes the script", "you, or a stranger on a script site", "your agent, from the page in front of you"],
+	["a script from a link", "runs as soon as you click install", "installs off until your agent reviews it"],
+	["sync", "browser sync or a cloud drive", "a Cloudflare Worker you own"],
+];
+
+const browsers = [
+	{ id: "chrome", name: "Chrome", steps: ["Developer mode on, in chrome://extensions", "Load unpacked: ~/.doanything/app/extension/.output/chrome-mv3", "Allow User Scripts on, in Details"], differs: "A debugging bar shows while da is attached." },
+	{ id: "zen", name: "Zen", steps: ["da start zen --restart --install <xpi>", "Quit Zen when asked; your tabs come back", "Click Grant permissions"], differs: "No listeners, ax or coverage." },
+	{ id: "firefox", name: "Firefox", steps: ["Open the signed XPI the installer prints", "Click Grant permissions", "da start firefox"], differs: "A robot icon shows under remote control." },
+];
+
+const questions = [
+	["Does the agent ask before it writes?", "No. The script runs right away; da disable <id> turns it off."],
+	["Can I change a script later?", "Ask again, or edit it in the popup. Scripts are files in ~/.doanything/scripts."],
+	["Which agents work?", "Any that reads ~/.claude/skills or ~/.agents/skills: Claude Code, Codex, Cursor, OpenCode."],
+	["Windows?", "Not yet. macOS and Linux, Node 22.18 or newer."],
+];
+
+// The close shows the header block only; the whole file is one link away.
+const header = script.slice(0, script.indexOf("// ==/UserScript==") + "// ==/UserScript==".length);
+
+const container = "mx-auto w-full max-w-page px-gutter";
+const sectionHead = "text-section max-w-[16ch]";
+---
+
+<!doctype html>
+<html lang="en" class="overflow-x-clip">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>DoAnything: ask your agent, the site changes</title>
+		<meta name="description" content="Tell your coding agent what you want changed on a site. It inspects the live page through the da CLI and writes a userscript your browser keeps running." />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<Icons />
+		<FontPreload />
+		<script is:inline>
+			// Before first paint: the choice the theme button stored (shared with the docs), otherwise the system's.
+			const t = localStorage.getItem("starlight-theme");
+			document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+			document.documentElement.classList.add("js");
+		</script>
+	</head>
+	<body class="overflow-x-clip">
+		<a href="#main" class="absolute left-md -top-3xl z-50 bg-ink px-md py-xs text-paper focus-visible:top-md">Skip to content</a>
+
+		<header class="border-b border-rule">
+			<nav class={`${container} grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-md text-sm`} aria-label="Main">
+				<a href="/docs/" class="justify-self-start text-ink underline decoration-rule-2 hover:text-accent">Docs</a>
+				<a href="/" class="flex items-center gap-xs text-md font-medium tracking-[-0.01em] text-ink no-underline" aria-label="DoAnything home"><span class="size-[22px] shrink-0 in-data-[theme=light]:hidden [&>svg]:size-full" aria-hidden="true" set:html={logo} /><span class="size-[22px] shrink-0 in-data-[theme=dark]:hidden [&>svg]:size-full" aria-hidden="true" set:html={logoLight} />DoAnything</a>
+				<div class="flex items-center gap-sm justify-self-end"><a href={repo} class="text-ink underline decoration-rule-2 hover:text-accent">GitHub</a><ThemeToggle /></div>
+			</nav>
+		</header>
+
+		<main id="main">
+			<section class="flex min-h-[calc(100svh-4rem)] items-center py-2xl" aria-labelledby="hero-head">
+				<div class={container}>
+					<h1 id="hero-head" class="max-w-[22ch] text-display">Ask your agent.<br />The site changes.</h1>
+					<p class="mt-lg max-w-[52ch] text-lead text-ink-2">Your agent reads the live page and writes a userscript that stays.</p>
+
+					<div class="mt-2xl grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-col">
+						<div id="install">
+							<div class="overflow-hidden rounded-card border border-rule bg-paper-2" data-tabs>
+								<div class="hidden overflow-x-auto border-b border-rule in-[.js]:flex" role="tablist" aria-label="Install with">
+									{installs.map((v, i) => (
+										<button type="button" role="tab" id={`tab-${v.id}`} aria-controls={`panel-${v.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}
+											class="min-h-11 shrink-0 cursor-pointer whitespace-nowrap border-b-2 border-transparent bg-transparent px-md text-sm text-muted transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-ink active:bg-paper-3 aria-selected:border-accent aria-selected:text-ink">{v.tab}</button>
+									))}
+								</div>
+								{installs.map((v) => (
+									<div role="tabpanel" id={`panel-${v.id}`} aria-labelledby={`tab-${v.id}`} class="p-lg">
+										<p class="text-sm text-muted">{v.note}</p>
+										<div class="mt-sm flex items-start gap-md">
+											<code class="min-w-0 flex-1 break-words text-md leading-relaxed text-ink">{v.shell && <span class="select-none text-muted">$ </span>}<Fragment set:html={v.text.replaceAll("/", "/<wbr>")} /></code>
+											<button type="button" data-copy={v.text} class="group grid size-11 shrink-0 cursor-pointer place-items-center rounded-control border border-rule-2 bg-transparent text-ink-2 transition-colors duration-(--dur-micro) hover:border-accent hover:text-accent active:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-55">
+												<svg class="size-4 group-data-[done]:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" /><path d="M11 5V2H2v9h3" /></svg>
+												<svg class="hidden size-4 text-accent group-data-[done]:block" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+												<span class="sr-only" data-label aria-live="polite">Copy</span>
+											</button>
+										</div>
+									</div>
+								))}
+							</div>
+							<a href="/docs/" class="mt-xl inline-flex min-h-12 items-center rounded-control bg-accent px-lg font-medium whitespace-nowrap text-accent-ink no-underline transition-colors duration-(--dur-micro) hover:bg-ink active:translate-y-px">Read the setup guide</a>
+						</div>
+
+						<figure class="m-0 min-w-0 overflow-hidden rounded-card border border-rule bg-paper-2">
+							<pre class="m-0 overflow-x-auto p-lg text-sm leading-[1.75] whitespace-pre lg:whitespace-pre-wrap lg:break-words" data-typed>{session.map((l, i) => (
+<div style={`--i:${i}`} class={l.k === "out" ? "text-muted" : l.k === "you" || l.k === "agent" ? "text-ink" : "text-ink-2"}>{l.k === "cmd" && <span class="select-none text-muted">$ </span>}{l.k === "you" && <span class="text-accent">you  </span>}{l.k === "agent" && <span class="text-accent">agent  </span>}{l.t}</div>
+))}<div style={`--i:${session.length}`}><span class="select-none text-muted">$ </span><span class="caret" aria-hidden="true"></span></div></pre>
+							<figcaption class="border-t border-rule px-lg py-sm text-sm text-muted">A session, shortened.</figcaption>
+						</figure>
+					</div>
+				</div>
+			</section>
+
+			<section class="border-t border-rule py-section" aria-labelledby="read-head">
+				<div class={`${container} grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-col`}>
+					<div>
+						<h2 id="read-head" class={sectionHead}>It reads the page you see.</h2>
+					</div>
+					<ul class="m-0 list-none border-t border-rule-2 p-0">
+						{commands.map((c) => (
+							<li class="grid grid-cols-1 gap-xs border-b border-rule py-lg md:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] md:gap-col md:items-baseline">
+								<code class="text-title">{c.cmd} <span class="text-accent">{c.args}</span></code>
+								<span class="text-ink-2">{c.line}</span>
+							</li>
+						))}
+						<li class="py-lg"><a href="/docs/reference/" class="text-ink underline decoration-rule-2 hover:text-accent">Every da command</a></li>
+					</ul>
+				</div>
+			</section>
+
+			<section class="py-section" aria-labelledby="diff-head">
+				<div class={`${container} grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-col`}>
+					<div>
+						<h2 id="diff-head" class={sectionHead}>Next to Tampermonkey</h2>
+						<p class="mt-lg max-w-[40ch] text-lead text-ink-2">Its scripts still run here. Three things change.</p>
+					</div>
+					<figure class="m-0 min-w-0 overflow-hidden rounded-card border border-rule bg-paper-2 text-sm">
+						<div class="flex flex-wrap justify-between gap-x-md border-b border-rule-2 px-lg py-sm text-muted"><span class="whitespace-nowrap">--- a/tampermonkey</span><span class="whitespace-nowrap">+++ b/doanything</span></div>
+						<ol class="m-0 list-none p-0">
+							{diff.map(([what, before, after]) => (
+								<li class="border-b border-rule pb-sm last:border-b-0">
+									<p class="px-lg pt-md text-muted">@@ {what} @@</p>
+									<p class="diff-del px-lg pt-xs text-muted">{before}</p>
+									<p class="diff-add mt-xs bg-accent-soft px-lg py-xs text-ink">{after}</p>
+								</li>
+							))}
+						</ol>
+						<a href="/docs/security/" class="block border-t border-rule-2 px-lg py-sm text-ink underline decoration-rule-2 hover:text-accent">The security model</a>
+					</figure>
+				</div>
+			</section>
+
+			<section class="border-y border-rule bg-paper-2 py-section-s" aria-labelledby="browser-head">
+				<div class={`${container} grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-col`} data-tabs>
+					<div>
+						<h2 id="browser-head" class={sectionHead}>Chrome, Zen or Firefox</h2>
+						<p class="mt-lg max-w-[40ch] text-lead text-ink-2">Three clicks, once per browser.</p>
+						<div class="mt-xl flex flex-wrap overflow-hidden rounded-control border border-rule-2" role="tablist" aria-label="Browser" hidden>
+							{browsers.map((b, i) => (
+								<button type="button" role="tab" id={`tab-${b.id}`} aria-controls={`panel-${b.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}
+									class="min-h-11 flex-1 cursor-pointer border-0 bg-transparent px-md text-sm text-ink-2 transition-colors duration-(--dur-micro) hover:bg-paper-3 active:bg-paper aria-selected:bg-accent-soft aria-selected:text-ink">{b.name}</button>
+							))}
+						</div>
+					</div>
+					<div>
+						{browsers.map((b) => (
+							<div role="tabpanel" id={`panel-${b.id}`} aria-labelledby={`tab-${b.id}`} class="pb-lg">
+								<h3 class="text-title">{b.name}</h3>
+								<ol class="mt-lg list-none border-t border-rule-2 p-0">
+									{b.steps.map((s, i) => (
+										<li class="grid grid-cols-[3ch_minmax(0,1fr)] gap-md border-b border-rule py-md">
+											<span class="text-muted">{i + 1}</span><span class="break-words">{s}</span>
+										</li>
+									))}
+								</ol>
+								<p class="mt-md text-sm text-muted">{b.differs}</p>
+							</div>
+						))}
+					</div>
+				</div>
+			</section>
+
+			<section class="py-section-l" aria-labelledby="faq-head">
+				<div class={`${container} grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-col`}>
+					<h2 id="faq-head" class={sectionHead}>No approval step, no Windows</h2>
+					<dl class="m-0 border-t border-rule-2">
+						{questions.map(([q, a]) => (
+							<div class="border-b border-rule py-lg">
+								<dt class="text-title">{q}</dt>
+								<dd class="m-0 mt-xs text-ink-2">{a}</dd>
+							</div>
+						))}
+					</dl>
+				</div>
+			</section>
+
+			<section class="border-t border-rule py-section-l" aria-labelledby="code-head">
+				<div class={`${container} grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-col`}>
+					<div>
+						<h2 id="code-head" class={sectionHead}>It wrote a plain file.</h2>
+						<p class="mt-lg max-w-[40ch] text-lead text-ink-2">Its header says where it runs. The other thirteen lines are on GitHub.</p>
+						<a href="#install" class="mt-xl inline-flex min-h-12 items-center rounded-control border border-rule-2 px-lg whitespace-nowrap text-ink no-underline transition-colors duration-(--dur-micro) hover:border-accent hover:text-accent active:translate-y-px">Install DoAnything</a>
+					</div>
+					<figure class="m-0 min-w-0 overflow-hidden rounded-card border border-rule bg-paper-2">
+						<figcaption class="border-b border-rule-2 px-lg py-sm text-sm text-muted">~/.doanything/scripts/youtube-classic-font.user.js</figcaption>
+						<pre class="m-0 p-lg text-sm leading-[1.75] whitespace-pre-wrap break-words text-ink-2"><code>{header}</code></pre>
+						<a href={`${repo}/blob/main/examples/youtube/youtube-classic-font.user.js`} class="block border-t border-rule px-lg py-sm text-sm text-ink underline decoration-rule-2 hover:text-accent">The whole file on GitHub</a>
+					</figure>
+				</div>
+			</section>
+		</main>
+
+		<footer class="border-t border-rule py-2xl">
+			<div class={`${container} grid grid-cols-1 gap-xl md:grid-cols-[minmax(0,1fr)_auto] md:items-end`}>
+				<p class="text-ink-2">Kemal İlke Tuna<br /><time datetime="2026-12">December 2026</time></p>
+				<ul class="m-0 flex list-none flex-wrap gap-x-xl gap-y-sm p-0 text-sm">
+					<li><a href="/docs/" class="text-ink underline decoration-rule-2 hover:text-accent">Docs</a></li>
+					<li><a href={repo} class="text-ink underline decoration-rule-2 hover:text-accent">Source</a></li>
+					<li><a href={`${repo}/blob/main/SECURITY.md`} class="text-ink underline decoration-rule-2 hover:text-accent">Report a vulnerability</a></li>
+					<li><a href={`${repo}/blob/main/LICENSE`} class="text-ink underline decoration-rule-2 hover:text-accent">MIT licence</a></li>
+				</ul>
+			</div>
+		</footer>
+
+		<script>
+			document.querySelectorAll<HTMLElement>("[data-tabs]").forEach((root) => {
+				const list = root.querySelector<HTMLElement>("[role=tablist]")!;
+				const tabs = [...list.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+				const show = (tab: HTMLButtonElement, focus = false) => {
+					tabs.forEach((t) => {
+						const on = t === tab;
+						t.setAttribute("aria-selected", String(on));
+						t.tabIndex = on ? 0 : -1;
+						document.getElementById(t.getAttribute("aria-controls")!)!.hidden = !on;
+					});
+					if (focus) tab.focus();
+				};
+				show(tabs[0]);
+				root.dataset.ready = "";
+				tabs.forEach((t, i) => {
+					t.addEventListener("click", () => show(t));
+					t.addEventListener("keydown", (e) => {
+						const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+						if (step) show(tabs[(i + step + tabs.length) % tabs.length], true);
+					});
+				});
+			});
+
+			document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
+				const label = btn.querySelector("[data-label]")!;
+				btn.addEventListener("click", async () => {
+					try {
+						await navigator.clipboard.writeText(btn.dataset.copy!);
+						btn.dataset.done = "";
+						label.textContent = "Copied";
+						setTimeout(() => { delete btn.dataset.done; label.textContent = "Copy"; }, 1400);
+					} catch {
+						label.textContent = "Copy failed: select the text instead";
+					}
+				});
+			});
+		</script>
+	</body>
+</html>

@@ -46,3 +46,15 @@ it("validates input", async () => {
 	expect((await call("/scripts/ok", { method: "PUT", body: "{" })).status).toBe(400);
 	expect((await call("/nope")).status).toBe(404);
 });
+
+it("answers 401, not 500, when SYNC_TOKEN is unset", async () => {
+	const { default: worker } = await import("../src/index");
+	const { env } = await import("cloudflare:workers");
+	const saved = (env as any).SYNC_TOKEN;
+	(env as any).SYNC_TOKEN = undefined;
+	try {
+		expect((await worker.fetch(new Request("https://x.test/scripts", { headers: { Authorization: "Bearer undefined" } }))).status).toBe(401);
+	} finally {
+		(env as any).SYNC_TOKEN = saved;
+	}
+});

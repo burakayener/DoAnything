@@ -21,9 +21,8 @@ import {
 } from './winreg.ts';
 
 const defaultRepo = path.resolve(import.meta.dirname, '..');
-const START = '<!-- doanything:start -->';
-const END = '<!-- doanything:end -->';
-const blockRe = new RegExp(`${START}[\\s\\S]*?${END}\\n?`);
+// Older installs pointed Codex at the skill through a block in ~/.codex/AGENTS.md; the skill dir replaced it.
+const blockRe = /<!-- doanything:start -->[\s\S]*?<!-- doanything:end -->\n?/;
 const CMD_SHIM_MARKER = 'rem DoAnything CLI shim';
 const SH_SHIM_MARKER = '# DoAnything CLI shim';
 
@@ -96,7 +95,7 @@ function resolveCtx(opts: InstallOptions) {
   const nodeBin = opts.nodeBin ?? defaultNodeBin(platform);
   const daTs = p.join(repo, 'host', 'da.ts');
   const hostTs = p.join(repo, 'host', 'host.ts');
-  const skillSrc = path.join(repo, 'agent', 'SKILL.md');
+  const skillSrc = path.join(repo, 'skills', 'doanything', 'SKILL.md');
   const dataDir = dataDirIn(home, platform);
   const binDir = p.join(dataDir, 'bin');
   const manifestsDir = p.join(dataDir, 'manifests');
@@ -107,7 +106,14 @@ function resolveCtx(opts: InstallOptions) {
   const daLink = p.join(home, '.local', 'bin', 'da');
   const daCmd = p.join(binDir, 'da.cmd');
   const daSh = p.join(binDir, 'da');
-  const skillDir = p.join(home, '.claude', 'skills', 'doanything');
+  const claudeSkill = p.join(home, '.claude', 'skills', 'doanything');
+  // ~/.agents/skills is read by Codex, Cursor and OpenCode.
+  const agentsSkill = p.join(home, '.agents', 'skills', 'doanything');
+  // Installed as the Claude Code plugin, the skill is already there; a second copy would show up twice.
+  const claudePlugin = () => {
+    try { return 'doanything@doanything' in JSON.parse(fs.readFileSync(fsPath(p.join(home, '.claude', 'plugins', 'installed_plugins.json')), 'utf8')).plugins; }
+    catch { return false; }
+  };
   const agentsMd = p.join(home, '.codex', 'AGENTS.md');
   const roaming = homeOpt ? p.join(home, 'AppData', 'Roaming') : (env.APPDATA ?? p.join(home, 'AppData', 'Roaming'));
   const startMenu = p.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
@@ -163,19 +169,23 @@ function resolveCtx(opts: InstallOptions) {
   const registry = opts.registry ?? (isWin && (homeOpt || env.DOANYTHING_NO_REGISTRY === '1') ? createMemoryRegistry() : winreg);
   const log = opts.log ?? ((m: string) => console.log(m));
   const createShortcut = opts.createShortcut ?? defaultCreateShortcut;
-  const block = `${START}\n## DoAnything\n\nWhen the user wants to change how a website looks or behaves in their browser (hide a popup, change a font, auto-click, remove elements), follow ${skillSrc} end to end.\n${END}`;
 
   return {
     platform, isWin, p, env, home, homeOpt, repo, nodeBin, daTs, hostTs, skillSrc, dataDir, binDir, manifestsDir,
-    launcher, edgeLauncher, braveLauncher, geckoLauncher, daLink, daCmd, daSh, skillDir, agentsMd, roaming, startMenu, apps, desktops,
+    launcher, edgeLauncher, braveLauncher, geckoLauncher, daLink, daCmd, daSh, claudeSkill, agentsSkill, claudePlugin, agentsMd, roaming, startMenu, apps, desktops,
     launcherApp, chromeDirs, edgeDirs, chromeFound, edgeFound, braveFound, braveShared, nmDirs, edgeNmDirs, braveNmDirs, geckoNm, manifestPath,
     winManifests, geckoApps, registry, log,
-    createShortcut, block, userDataDir: opts.userDataDir, allowUnsigned: !!opts.allowUnsigned,
+    createShortcut, userDataDir: opts.userDataDir, allowUnsigned: !!opts.allowUnsigned,
   };
 }
 
 export function install(opts: InstallOptions): void {
   const c = resolveCtx(opts);
+  // These land inside a double-quoted shell/.desktop/AppleScript string, or a .cmd line where % expands,
+  // so refuse anything that could break out of it. (Windows paths cannot hold a double quote.)
+  const unsafe = c.isWin ? /["%\n\r]/ : /["$`\\\n\r]/;
+  for (const [what, v] of [['node', c.nodeBin], ['da.ts', c.daTs], ['data dir', c.dataDir]] as const)
+    if (unsafe.test(v)) throw new Error(`the ${what} path contains one of ${c.isWin ? '" %' : '" $ ` \\'} or a newline; refusing to write it into a launcher: ${JSON.stringify(v)}`);
   const baseVars: [string, string][] = c.homeOpt ? [['DOANYTHING_HOME', c.dataDir]] : [];
   const writeLauncher = (dest: string, extraVars: [string, string][] = []) => {
     const vars = [...baseVars, ...extraVars];
@@ -340,17 +350,26 @@ export function install(opts: InstallOptions): void {
     }
   }
 
-  fs.mkdirSync(fsPath(c.skillDir), { recursive: true });
-  fs.copyFileSync(c.skillSrc, fsPath(c.p.join(c.skillDir, 'SKILL.md')));
-  c.log(`skill: ${c.p.join(c.skillDir, 'SKILL.md')}`);
+  const plugin = c.claudePlugin();
+  if (plugin) fs.rmSync(fsPath(c.claudeSkill), { recursive: true, force: true });
+  for (const d of plugin ? [c.agentsSkill] : [c.claudeSkill, c.agentsSkill]) {
+    fs.mkdirSync(fsPath(d), { recursive: true });
+    fs.copyFileSync(c.skillSrc, fsPath(c.p.join(d, 'SKILL.md')));
+    c.log(`skill: ${c.p.join(d, 'SKILL.md')}`);
+  }
+  if (plugin) c.log('skill: Claude Code gets it from the doanything plugin');
+  dropAgentsBlock(c.agentsMd);
+}
 
-  const cur = fs.existsSync(fsPath(c.agentsMd)) ? fs.readFileSync(fsPath(c.agentsMd), 'utf8') : '';
-  const next = blockRe.test(cur)
-    ? cur.replace(blockRe, () => c.block + '\n')
-    : cur + (cur && !cur.endsWith('\n') ? '\n' : '') + (cur ? '\n' : '') + c.block + '\n';
-  fs.mkdirSync(fsPath(c.p.dirname(c.agentsMd)), { recursive: true });
-  fs.writeFileSync(fsPath(c.agentsMd), next);
-  c.log(`codex: ${c.agentsMd}`);
+function dropAgentsBlock(agentsMd: string) {
+  const f = fsPath(agentsMd);
+  if (!fs.existsSync(f)) return;
+  const cur = fs.readFileSync(f, 'utf8');
+  if (!blockRe.test(cur)) return;
+  const rest = cur.replace(blockRe, '').trimEnd();
+  // Only our block was there, so the file was ours too.
+  if (rest) fs.writeFileSync(f, rest + '\n');
+  else fs.rmSync(f);
 }
 
 export function remove(opts: InstallOptions): void {
@@ -397,16 +416,8 @@ export function remove(opts: InstallOptions): void {
     if (st?.isSymbolicLink() && fs.readlinkSync(fsPath(c.daLink)) === c.daTs) fs.unlinkSync(fsPath(c.daLink));
   }
 
-  fs.rmSync(fsPath(c.skillDir), { recursive: true, force: true });
-  if (fs.existsSync(fsPath(c.agentsMd))) {
-    const cur = fs.readFileSync(fsPath(c.agentsMd), 'utf8');
-    if (blockRe.test(cur)) {
-      const rest = cur.replace(blockRe, '').trimEnd();
-      // Only our block was there, so the file was ours too.
-      if (rest) fs.writeFileSync(fsPath(c.agentsMd), rest + '\n');
-      else fs.rmSync(fsPath(c.agentsMd));
-    }
-  }
+  for (const d of [c.claudeSkill, c.agentsSkill]) fs.rmSync(fsPath(d), { recursive: true, force: true });
+  dropAgentsBlock(c.agentsMd);
   c.log(`uninstalled (scripts kept in ${c.p.join(c.dataDir, 'scripts')})`);
 }
 

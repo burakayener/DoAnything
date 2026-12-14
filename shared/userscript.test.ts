@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHeader, isValidId, wrapScript, abortSnippet } from './userscript.ts';
+import { widens, parseHeader, isValidId, wrapScript, abortSnippet, added, loadedUrls } from './userscript.ts';
 
 const hdr = (...lines: string[]) => ['// ==UserScript==', ...lines, '// ==/UserScript==', 'body();'].join('\n');
 
@@ -197,4 +197,63 @@ test('the wrapper gate runs the script only where Tampermonkey would', () => {
   assert.ok(at('https://b.com/x/1'), 'regex include');
   assert.ok(!at('https://b.com/y'), 'neither');
   assert.ok(!at('https://a.com/secret'), 'exclude wins');
+});
+
+test('added / loadedUrls', () => {
+  assert.deepEqual(added(['a'], ['a', 'b']), ['b']);
+  assert.deepEqual(added(['a'], ['a']), []);
+  const m = parseHeader(hdr('// @name X', '// @match https://a.com/*', '// @require https://c.io/x.js', '// @resource css https://c.io/y.css'));
+  assert.ok(m.ok);
+  assert.deepEqual(loadedUrls(m.meta), ['https://c.io/x.js', 'https://c.io/y.css']);
+});
+
+test('widens: each way a header gets more powerful, and no change', () => {
+  const m = (h: string) => { const r = parseHeader(`// ==UserScript==\n// @name x\n${h}\n// ==/UserScript==\n`); assert.ok(r.ok, h); return (r as any).meta; };
+  const base = '// @match https://a.com/*\n// @exclude-match https://a.com/no/*';
+  const w = (next: string) => widens(m(base), m(next));
+  assert.deepEqual(w(base), []);
+  assert.deepEqual(w('// @match https://a.com/*'.replace('a.com', 'a.com') + '\n// @exclude-match https://a.com/no/*\n// @name y'), []);
+  assert.deepEqual(w(`${base}\n// @match *://*/*`), ['new @match *://*/*']);
+  assert.deepEqual(w(`${base}\n// @include /b/`), ['new @include /b/', 'match rule changed (@include/@match combination)']); // the regex also flips anyOf
+  assert.deepEqual(w('// @match https://a.com/*'), ['removed @exclude-match https://a.com/no/*']);
+  assert.deepEqual(w(`${base}\n// @grant GM_xmlhttpRequest`), ['new @grant xmlhttpRequest', 'now runs in frames']); // a grant defaults allFrames on
+  assert.deepEqual(w(`${base}\n// @grant GM_getValue\n// @connect *`), ['new @grant getValue', 'new @connect *', 'now runs in frames']);
+  assert.deepEqual(w(`${base}\n// @require https://x.com/l.js`), ['new @require https://x.com/l.js']);
+  assert.deepEqual(w(`${base}\n// @resource r https://x.com/r.css`), ['new @resource https://x.com/r.css']);
+  assert.deepEqual(w(`${base}\n// @world main`), ['@world main']);
+  assert.deepEqual(widens(m(`${base}\n// @world main`), m(`${base}\n// @world main`)), []);
+  assert.deepEqual(widens(m(`${base}\n// @world main`), m(base)), ['@world user']);
+  assert.deepEqual(w(`${base}\n// @all-frames true`), ['now runs in frames']);
+  assert.deepEqual(widens(m(`${base}\n// @all-frames true`), m(base)), []); // narrowing is fine
+  assert.deepEqual(w(`${base}\n// @run-at document-start`), ['@run-at document_idle → document_start']);
+  assert.deepEqual(widens(m(`${base}\n// @run-at document-start`), m(base)), ['@run-at document_start → document_idle']);
+  assert.deepEqual(widens(m(`${base}\n// @include /b/`), m(`${base}\n// @include /b/`)), []);
+  assert.deepEqual(widens(m('// @include https://a.com/*'), m('// @include https://a.com/*\n// @match https://a.com/*')), ['new @match https://a.com/*', 'match rule changed (@include/@match combination)']);
+  assert.deepEqual(widens(m(`${base}\n// @include /b/`), m(`${base}\n// @include /b/\n// @match https://a.com/*`)), []);
+  assert.deepEqual(widens(m(`${base}\n// @grant GM_getValue`), m(base)), []); // narrowing is fine
+});
+
+import { gateCode } from './userscript.ts';
+test('gateCode: the gate comes before the script and a foreign frame runs nothing', () => {
+  const out = gateCode('globalThis.ran = 1;', { matches: ['https://a.com/*'] });
+  assert.ok(out.indexOf('location.href') < out.indexOf('globalThis.ran'));
+  const run = (href: string) => {
+    const g: any = {};
+    new Function('globalThis', 'location', out)(g, { href });
+    return !!g.ran;
+  };
+  assert.equal(run('https://a.com/x'), true);
+  assert.equal(run('https://evil.com/x'), false);
+});
+
+test('gateCode embeds only the Rules fields', () => {
+  const out = gateCode('1;', { matches: ['https://a.com/*'], code: 'SECRET', versions: [{ code: 'SECRET' }] } as any);
+  assert.ok(!out.includes('SECRET'));
+});
+
+test('@require and @resource entries are capped per script', () => {
+  const l = (n: number) => Array.from({ length: n }, (_, i) => `// @require https://cdn.x/${i}.js`);
+  assert.ok(parseHeader(hdr('// @match https://a.com/*', ...l(50))).ok);
+  const r = parseHeader(hdr('// @match https://a.com/*', ...l(51)));
+  assert.ok(!r.ok && /at most 50/.test(r.error));
 });

@@ -38,7 +38,9 @@ function App() {
   useEffect(() => {
     setMenus([]);
     if (!menuScript || tab.id == null) return;
-    chrome.runtime.sendMessage({ op: 'menus', tabId: tab.id, scriptId: menuScript }).then((r) => r?.ok && setMenus(r.result), () => {});
+    let alive = true; // a slow answer for the script opened before must not show under this one
+    chrome.runtime.sendMessage({ op: 'menus', tabId: tab.id, scriptId: menuScript }).then((r) => alive && r?.ok && setMenus(r.result), () => {});
+    return () => void (alive = false);
   }, [menuScript, tab.id]);
   if (!status) return null;
 
@@ -107,7 +109,9 @@ function App() {
         <ul aria-label="Scripts on this page" className="border-y border-rule">
           {here.map((s) => {
             const expanded = open === s.id;
-            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0 && !s.includeGlobs?.length;
+            // writeHeader rewrites only @match/@exclude-match: with @include lines kept, "Only on this site" would widen the script, not narrow it
+            const included = !!(s.includeGlobs?.length || s.includeRegexes?.length);
+            const onlyHere = s.matches.length === 1 && s.matches[0] === site && s.excludeMatches.length === 0 && !included;
             return (
               <li key={s.id} className="border-b border-rule last:border-b-0">
                 <div className="row flex items-start gap-3 px-4 py-3">
@@ -130,12 +134,12 @@ function App() {
                 {expanded && (
                   <div id={`act-${s.id}`} role="group" aria-label={`${s.name} actions`} className="border-t border-rule bg-paper-3 py-1">
                     {menus.map(([cmd, name]) => (
-                      <Action key={cmd} icon={ICON.play} label={name} onClick={() => chrome.runtime.sendMessage({ op: 'runMenu', tabId: tab.id, scriptId: s.id, cmd }).then(() => close())} />
+                      <Action key={cmd} icon={ICON.play} label={name} onClick={() => chrome.runtime.sendMessage({ op: 'runMenu', tabId: tab.id, scriptId: s.id, cmd }).then(() => close(), () => {})} />
                     ))}
                     {menus.length > 0 && <hr className="mx-4 my-1 border-rule" />}
                     {!onlyHere && site && (
                       <>
-                        <Action icon={ICON.target} label="Only on this site" hint="Drops its other sites" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)} />
+                        {!included && <Action icon={ICON.target} label="Only on this site" hint="Drops its other sites" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, true)} />}
                         <Action icon={ICON.ban} label="Not on this site" hint="Skips this site, keeps the rest" busy={busy === s.id} disabled={!status.connected || busy === s.id} onClick={() => scope(s, false)} />
                       </>
                     )}

@@ -1,4 +1,4 @@
-# Decisions and roadmap
+# Decisions
 
 Only the decisions taken and why. The phase plans behind them are in git history (removed in the repo-structure cleanup).
 
@@ -34,6 +34,15 @@ Only the decisions taken and why. The phase plans behind them are in git history
 ### Tampermonkey compatibility
 - **When compatibility and security conflict, security wins (aim for the sweet spot).** A compat feature is added only if it costs no security and little code: regex `@include`, `GM_addValueChangeListener`, xhr abort, `responseType: document`.
 - **Skipped on purpose:** the `@connect` permission prompt, following redirects, streaming xhr, and downloads over 4 min.
+- **`unsafeWindow` is the page's window or says it is not, never silently something else.** A script whose grants reach the extension runs in its own world, and Chrome offers no safe way to read the page's variables from there (only the DOM is shared); moving the script into the page would put its token where the page can take it. So there `unsafeWindow` is the script's own window behind a Proxy that logs once per name when the script reads a name that is missing or sets one, and the install page and `da write` say so up front. It is not refused: many scripts grant it out of habit and only use the DOM. A task that needs both is two scripts talking through DOM events (skill). Open: Firefox may allow the real page window from its sandbox (`wrappedJSObject`); not tried, and it would make one script act differently per browser.
+
+### Site
+- **One Astro + Starlight project in `site/`, styled with Tailwind** (the docs through `@astrojs/starlight-tailwind`); styled on the extension's own tokens: `site/src/styles/theme.css` imports `extension/assets/tokens.css` and the extension's fonts, so the site and the extension cannot drift apart.
+- **The `da` reference is generated from `da help` at build time** (`site/gen-reference.ts`), so it cannot drift from the CLI.
+- **Hashed files (`/_astro/*`) are cached for a year** (`site/public/_headers`) and the two Latin fonts are preloaded, so moving between docs pages does not flash the fallback font.
+- **The theme button is the extension's** (one sun and moon; untouched it follows the system), shared by the docs and the landing page under Starlight's `starlight-theme` key.
+- **`llms.txt`, `llms-full.txt` and `robots.txt` are built from the docs collection** in the sidebar's order (`site/src/docs-nav.mjs`), so they list exactly the pages the site has.
+- **Deployed as an assets-only Worker with `cf deploy ./dist`** (`pnpm site:deploy`), no Worker code.
 
 ### Release
 - **A `v*` tag triggers CI**, which builds, signs (AMO) and publishes. The AMO keys live only in GitHub secrets.
@@ -41,8 +50,4 @@ Only the decisions taken and why. The phase plans behind them are in git history
 
 ## Roadmap
 
-| Status | Item |
-|---|---|
-| Next | First release: push the `v0.1.0` tag. This is the first CI run and the first AMO signing. |
-| Later, if needed | Firefox DevTools protocol (RDP) for the Gecko gaps (`listeners`, `ax`, `coverage`, full `sources`, initiator, WS frames). Decide with a 1-day spike per op. |
-| Only on request | The skipped Tampermonkey items (`@connect`, redirects, streaming/long downloads). |
+See [ROADMAP.md](ROADMAP.md).

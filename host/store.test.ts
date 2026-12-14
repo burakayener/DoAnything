@@ -67,6 +67,8 @@ test('versions: opt-in, edits go to the active one, switching restores it, rm dr
   store.write('a', code('v1'));
   assert.equal(store.versions('a'), null);
   assert.equal(store.list()[0]!.versions, undefined);
+  assert.throws(() => store.newVersion('a', 'no header'), /invalid script header/);
+  assert.equal(store.versions('a'), null); // a refused version leaves no record behind
   assert.equal(store.newVersion('a', code('v2'), 'hides shorts', 'Claude'), 2);
   assert.equal(store.read('a').code, code('v2'));
   assert.deepEqual(store.versions('a')!.list.map((v) => [v.n, v.note, v.by]), [[1, undefined, undefined], [2, 'hides shorts', 'Claude']]);
@@ -112,4 +114,17 @@ test('writeLib edits existing lib/ files only, never through a link out of the f
   assert.throws(() => store.writeLib('lib/ui/a.js', 'x'.repeat(store.MAX_FILE + 1)), /over/);
   assert.throws(() => store.writeLib('lib/ui', 'x'), /not a file/);
   assert.deepEqual(fs.readdirSync(path.join(lib, 'ui')), ['a.js']); // no temp files left
+});
+
+test('useVersion validates the id before touching the filesystem', () => {
+  assert.throws(() => store.useVersion('../x', 1), /invalid script id/);
+  assert.equal(fs.existsSync(home + '/h'), false);
+});
+
+test('code over MAX_FILE is refused by write and newVersion', () => {
+  const big = code() + 'x'.repeat(store.MAX_FILE);
+  assert.throws(() => store.write('a-1', big), /over/);
+  store.write('a-1', code());
+  assert.throws(() => store.newVersion('a-1', big), /over/);
+  assert.equal(store.versions('a-1'), null);
 });

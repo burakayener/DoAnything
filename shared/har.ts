@@ -1,4 +1,4 @@
-import { redactHeaders } from './redact.ts';
+import { isSensitiveParam, redactHeaders, redactUrl } from './redact.ts';
 import type { Headers } from './redact.ts';
 import { durationMs, isApi } from './netlog.ts';
 import type { BodyData, NetEntry } from './netlog.ts';
@@ -44,14 +44,14 @@ export function buildHar(entries: NetEntry[], opts: { raw?: boolean; bodies?: Ma
         const mimeType = e.mimeType ?? header(e.resHeaders, 'content-type') ?? '';
         let query: { name: string; value: string }[] = [];
         try {
-          query = [...new URL(e.url).searchParams].map(([name, value]) => ({ name, value }));
+          query = [...new URL(e.url).searchParams].map(([name, value]) => ({ name, value: !opts.raw && isSensitiveParam(name) ? `<redacted ${value.length} chars>` : redactUrl(`?x=${encodeURIComponent(value)}`, opts.raw) === `?x=${encodeURIComponent(value)}` ? value : `<redacted ${value.length} chars>` }));
         } catch {}
         const reqMime = header(e.reqHeaders, 'content-type') ?? '';
         return {
           startedDateTime: new Date((e.wallTime ?? 0) * 1000).toISOString(),
           time: send + wait + receive,
           request: {
-            method: e.method, url: e.url, httpVersion: e.protocol ?? 'HTTP/1.1', cookies: [],
+            method: e.method, url: redactUrl(e.url, opts.raw), httpVersion: e.protocol ?? 'HTTP/1.1', cookies: [],
             headers: pairs(redactHeaders(e.reqHeaders, opts.raw)), queryString: query, headersSize: -1,
             bodySize: e.postData ? e.postData.length : 0,
             ...(e.postData ? { postData: { mimeType: reqMime, text: e.postData } } : {}),
@@ -60,7 +60,7 @@ export function buildHar(entries: NetEntry[], opts: { raw?: boolean; bodies?: Ma
             status: e.status ?? 0, statusText: e.statusText ?? '', httpVersion: e.protocol ?? 'HTTP/1.1', cookies: [],
             headers: pairs(redactHeaders(e.resHeaders, opts.raw)),
             content: { size: e.size ?? 0, mimeType, ...(body ? { text: body.text, ...(body.base64Encoded ? { encoding: 'base64' } : {}) } : {}) },
-            redirectURL: header(e.resHeaders, 'location') ?? '', headersSize: -1, bodySize: e.size ?? -1,
+            redirectURL: redactUrl(header(e.resHeaders, 'location') ?? '', opts.raw), headersSize: -1, bodySize: e.size ?? -1,
             ...(e.error ? { _error: e.error } : {}),
           },
           cache: {},

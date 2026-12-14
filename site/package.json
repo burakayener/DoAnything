@@ -1,0 +1,22 @@
+{
+  "name": "@doanything/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "reference": "node gen-reference.ts",
+    "dev": "node gen-reference.ts && astro dev",
+    "build": "node gen-reference.ts && astro build --force",
+    "preview": "astro preview",
+    "deploy": "pnpm build && cf deploy ./dist"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight-tailwind": "^5.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "cf": "^1.1.0"
+  }
+}

@@ -1,4 +1,4 @@
-import { ACTION_OPS, CDP_OPS, INSPECT_OPS, type ExtensionRequest, type LocateRequest, type LocateResult } from '../shared/protocol.ts';
+import { ACTION_OPS, CDP_OPS, INSPECT_OPS, limitOpResult, type ExtensionRequest, type LocateRequest, type LocateResult } from '../shared/protocol.ts';
 import type { App } from './apps.ts';
 import { handleActions } from './actions.ts';
 import { handleInspect } from './inspect.ts';
@@ -15,9 +15,9 @@ export function createDriver({ app, askExtension, gecko = geckoFor(app) }: { app
     async handle(req: ExtensionRequest): Promise<unknown> {
       const loc = await gecko.locate(('tab' in req ? req.tab : 0), (tab) => askExtension({ op: 'locate', tab }));
       const r = req as any;
-      if (has(CDP_OPS, req.op)) return handleWatch(gecko, r, loc);
-      if (has(ACTION_OPS, req.op)) return handleActions(gecko, r, loc);
-      if (has(INSPECT_OPS, req.op)) return handleInspect(gecko, r, loc);
+      if (has(CDP_OPS, req.op)) return limitOpResult(await handleWatch(gecko, r, loc));
+      if (has(ACTION_OPS, req.op)) return limitOpResult(await handleActions(gecko, r, loc));
+      if (has(INSPECT_OPS, req.op)) return limitOpResult(await handleInspect(gecko, r, loc));
       throw new Error(`unknown op: ${req.op}`);
     },
     shutdown: () => gecko.shutdown(),

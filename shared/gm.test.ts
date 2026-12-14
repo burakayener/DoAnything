@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { connectAllows } from './gm.ts';
+import { connectAllows, connectVia, isLocalHost } from './gm.ts';
 import { buildState } from './registry.ts';
 
 const hdr = (...l: string[]) => ['// ==UserScript==', '// @name G', '// @match https://a.com/*', ...l, '// ==/UserScript=='].join('\n');
@@ -62,6 +62,24 @@ test('GM runtime: @grant none runs in the page with no token and no messaging', 
   assert.equal(sent.length, 0);
 });
 
+test('unsafeWindow in its own world: says page variables are not visible, window methods keep working', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const body = `globalThis.out = [unsafeWindow.ytplayer, unsafeWindow.ytplayer, unsafeWindow.doc, unsafeWindow.self(), typeof unsafeWindow.Ctor.make];
+unsafeWindow.fetch = () => 0;`;
+  const code = hdr('// @grant unsafeWindow', '// @grant GM_setValue') + '\n' + body;
+  const { regs } = buildState([{ id: 'u', code, enabled: true }], () => 'tok');
+  assert.equal(regs[0]!.world, 'USER_SCRIPT');
+  const js = regs[0]!.js.map((j) => j.code).join('\n');
+  // a fake window: a method that needs `this`, and a constructor with a static
+  const prelude = `window.doc = 1; window.self = ({ self() { return this === window; } }).self; window.Ctor = class { static make() {} };`;
+  const { ctx } = await run([prelude, js] as never, (m) => (m.op === 'values' ? {} : null));
+  assert.equal(ctx.__da.errors.u, undefined);
+  assert.deepEqual([...ctx.out].slice(0, 4), [undefined, undefined, 1, true]); // a method like native ones runs on the real window
+  assert.equal(ctx.out[4], 'function'); // constructors are not bound, so statics stay
+  const said = warn.mock.calls.map((c) => String(c.arguments[2]));
+  assert.deepEqual(said.map((s) => s.split(':')[0]), ['unsafeWindow.ytplayer', 'unsafeWindow.fetch']); // once per name
+});
+
 test('requires run first, in order', async () => {
   const { regs } = buildState([{ id: 'r', code: hdr('// @grant none') + '\nglobalThis.out = globalThis.lib;', enabled: true, requires: ['globalThis.lib = 1', 'globalThis.lib += 1'] }]);
   const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, () => null);
@@ -75,6 +93,15 @@ test('a download error keeps the script unregistered and shows the error', () =>
   assert.equal(infos[0]!.name, 'G');
 });
 
+test('connectAllows ports', () => {
+  assert.ok(connectAllows([], 'localhost:3000', 'localhost:3000'));
+  assert.ok(!connectAllows([], 'localhost:22', 'localhost:3000'));
+  assert.ok(!connectAllows(['self'], 'localhost:22', 'localhost:3000'));
+  assert.ok(connectAllows(['localhost'], 'localhost:22', 'localhost:3000'));
+  assert.ok(connectAllows(['b.com'], 'api.b.com:8443', 'a.com'));
+  assert.ok(!connectAllows(['*'], 'localhost:22', 'a.com'));
+});
+
 test('connectAllows', () => {
   assert.ok(connectAllows([], 'a.com', 'a.com'));
   assert.ok(!connectAllows([], 'b.com', 'a.com'));
@@ -84,7 +111,11 @@ test('connectAllows', () => {
   for (const u of ['http://localhost./', 'http://127.1/', 'http://2130706433/', 'http://192.168.1.5/', 'http://10.0.0.1/', 'http://[::1]/', 'http://[::127.0.0.1]/', 'http://[::ffff:10.0.0.1]/', 'http://[64:ff9b::a00:1]/', 'http://[fe80::1]/', 'http://printer.local/'])
     assert.ok(!connectAllows(['*'], new URL(u).hostname, 'a.com'), u);
   assert.ok(connectAllows(['*', 'localhost'], 'localhost', 'a.com'));
-  assert.ok(connectAllows(['*'], 'fcdn.example', 'a.com')); // a name, not an IPv6 range
+  assert.ok(connectAllows(['*'], 'fcdn.example.org', 'a.com')); // a name, not an IPv6 range
+  for (const h of ['router', 'nas.lan', 'printer.home.arpa', 'x.corp', 'x.intranet', 'x.home', 'x.localdomain', 'x.box', 'x.private', 'x.test', 'x.example', 'x.invalid', 'x.localnet', 'localhost.', 'router.'])
+    assert.ok(!connectAllows(['*'], h, 'a.com'), h);
+  for (const h of ['x.y', 'fcdn.example.org', 'api.github.com', '8.8.8.8', '2001:4860:4860::8888']) assert.ok(connectAllows(['*'], h, 'a.com'), h);
+  assert.ok(connectAllows(['router'], 'router', 'a.com'));
 });
 
 // A fake port: the test plays the background by calling push() / drop().
@@ -105,7 +136,7 @@ GM_setValue('k', 1);`;
   const { regs } = buildState([{ id: 's', code: hdr('// @grant GM_setValue', '// @grant GM_getValue', '// @grant GM_addValueChangeListener') + '\n' + body, enabled: true }], () => 'tok');
   let stored: Record<string, unknown> = {};
   const { ports, connect } = fakePorts();
-  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'values' ? stored : null), connect);
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'set' ? void (stored[m.key] = m.value) : m.op === 'values' ? stored : null), connect); // the real background stores a set; the old mock aliased the runtime's map
   const log = () => JSON.parse(JSON.stringify(ctx.log));
   assert.deepEqual(log(), [['k', null, 1, false]]);
   assert.deepEqual(JSON.parse(ports[0].name), { id: 's', token: 'tok' });
@@ -129,4 +160,35 @@ test('no port without a value grant', async () => {
   const f = fakePorts();
   await run(regs[0]!.js.map((j) => j.code) as never, () => null, f.connect);
   assert.equal(f.ports.length, 0);
+});
+
+test('connectVia: direct for own site and named hosts, host only through *', () => {
+  assert.equal(connectVia([], 'a.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*'], 'a.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['b.com'], 'api.b.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*', 'b.com'], 'api.b.com', 'a.com'), 'direct');
+  assert.equal(connectVia(['*', 'localhost'], 'localhost:22', 'a.com'), 'direct');
+  assert.equal(connectVia(['*'], 'x.y:8443', 'a.com'), 'host');
+  assert.equal(connectVia(['*'], '8.8.8.8', 'a.com'), 'host');
+  assert.equal(connectVia(['*'], 'localhost', 'a.com'), null);
+  assert.equal(connectVia(['*'], '192.168.1.1', 'a.com'), null);
+  assert.equal(connectVia(['*'], 'router', 'a.com'), null);
+  assert.equal(connectVia(['b.com'], 'c.com', 'a.com'), null);
+  assert.equal(connectVia(['self'], 'c.com', 'a.com'), null);
+});
+
+test('isLocalHost: reserved ranges are local, public controls are not', () => {
+  for (const h of ['192.0.0.5', '198.18.0.1', '198.19.255.1', '192.0.2.7', '198.51.100.7', '203.0.113.7', '192.88.99.1', '224.0.0.1', '239.1.1.1', '240.0.0.1', '255.255.255.255', 'fec0::1', 'feff::1', 'ff02::1', '2002:808:808::1', '2001:0:4136:e378::1', '2001::1', '2001:db8::1'])
+    assert.equal(isLocalHost(h), true, h);
+  for (const h of ['8.8.8.8', '1.1.1.1', '223.5.5.5', '198.20.0.1', '192.0.3.1', '2001:4860:4860::8888', '2606:4700:4700::1111', '2001:1::1'])
+    assert.equal(isLocalHost(h), false, h);
+});
+
+test('GM runtime: values and resources are prototype-free maps', async () => {
+  const body = `GM_setValue('__proto__', 5);
+globalThis.out = [GM_getValue('toString', 'd'), GM_getValue('__proto__'), GM_listValues().join(), GM_getResourceURL('constructor'), GM_getResourceText('toString'), GM_getResourceText('r')];`;
+  const { regs } = buildState([{ id: 'q', code: hdr('// @grant GM_getValue', '// @grant GM_setValue', '// @grant GM_listValues', '// @grant GM_getResourceURL', '// @grant GM_getResourceText') + '\n' + body, enabled: true, resources: { r: { mime: 'text/plain', b64: btoa('hi') } } }], () => 't');
+  const { ctx } = await run(regs[0]!.js.map((j) => j.code) as never, (m) => (m.op === 'values' ? JSON.parse('{"__proto__":1}') : null));
+  assert.equal(ctx.__da.errors.q, undefined);
+  assert.deepEqual([...ctx.out], ['d', 5, '__proto__', null, null, 'hi']);
 });

@@ -1,7 +1,7 @@
 // Tampermonkey's GM_* API for one script. `gmRuntime` runs in the page, in the script's own world: it is stringified
 // into the registered code, so it must not reference anything outside its own body.
 export type GmResource = { mime: string; b64: string };
-export type GmCtx = { id: string; token: string; grants: string[]; info: unknown; resources: Record<string, GmResource> };
+export type GmCtx = { id: string; token: string; grants: string[]; info: unknown; resources: Record<string, GmResource>; page: boolean };
 
 // The names a script body sees; the ones not granted are undefined, as in Tampermonkey.
 export const GM_NAMES = [
@@ -29,7 +29,9 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   const abs = (u: string) => new URL(u, location.href).href;
   const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const hasValues = has('getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener');
-  const values: Record<string, unknown> = hasValues ? await call('values') : {};
+  // null prototype: 'toString' / '__proto__' are plain keys
+  const nullMap = (o: object) => Object.assign(Object.create(null), o) as Record<string, unknown>;
+  const values = nullMap(hasValues ? await call('values') : {});
   const src = Math.random().toString(36).slice(2); // tells this tab's own sets apart from other tabs' on the port
 
   const api: Record<string, any> = {};
@@ -50,8 +52,9 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
   };
   // shortcut: the page's clipboard needs focus and a recent click; move to an offscreen document if scripts copy from timers.
   api.setClipboard = (data: unknown) => navigator.clipboard.writeText(String(data)).catch(warn);
-  api.getResourceText = (name: string) => (ctx.resources[name] ? new TextDecoder().decode(bytes(ctx.resources[name].b64)) : null);
-  api.getResourceURL = (name: string) => (ctx.resources[name] ? `data:${ctx.resources[name].mime};base64,${ctx.resources[name].b64}` : null);
+  const res = (name: string) => (Object.hasOwn(ctx.resources, name) ? ctx.resources[name] : undefined);
+  api.getResourceText = (name: string) => (res(name) ? new TextDecoder().decode(bytes(res(name)!.b64)) : null);
+  api.getResourceURL = (name: string) => (res(name) ? `data:${res(name)!.mime};base64,${res(name)!.b64}` : null);
 
   const listeners = new Map<number, { name: string; cb: (...a: unknown[]) => void }>();
   let lid = 0;
@@ -59,7 +62,7 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
     listeners.forEach((l) => {
       if (l.name === k) try { l.cb(k, copy(was), copy(now), remote); } catch (e) { warn(e); }
     });
-  api.getValue = (k: string, d?: unknown) => (k in values ? copy(values[k]) : d);
+  api.getValue = (k: string, d?: unknown) => (Object.hasOwn(values, k) ? copy(values[k]) : d);
   api.setValue = (k: string, v: unknown) => {
     k = String(k);
     const was = values[k];
@@ -102,10 +105,10 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
       port.onDisconnect.addListener(retry);
       signal.addEventListener('abort', () => port.disconnect(), { once: true });
       try {
-        const fresh: Record<string, unknown> = await call('values');
+        const fresh = nullMap(await call('values'));
         fails = 0;
         for (const k of new Set([...Object.keys(values), ...Object.keys(fresh)]))
-          if (JSON.stringify(values[k]) !== JSON.stringify(fresh[k])) remoteSet(k, fresh[k], !(k in fresh));
+          if (JSON.stringify(values[k]) !== JSON.stringify(fresh[k])) remoteSet(k, fresh[k], !Object.hasOwn(fresh, k));
       } catch {
         port.disconnect();
         retry();
@@ -192,9 +195,32 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
     call('download', { url: abs(o.url), name: String(o.name ?? '') }).then(() => o.onload?.(), (e) => (o.onerror ? o.onerror({ error: e.message }) : warn(e)));
   };
 
+  // In its own world `window` is not the page's and Chrome has no safe way across: page variables cannot be seen or set.
+  // Say so where it happens (once per name) instead of failing silently; the DOM and window methods still work.
+  const ownWindow = () => {
+    const told = new Set<PropertyKey>();
+    const tell = (k: PropertyKey) => told.has(k) || (told.add(k), console.warn('[da]', ctx.id, `unsafeWindow.${String(k)}: page variables are not visible to a script whose @grant reaches the extension (it runs in its own world)`));
+    const bound = new WeakMap<Function, Function>();
+    return new Proxy(window, {
+      get(t, k) {
+        const v = (t as any)[k];
+        if (v === undefined && typeof k === 'string') tell(k);
+        // window methods need the real window as `this`; constructors (they have a prototype) keep their statics
+        if (typeof v !== 'function' || 'prototype' in v) return v;
+        if (!bound.has(v)) bound.set(v, v.bind(t));
+        return bound.get(v);
+      },
+      set(t, k, v) {
+        tell(k);
+        (t as any)[k] = v;
+        return true;
+      },
+    });
+  };
+
   const GM: Record<string, unknown> = { info: ctx.info };
   const asGM: Record<string, string> = { xmlhttpRequest: 'xmlHttpRequest', getResourceURL: 'getResourceUrl' };
-  const out: Record<string, unknown> = { GM_info: ctx.info, GM, unsafeWindow: window };
+  const out: Record<string, unknown> = { GM_info: ctx.info, GM, unsafeWindow: ctx.page ? window : ownWindow() };
   for (const [k, fn] of Object.entries(api)) {
     const granted = k === 'info' || has(k, asGM[k] ?? k);
     if (!granted || typeof fn !== 'function') continue;
@@ -214,18 +240,25 @@ export async function gmRuntime(ctx: GmCtx, signal: AbortSignal): Promise<Record
 
 // This machine or its network, by name or literal address.
 // Takes a URL's hostname (already canonical: numeric IPv4 forms are dotted, IPv6 compressed). By name only: a public
-// name that resolves to a private address is not caught here (the host resolves before it downloads; a worker cannot).
+// name that resolves to a private address is not caught here: the host checks resolved IPs (@require downloads, and GM requests allowed only by `*`).
 export function isLocalHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   return h.includes(':')
-    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local, NAT64
-    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(h);
+    ? /^(::|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|fe[c-f][0-9a-f]:|ff[0-9a-f]{2}:|2002:|2001:(0:|:)|2001:db8:|64:ff9b:)/.test(h) // ::1, v4-mapped/compatible, ULA, link-local/site-local, multicast, 6to4, Teredo, documentation, NAT64
+    : h === '' || /^(localhost$|.*\.localhost$|.*\.local$|.*\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|192\.0\.[02]\.|192\.88\.99\.|198\.1[89]\.|198\.51\.100\.|203\.0\.113\.|2(2[4-9]|[34]\d|5[0-5])\.)/.test(h);
 }
 
-// Can a script with these @connect lines reach `host` from a page on `pageHost`? Its own site always; a listed
-// host and its subdomains; `*` any host except local ones, which must be listed by name.
-export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
+// How may a script with these @connect lines reach `host` from a page on `pageHost`? 'direct': its own site, or a
+// listed host and its subdomains (fetched in the extension, with cookies). 'host': only because of `*`, any host except
+// local ones: the native host fetches it and checks the resolved address. null: not at all (local ones must be listed by name).
+// Intranet names (single-label, .lan, .home.arpa, ...) count as local here only; assets.ts feeds isLocalHost resolved IPs.
+const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain|box|private|test|example|invalid|localnet)$/.test(h);
+export function connectVia(connects: string[], host: string, pageHost: string): 'direct' | 'host' | null {
+  // host and pageHost are URL `.host` (with port): own-site is exact; @connect names match the hostname on any port.
   host = host.toLowerCase();
-  if (host === pageHost.toLowerCase()) return true;
-  return connects.some((c) => (c === '*' ? !isLocalHost(host) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
+  if (host === pageHost.toLowerCase()) return 'direct';
+  host = host.replace(/:\d+$/, '');
+  if (connects.some((c) => c !== '*' && c !== 'self' && (host === c || host.endsWith('.' + c)))) return 'direct';
+  return connects.includes('*') && !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) ? 'host' : null;
 }
+export const connectAllows = (connects: string[], host: string, pageHost: string): boolean => connectVia(connects, host, pageHost) !== null;

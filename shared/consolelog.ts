@@ -1,6 +1,8 @@
+import { redactUrl } from './redact.ts';
 import type { CallFrame } from './stack.ts';
 
 export const CONSOLE_MAX = 500;
+export const CONSOLE_TEXT_MAX = 10_000; // per entry: 500 entries of a page logging megabytes would stay in the worker
 export type ConsoleEntry = { level: string; text: string; url?: string; line?: number };
 
 type P = any;
@@ -52,7 +54,10 @@ export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
   return null;
 }
 
-export const formatConsoleEntry = (e: ConsoleEntry): string => `${e.level}  ${e.text}${e.url ? `  (${e.url}:${e.line})` : ''}`;
+// URLs inside free text (messages, stack lines); trailing punctuation stays outside the URL.
+export const redactText = (t: string, raw = false): string => raw ? t : t.replace(/(?<![\w:/])(?:[a-z][a-z0-9+.-]*:)?\/\/[^\s"'`<>]+/gi, (u) => { const tail = /[)\]}.,;:!?]*$/.exec(u)![0]; return redactUrl(u.slice(0, u.length - tail.length)) + tail; });
+
+export const formatConsoleEntry = (e: ConsoleEntry, raw = false): string => `${e.level}  ${redactText(e.text, raw)}${e.url ? `  (${redactUrl(e.url, raw)}:${e.line})` : ''}`;
 
 // `parse` maps a browser event to an entry (CDP by default; Firefox passes its BiDi mapping).
 export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, params: P) => ConsoleEntry | null = toConsoleEntry) {
@@ -60,7 +65,10 @@ export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, para
   return {
     handle(method: string, params: P) {
       const e = parse(method, params);
-      if (e) (list.push(e), list.length > max && list.shift());
+      if (!e) return;
+      if (e.text.length > CONSOLE_TEXT_MAX) e.text = `${e.text.slice(0, CONSOLE_TEXT_MAX)}… (${e.text.length} chars)`;
+      list.push(e);
+      if (list.length > max) list.shift();
     },
     entries: () => list.slice(),
     clear: () => void (list = []),
@@ -68,8 +76,8 @@ export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, para
 }
 
 // `da console` text; `clear` empties the log after reading.
-export function consoleText(con: ReturnType<typeof createConsoleLog>, clear?: boolean): string {
-  const out = con.entries().map(formatConsoleEntry).join('\n');
+export function consoleText(con: ReturnType<typeof createConsoleLog>, clear?: boolean, raw?: boolean): string {
+  const out = con.entries().map((e) => formatConsoleEntry(e, raw)).join('\n');
   if (clear) con.clear();
   return out;
 }

@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import type { LookupFunction } from 'node:net';
 import path from 'node:path';
@@ -17,6 +18,13 @@ import { errMsg } from '../shared/error.ts';
 
 // Native messaging caps one host->extension message at 1 MB; a script and its files travel in one.
 export const MAX_NATIVE_MESSAGE = 900_000;
+// Chrome closes the native port on a message over 1 MB, and every reconnect would push it again. A script that alone does not
+// fit goes without its code and files: an empty editor has nothing to save over the file on disk.
+export function fitMessage(s: ScriptFile): ScriptFile {
+  const n = Buffer.byteLength(JSON.stringify(s));
+  if (n <= MAX_NATIVE_MESSAGE) return s;
+  return { id: s.id, enabled: s.enabled, code: '', error: `script and its files are ${Math.round(n / 1000)} KB; the limit is ${MAX_NATIVE_MESSAGE / 1000} KB` };
+}
 const RETRY_MS = 60_000;
 
 const cacheDir = () => path.join(homeDir(), 'cache');
@@ -31,7 +39,7 @@ async function checkUrl(u: URL, lookup: (h: string) => Promise<string[]>): Promi
   const bad = ips.find(isLocalHost);
   if (bad) throw new Error(`refusing a local address: ${u.hostname}${bad === u.hostname ? '' : ` (${bad})`}`);
 }
-const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
+export const resolveAll = async (h: string) => (await dns.lookup(h, { all: true })).map((a) => a.address);
 
 // The check above gives a clear error early; this one runs on the addresses the socket actually connects to, so a
 // name that re-resolves to a local address between the two (DNS rebinding) is still refused.
@@ -43,23 +51,34 @@ const pinnedLookup = ((host: string, opts: { all?: boolean }, cb: (...a: unknown
     opts.all ? cb(null, addrs) : cb(null, addrs[0]!.address, addrs[0]!.family);
   }, cb)) as unknown as LookupFunction;
 
-// fetch with no redirects followed, over a socket whose address passed pinnedLookup. Asks for no compression, as
-// node:https does not undo it; a server that compresses anyway is decoded when it is gzip or deflate.
-export const pinnedFetch = ((href: string, init: { signal?: AbortSignal }) =>
+// fetch with no redirects followed, over a socket whose address passed pinnedLookup (http too: GM requests). Asks for no
+// compression, as node:https does not undo it; a server that compresses anyway is decoded when it is gzip or deflate.
+export const pinnedFetch = ((href: string, init: { signal?: AbortSignal; method?: string; headers?: [string, string][]; body?: string | Uint8Array }) =>
   new Promise<Response>((resolve, reject) => {
-    https
-      .get(href, { lookup: pinnedLookup, signal: init.signal, headers: { 'accept-encoding': 'identity', 'user-agent': 'DoAnything' } }, (res) => {
+    const headers = { 'accept-encoding': 'identity', 'user-agent': 'DoAnything', ...Object.fromEntries((init.headers ?? []).map(([k, v]) => [k.toLowerCase(), v])) };
+    (href.startsWith('http:') ? http : https)
+      // A fresh plain agent: an env proxy agent would connect to the proxy and skip pinnedLookup's address check.
+      .request(href, { method: init.method, lookup: pinnedLookup, signal: init.signal, headers, agent: href.startsWith('http:') ? new http.Agent() : new https.Agent() }, (res) => {
+       // Anything thrown here (bad status, bad header value) would otherwise be uncaught and end the host.
+       try {
         const headers = new Headers();
         for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
         const status = res.statusCode ?? 502;
-        if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, headers })));
+        if (status < 200 || status > 599) throw new Error(`invalid HTTP status ${status}`);
+        const statusText = res.statusMessage ?? '';
+        if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, statusText, headers })));
         const enc = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase();
         if (enc !== 'identity' && enc !== 'gzip' && enc !== 'deflate') return void (res.destroy(), reject(new Error(`unsupported content-encoding: ${enc}`)));
         let body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
         if (enc !== 'identity') body = body.pipeThrough(new DecompressionStream(enc) as unknown as TransformStream<Uint8Array, Uint8Array>);
-        resolve(new Response(body, { status, headers }));
+        resolve(new Response(body, { status, statusText, headers }));
+       } catch (e) {
+        res.destroy();
+        reject(e);
+       }
       })
-      .on('error', reject);
+      .on('error', reject)
+      .end(init.body);
   })) as typeof fetch;
 
 // Reads at most MAX_FILE bytes, whatever content-length says.
@@ -74,7 +93,21 @@ async function readCapped(r: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+// At most MAX_DOWNLOADS run at once; the rest wait their turn.
+const MAX_DOWNLOADS = 6;
+let active = 0;
+const queue: (() => void)[] = [];
 export async function download(url: string, fetchImpl: typeof fetch = pinnedFetch, lookup = resolveAll): Promise<void> {
+  if (active >= MAX_DOWNLOADS) await new Promise<void>((r) => queue.push(r));
+  else active++;
+  try {
+    await downloadNow(url, fetchImpl, lookup);
+  } finally {
+    const next = queue.shift();
+    next ? next() : active--; // the slot passes straight to the next waiter
+  }
+}
+async function downloadNow(url: string, fetchImpl: typeof fetch, lookup: typeof resolveAll): Promise<void> {
   const u = new URL(url);
   let at = u;
   let r: Response;

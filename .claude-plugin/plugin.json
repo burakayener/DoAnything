@@ -1,0 +1,9 @@
+{
+  "name": "doanything",
+  "description": "Tell your agent \"on site X I want Y\": it inspects the page in your own browser with the da CLI and writes a userscript that stays.",
+  "author": { "name": "kemalilketuna" },
+  "homepage": "https://github.com/kemalilketuna/DoAnything",
+  "repository": "https://github.com/kemalilketuna/DoAnything",
+  "license": "MIT",
+  "keywords": ["userscript", "browser", "chrome", "firefox", "tampermonkey"]
+}

@@ -11,10 +11,17 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # id-token + attestations only for build provenance (attest step below).
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tags and history, for the release notes
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1; third-party, pinned since this job holds the AMO keys
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -36,14 +43,28 @@ jobs:
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
         run: pnpm exec web-ext sign --channel unlisted --source-dir extension/.output/firefox-mv3 --artifacts-dir dist
 
-      # install.sh downloads these two names.
+      # install.sh downloads the chrome zip, the source tarball and SHA256SUMS by these names.
       - name: Package
         run: |
           mkdir out
           (cd extension/.output/chrome-mv3 && zip -qr "$GITHUB_WORKSPACE/out/doanything-$VERSION-chrome.zip" .)
           mv dist/*.xpi "out/doanything-$VERSION.xpi"
+          # CI-built source (not GitHub's on-the-fly archive, whose bytes are not stable) for install.sh to verify.
+          git archive --prefix="DoAnything-$VERSION/" -o "out/doanything-$VERSION-src.tar.gz" "refs/tags/$GITHUB_REF_NAME"
+          (cd out && sha256sum -- * > ../SHA256SUMS) && mv SHA256SUMS out/
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+
+      # Commits land on main without PRs, so --generate-notes would be empty: list the feat/fix subjects instead.
+      - name: Release notes
+        run: |
+          PREV=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          { git log --format='- %s' ${PREV:+"$PREV.."}"$GITHUB_REF_NAME" | grep -E '^- (feat|fix)(\(|:|!)' || echo '- Maintenance release.'; } > notes.md
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file notes.md

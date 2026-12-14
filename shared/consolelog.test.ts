@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createConsoleLog, formatConsoleEntry, toConsoleEntry } from './consolelog.ts';
+import { CONSOLE_TEXT_MAX, createConsoleLog, formatConsoleEntry, redactText, toConsoleEntry } from './consolelog.ts';
 
 const frame = { functionName: 'f', url: 'https://a.com/app.js', lineNumber: 41, columnNumber: 2 };
 
@@ -38,4 +38,35 @@ test('console ring evicts oldest and clears', () => {
   assert.deepEqual(c.entries().map((e) => e.text), ['b', 'c']);
   c.clear();
   assert.equal(c.entries().length, 0);
+});
+
+test('a huge console entry is cut', () => {
+  const con = createConsoleLog();
+  con.handle('Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: 'x'.repeat(CONSOLE_TEXT_MAX + 5) }] });
+  const t = con.entries()[0]!.text;
+  assert.ok(t.length < CONSOLE_TEXT_MAX + 30 && t.endsWith(`… (${CONSOLE_TEXT_MAX + 5} chars)`));
+});
+
+test('console entry url redacts secret params unless raw', () => {
+  const e = { level: 'log', text: 'x', url: 'https://a.com/a.js?token=abc', line: 1 };
+  assert.equal(formatConsoleEntry(e), 'log  x  (https://a.com/a.js?token=<redacted 3 chars>:1)');
+  assert.equal(formatConsoleEntry(e, true), 'log  x  (https://a.com/a.js?token=abc:1)');
+});
+
+test('URLs inside message text and stack lines are redacted, punctuation and other text kept', () => {
+  const f = (text: string, raw?: boolean) => formatConsoleEntry({ level: 'error', text }, raw);
+  assert.equal(f('fetch failed https://x/?token=abc)'), 'error  fetch failed https://x/?token=<redacted 3 chars>)');
+  assert.equal(f('see "https://x/a?code=1&b=2", then \'http://y/?sig=z\'.'), 'error  see "https://x/a?code=<redacted 1 chars>&b=2", then \'http://y/?sig=<redacted 1 chars>\'.');
+  assert.equal(f('Error: x\n    at f (https://x/a.js?key=abc:5:1)'), 'error  Error: x\n    at f (https://x/a.js?key=<redacted 7 chars>)');
+  assert.equal(f('plain text, no url. (ok)'), 'error  plain text, no url. (ok)');
+  assert.equal(f('open https://x/a?page=2.'), 'error  open https://x/a?page=2.');
+  assert.equal(f('fetch failed https://x/?token=abc)', true), 'error  fetch failed https://x/?token=abc)');
+});
+
+test('redactText: any scheme and scheme-less URLs, trailing punctuation kept', () => {
+  assert.equal(redactText('x wss://h/p?token=abc, y'), 'x wss://h/p?token=<redacted 3 chars>, y');
+  assert.equal(redactText('ftp://u:p@h/f?key=k.'), 'ftp://<redacted>@h/f?key=<redacted 1 chars>.');
+  assert.equal(redactText('see //h/p?secret=abc)'), 'see //h/p?secret=<redacted 3 chars>)');
+  assert.equal(redactText('app://h/p?sid=1'), 'app://h/p?sid=<redacted 1 chars>');
+  assert.equal(redactText('a//b?token=1 c'), 'a//b?token=1 c');
 });

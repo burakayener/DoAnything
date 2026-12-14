@@ -229,6 +229,7 @@ export function versions(id: string): Versions | null {
 
 // The current code becomes version 1 the first time; `code` becomes the next version and runs. `by`: who made it (the agent's name).
 export function newVersion(id: string, code: string, note?: string, by?: string): number {
+  checkCode(code); // before the version record says n is active
   const cur = read(id).code;
   const v = readVersionStore(id) ?? { active: 1, list: [{ n: 1, at: new Date().toISOString(), code: cur }] };
   const n = Math.max(...v.list.map((x) => x.n)) + 1;
@@ -239,7 +240,8 @@ export function newVersion(id: string, code: string, note?: string, by?: string)
 }
 
 export function useVersion(id: string, n: number): void {
-  const v = readVersionStore(id) ?? (checkId(id), null);
+  checkId(id);
+  const v = readVersionStore(id);
   const target = v?.list.find((x) => x.n === n);
   if (!v || !target) throw new Error(`${id} has no version ${n}`);
   writeVersionStore(id, { ...v, active: n });
@@ -272,11 +274,16 @@ export function read(id: string): ScriptFile {
   return s;
 }
 
+function checkCode(code: string): void {
+  if (Buffer.byteLength(code) > MAX_FILE) throw new Error(`script over ${MAX_FILE} bytes`);
+  const h = parseHeader(code);
+  if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
+}
+
 // Keeps the current enabled state; new scripts start enabled unless `startOff` (written straight to the .disabled file, so it never runs).
 export function write(id: string, code: string, startOff = false): void {
   checkId(id);
-  const h = parseHeader(code);
-  if (!h.ok) throw new Error(`invalid script header: ${h.error}`);
+  checkCode(code);
   ensureDirs();
   // A versioned script's edits go to its active version, so switching away and back keeps them.
   const v = readVersionStore(id);

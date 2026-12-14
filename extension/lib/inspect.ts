@@ -18,6 +18,8 @@ async function evaluate(s: CdpSession, expression: string): Promise<any> {
 
 // Debugger.enable replays scriptParsed for existing scripts; the hook is removed and the Debugger disabled right after.
 async function withDebugger<T>(s: CdpSession, fn: (scripts: Script[]) => Promise<T>): Promise<T> {
+  // coverage holds the Debugger: enable would list no scripts, and the disable below would drop its breakpoints
+  if (s.cov) throw new Error('coverage is running: run "da coverage stop" first');
   const scripts: Script[] = [];
   const stop = s.listen((m, p) => {
     if (m === 'Debugger.paused') void s.send('Debugger.resume').catch(() => {}); // never leave the user's tab frozen
@@ -45,7 +47,7 @@ async function inspect(s: CdpSession): Promise<string> {
   const { frameTree } = await s.send('Page.getFrameTree');
   const urls = frameUrls(frameTree);
   const { cookies } = await s.send('Network.getCookies', { urls: [...new Set(urls)].filter((u) => /^https?:/.test(u)) });
-  const nScripts = await withDebugger(s, async (sc) => sc.length);
+  const nScripts = s.cov ? s.cov.scripts.length : await withDebugger(s, async (sc) => sc.length); // coverage holds the Debugger
   return inspectReport(info, urls.length, nScripts, cookies);
 }
 
@@ -161,7 +163,7 @@ async function coverage(s: CdpSession, action: 'start' | 'stop'): Promise<string
       await s.send('Debugger.disable').catch(() => {});
       throw e;
     }
-    s.cov = { stop: stopListen, hits, urls };
+    s.cov = { stop: stopListen, scripts, hits, urls };
     s.covering = true;
     return `coverage started (${bps.size} function breakpoints)`;
   }

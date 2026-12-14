@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import { Button, Icon, ICON } from '~/components/ui';
-import { ALL_SITES, isEverySite, sharedSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
+import { ALL_SITES, isEverySite, sharedSites, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
+import { parseHeader } from '../../../shared/userscript.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 
 type Props = { code: string; setCode: (c: string) => void; selfId: string | null; scripts: ScriptInfo[]; disabled?: boolean };
@@ -13,6 +14,9 @@ export function RunsOn({ code, setCode, selfId, scripts, disabled }: Props) {
   const [inputError, setInputError] = useState<string | null>(null);
   const memory = useRef<{ only?: string[]; every?: string[] }>({});
   const sites = readSites(code);
+  const p = parseHeader(code);
+  // @include globs/regexes are not editable here; show them so the editor never looks narrower than the script is.
+  const includes = sites && p.ok ? shownSites(p.meta).matches.filter((x) => !sites.matches.includes(x)) : [];
 
   if (!sites)
     return (
@@ -87,6 +91,12 @@ export function RunsOn({ code, setCode, selfId, scripts, disabled }: Props) {
             ))}
           {list.length === 0 && <li className="text-sm text-muted">{every ? 'Runs on every site. Add one to skip it.' : 'No site yet. Add at least one.'}</li>}
         </ul>
+
+        {includes.length > 0 && (
+          <p className="text-sm text-muted">
+            Also set by @include rules in the code (edit them there): <span className="measured break-all text-ink">{includes.join(', ')}</span>
+          </p>
+        )}
 
         <form
           className="flex flex-col gap-1.5"

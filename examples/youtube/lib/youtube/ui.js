@@ -2,12 +2,17 @@
 // storyboard images; the media comes from the script's media file (sabr.js or visionos.js), which defines:
 //   load(short, id)                 -> the player response: title, length, formats, storyboard spec
 //   usable(format)                  -> true if that file can fetch this format
-//   preview(vp, pr, format, len, d) -> a function show(t) that puts the frame at t seconds into the <video> vp
-//   run(title, pr, formats, from, to, filename, estimatedSize) -> fetches from..to, saves the file, reports progress in `job`
-// The flow: ensure() puts the button next to Share -> a click calls open() -> open() builds the dialog -> Download calls run().
+//   preview(vp, pr, format, len, d) -> a function show(t) that puts the frame at t seconds into the <video> vp (via previewer())
+//   run(pr, formats, from, to, sig)  -> fetches from..to, reports progress in `job`, returns per format its parts for mux()
+// The flow: mount() -> ensure() puts the button next to Share -> a click calls open() -> open() builds the dialog -> Download
+// calls download(), which calls run() and saves the file.
 // While run() works, `job` holds its progress and paint() draws it on the button's ring and in the Downloading dialog.
 // `signal` comes from DoAnything: it aborts when the script is updated, turned off or removed, and everything here stops with it.
-// From style.js: NS, ICON, CLOSE (SVG data) and css (the <style> element).
+// The look is in style.css, which DoAnything adds to the page as a <style> (and takes off with `signal`).
+// NS, ICON, CLOSE: the SVG data of the button's icon and the close button.
+const NS = 'http://www.w3.org/2000/svg';
+const ICON = 'M12 2a1 1 0 00-1 1v11.586l-4.293-4.293a1 1 0 10-1.414 1.414L12 18.414l6.707-6.707a1 1 0 10-1.414-1.414L13 14.586V3a1 1 0 00-1-1Zm7 18H5a1 1 0 000 2h14a1 1 0 000-2Z';
+const CLOSE = 'm12.71 12 8.15 8.15-.71.71L12 12.71l-8.15 8.15-.71-.71L11.29 12 3.15 3.85l.71-.71L12 11.29l8.15-8.15.71.71L12.71 12z';
 let wrap, dlg, job, opening; // wrap: our button; dlg: the open dialog; job: { ctl, pct, title, got, total }; opening: open() is loading
 
 // ---------- small helpers ----------
@@ -27,6 +32,18 @@ const clock = (s) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
 console.assert(clock(3723) === '1:02:03' && clock(75) === '1:15' && clock(0) === '0:00', 'youtube: clock');
+// ms milliseconds, or until sig aborts. The abort listener goes when the time is up: sabr.js's ready() sleeps on the script's own signal.
+const sleep = (ms, sig) => new Promise((ok, no) => {
+  if (sig?.aborted) return no(sig.reason);
+  const stop = () => { clearTimeout(t); no(sig.reason); }, t = setTimeout(() => { sig?.removeEventListener('abort', stop); ok(); }, ms);
+  sig?.addEventListener('abort', stop, { once: true });
+});
+// The next `type` event of x, or its error; whichever comes, both listeners go.
+const once = (x, type) => new Promise((ok, no) => {
+  const c = new AbortController(), o = { once: true, signal: c.signal };
+  x.addEventListener(type, (e) => { c.abort(); ok(e); }, o);
+  x.addEventListener('error', (e) => { c.abort(); no(e); }, o);
+});
 
 // ---------- the button ----------
 // The button is a copy of YouTube's own Share button, so it gets YouTube's size, shape and theme for free; only the icon,
@@ -64,18 +81,26 @@ function paint() {
   if (dlg?.dataset.view === 'busy') {
     if (!job) return dlg.close();
     dlg.querySelector('.bar i').style.transform = `scaleX(${job.pct / 100})`;
-    dlg.querySelector('.note').textContent = job.total ? `${job.pct}%, ${mb(job.got)} of ${mb(job.total)}` : 'Starting…';
+    dlg.querySelector('.note').textContent = job.got ? `${job.pct}%, ${mb(job.got)} of ${mb(job.total)}` : 'Starting…'; // mb() never says 0
   }
 }
 
 const isShort = () => location.pathname.startsWith('/shorts/');
+const videoId = (short) => (short ? location.pathname.split('/')[2] : new URLSearchParams(location.search).get('v'));
+// A live stream (or one not started yet) has no end to fetch up to, so the button is hidden while one is on the page. Not
+// during a download: then the button shows its progress. The player's response can still be the previous video's for a
+// moment; the next DOM change calls this again.
+function gate(short) {
+  const d = document.querySelector(short ? '#shorts-player' : '#movie_player')?.getPlayerResponse?.()?.videoDetails;
+  wrap.classList.toggle('live', !job && d?.videoId === videoId(short) && !!(d.isLive || d.isUpcoming));
+}
 // Adds the button if it is missing. A MutationObserver calls this on every DOM change, so it returns at once while the button
 // is in place. YouTube is a single-page app: going to another video, or between /watch and /shorts, swaps the action bar
 // without a page load, so the button has to be put back whenever it is gone.
 function ensure() {
   const short = isShort();
   if (!short && location.pathname !== '/watch') return;
-  if (wrap?.isConnected && wrap.dataset.kind === (short ? 'short' : 'watch')) return;
+  if (wrap?.isConnected && wrap.dataset.kind === (short ? 'short' : 'watch')) return gate(short);
   const bar = document.querySelector(short ? 'reel-action-bar-view-model' : 'ytd-watch-metadata #top-level-buttons-computed');
   if (!bar) return;
   const btns = [...bar.querySelectorAll(short ? 'button-view-model button' : 'yt-button-view-model button')];
@@ -85,6 +110,7 @@ function ensure() {
   wrap = build(share, short);
   share.closest(short ? 'button-view-model' : 'yt-button-view-model').after(wrap);
   paint();
+  gate(short);
 }
 
 // Storyboard sprite sheets: what the scrubber shows on hover. spec is "baseUrl|W#H#count#cols#rows#intervalMs#name#sigh|...",
@@ -122,20 +148,20 @@ function strip(lvs, len, width) {
 // An empty <dialog> with a title, a subtitle and a close button; open() and showBusy() fill in the rest. view: 'form' or 'busy'.
 function dialog(title, sub, view) {
   dlg?.remove();
-  dlg = el('dialog', 'da-dlg');
-  dlg.dataset.view = view;
-  dlg.setAttribute('aria-label', title);
+  const d = (dlg = el('dialog', 'da-dlg'));
+  d.dataset.view = view;
+  d.setAttribute('aria-label', title);
   const x = el('button', 'icon x');
   x.setAttribute('aria-label', 'Close');
   x.append(svg(CLOSE));
-  x.addEventListener('click', () => dlg.close());
-  dlg.closedBy = 'any'; // the browser's light dismiss: closes only when pressed and released outside the box, not on its padding
-  dlg.addEventListener('close', () => { dlg?.remove(); dlg = null; });
+  x.addEventListener('click', () => d.close());
+  d.closedBy = 'any'; // the browser's light dismiss: closes only when pressed and released outside the box, not on its padding
+  d.addEventListener('close', () => { d.remove(); if (dlg === d) dlg = null; }); // close is queued: a newer dialog may be up by then
   const head = el('div', 'head');
   head.append(el('h2', '', title), x);
-  dlg.append(head, el('div', 'sub', sub));
-  document.body.append(dlg);
-  return dlg;
+  d.append(head, el('div', 'sub', sub));
+  document.body.append(d);
+  return d;
 }
 
 // What a click on the button shows while a download runs: the progress bar and Cancel.
@@ -156,7 +182,7 @@ async function open() {
   if (job) return showBusy();
   if (opening) return;
   const short = isShort();
-  const id = short ? location.pathname.split('/')[2] : new URLSearchParams(location.search).get('v');
+  const id = videoId(short);
   let pr;
   opening = true;
   try { pr = await load(short, id); } catch (e) { return toast(`Download unavailable: ${e.message}`); } finally { opening = false; }
@@ -201,26 +227,34 @@ async function open() {
     Object.assign(i, { type: 'range', min: 0, max: len, step: 1, value });
     i.setAttribute('aria-label', label);
     i.addEventListener('input', () => fix(i));
+    i.addEventListener('change', () => show?.(+i.value, true)); // let go: the sharp frame for here, before any other
     i.addEventListener('focus', () => { active = i; update(); });
     return i;
   };
   const is = knob('Start', 0), ie = knob('End', len);
-  // cw: the dialog's content width (720 px, or 480 in a narrow window, minus 48 px padding): the film strip's width
-  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), wide = innerWidth >= 640, cw = Math.min(wide ? 720 : 480, innerWidth - 32) - 48; // content width
+  // cw: the dialog's content width (style.css: min(720px, 100vw - 32px), minus 48 px padding): the film strip's width
+  const sb = pr.storyboards?.playerStoryboardSpecRenderer?.spec, lvs = sb && board(sb), cw = Math.min(720, innerWidth - 32) - 48;
   const track = el('div', 'track'), shot = el('div', 'shot'), stamp = el('span');
   let active = is; // the handle the large frame follows
   if (lvs) track.append(strip(lvs, len, cw));
-  // The large frame above the strip shows the moment under the handle moved last: the storyboard image (big: the sharpest
-  // level) at once, then the sharp picture from preview() when it arrives. pv: the ~480p video preview() streams; ar: its width / height.
-  const big = lvs?.at(-1), pv = vids.find((v) => Math.min(v.width, v.height) <= 480) || vids.at(-1);
-  const ar = pv ? pv.width / pv.height : big && big.W / big.H, vp = el('video');
+  // The large frame above the strip shows the moment under the handle moved last, always the real frame from preview(): a
+  // storyboard image (big: the sharpest level) is a frame up to an interval earlier, so it only stands in until the first real
+  // frame lands (at 0:00 they match) and when preview() is off. While a new frame loads, the last one stays, dimmed. ar: the video's width / height; h: the frame's
+  // height (as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free: Shorts are tall).
+  // pv: the video preview() streams, sized to the frame in device pixels (720p on a 2x screen): the smallest at least 90 % as
+  // tall, never under 480p, at most 1080p; of those the lowest frame rate and bitrate (one frame is shown, so 60 fps only
+  // costs bytes). Only formats this browser's MediaSource plays.
+  const pvs = fm.filter((f) => /^video\/mp4/.test(f.mimeType) && Math.min(f.width, f.height) <= 1080 && window.MediaSource?.isTypeSupported(f.mimeType))
+    .sort((a, b) => a.height - b.height || (a.fps || 0) - (b.fps || 0) || a.bitrate - b.bitrate);
+  const big = lvs?.at(-1), ar = pvs[0] ? pvs[0].width / pvs[0].height : big && big.W / big.H, vp = el('video');
+  const h = ar && Math.min(cw / ar, Math.max(180, innerHeight * 0.85 - 300));
+  const pv = pvs.find((f) => f.height >= Math.max(480, 0.9 * h * devicePixelRatio)) || pvs.at(-1);
   if (ar) {
-    const h = Math.min(cw / ar, Math.max(180, innerHeight * 0.85 - 300)); // as wide as the dialog; the rest of it is ~300px, and it keeps 15% of the window free (Shorts are tall)
     shot.style.width = `${h * ar}px`;
     shot.style.height = `${h}px`;
     shot.append(vp, stamp);
   }
-  const show = pv && window.MediaSource?.isTypeSupported(pv.mimeType) ? preview(vp, pr, pv, len, d) : null;
+  const show = pv ? preview(vp, pr, pv, len, d) : null;
   track.append(sel);
   rng.append(track, is, ie);
   // Now: puts a handle where the page's own player is
@@ -236,6 +270,8 @@ async function open() {
   times.append(ta, now(is, 'start'), span, now(ie, 'end'), tb);
   foot.append(quality, note, go);
   d.append(...(ar ? [shot] : []), rng, times, el('hr'), foot);
+  // a guess: the whole files' size times the part's share of the length (the bitrate is not even over a video)
+  const est = (a, b) => (pick.fmts.reduce((s, f) => s + +f.contentLength, 0) * (b - a)) / len;
 
   // Keep start < end: the handle being moved pushes the other one along.
   const fix = (moved) => {
@@ -258,7 +294,7 @@ async function open() {
       const t = active === is ? a : b;
       if (big) frame(shot, big, t, len, parseFloat(shot.style.width));
       if (show) {
-        if (big && Math.abs(vp.currentTime - t) > 0.15) vp.classList.remove('on'); // the storyboard frame stands in until the sharp one lands
+        if (Math.abs(vp.currentTime - t) > 0.15) vp.classList.add('old'); // previewer() takes it off when the frame for t lands
         show(t);
       }
       stamp.textContent = `${active === is ? 'Start' : 'End'} ${clock(t)}`;
@@ -266,8 +302,7 @@ async function open() {
     ta.textContent = clock(a);
     tb.textContent = clock(b);
     span.textContent = a === 0 && b === len ? 'Whole video' : `${clock(b - a)} selected`;
-    // a guess: the whole files' size times the part's share of the length (the bitrate is not even over a video)
-    note.textContent = `About ${mb((pick.fmts.reduce((s, f) => s + +f.contentLength, 0) * (b - a)) / len)}`;
+    note.textContent = `About ${mb(est(a, b))}`;
   }
   // Download: the file name is the title without characters file systems refuse, then the quality and the part, e.g.
   // "Title (1080p, 1.00-2.30).mp4". The dialog closes; the button's ring shows the progress.
@@ -277,9 +312,83 @@ async function open() {
     const tag = [pick.fmts.length > 1 ? pick.label : 'audio', !whole && `${clock(r[0])}-${clock(r[1])}`.replace(/:/g, '.')].filter(Boolean).join(', ');
     const name = `${title.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()} (${tag}).${pick.fmts.length > 1 ? 'mp4' : 'm4a'}`;
     d.close();
-    run(title, pr, pick.fmts, r[0], r[1], name, pick.fmts.reduce((s, f) => s + +f.contentLength, 0) * ((r[1] - r[0]) / len));
+    download(title, pr, pick.fmts, r[0], r[1], name, est(r[0], r[1]));
   });
   mode(!def);
   d.showModal();
   (def ? res : ab).focus();
+}
+
+// ---------- the large frame's video ----------
+// Both media files' preview() feed a MediaSource and only ever seek it; this is the part they share. During a fetch only the
+// newest wanted time is kept, so a drag never queues requests up. step(x, sig) makes sure the media around x seconds is
+// buffered and returns the time to seek to. The result is show(t, final), which update() calls, and a handle's change event
+// with final set: the handle was let go there. A fetch still running for a place further off than a segment (~5 s) would
+// only make that frame wait, so it is dropped (measured: release to sharp frame then takes one fetch, not up to two).
+// During a drag nothing is dropped, so the requests stay one at a time.
+function previewer(vp, d, ms, step) {
+  const ctl = new AbortController(), sig = AbortSignal.any([signal, ctl.signal]);
+  vp.muted = true;
+  vp.src = URL.createObjectURL(ms);
+  d.addEventListener('close', () => { ctl.abort(); URL.revokeObjectURL(vp.src); });
+  let want = null, busy = false, dead = false, cur = null; // want: the newest time asked for; busy: a fetch is running (it picks `want` up when done); cur: its time and its own abort
+  return async (t, final) => {
+    want = t;
+    if (final && cur && Math.abs(cur.x - t) > 5) cur.stop.abort();
+    if (busy || dead) return;
+    busy = true;
+    try {
+      while (want !== null) {
+        const x = want, c = (cur = { x, stop: new AbortController() });
+        want = null;
+        let at;
+        try { at = await step(x, AbortSignal.any([sig, c.stop.signal])); } catch (e) { if (sig.aborted || !c.stop.signal.aborted) throw e; continue; } finally { cur = null; }
+        if (want !== null) continue; // a newer time came in meanwhile
+        vp.currentTime = at;
+        await Promise.race([once(vp, 'seeked'), new Promise((ok) => setTimeout(ok, 3000))]);
+        if (want === null) vp.className = 'on';
+      }
+    } catch (e) {
+      if (!sig.aborted) { dead = true; vp.className = ''; console.debug('[youtube] preview off:', e); } // the storyboard frame shows from now on
+    } finally {
+      busy = false;
+    }
+  };
+}
+
+// ---------- the download ----------
+// What both media files share: `job` for paint(), Cancel, joining the files with mux() (mp4.js) and saving the result.
+// size: the estimate, until run() knows better. Whatever ends the download aborts every request still running.
+async function download(title, pr, fmts, from, to, filename, size) {
+  const ctl = new AbortController(), stop = () => ctl.abort();
+  signal.addEventListener('abort', stop);
+  job = { ctl, pct: 0, title, got: 0, total: size };
+  paint();
+  try {
+    const files = await run(pr, fmts, from, to, ctl.signal);
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob(mux(files, from, to), { type: files.length > 1 ? 'video/mp4' : 'audio/mp4' }));
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) {
+    if (e.name !== 'AbortError') { console.error('[youtube]', e); toast(`Download failed: ${e.message}`); }
+  } finally {
+    ctl.abort(); // a failed request stops the others
+    signal.removeEventListener('abort', stop);
+    job = null;
+    paint();
+  }
+}
+
+// ---------- mount ----------
+// Puts the button in and keeps it there; everything goes when `signal` aborts. At document-start (sabr.js's fetch hook needs
+// it) the page's elements only exist after DOMContentLoaded.
+function mount() {
+  const mo = new MutationObserver(ensure); // returns at once while the right button is in place
+  const start = () => { ensure(); mo.observe(document.querySelector('ytd-app') || document.body, { childList: true, subtree: true }); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true, signal });
+  else start();
+  document.addEventListener('yt-navigate-start', () => dlg?.dataset.view === 'form' && dlg.close(), { signal });
+  signal.addEventListener('abort', () => { mo.disconnect(); wrap?.remove(); dlg?.remove(); });
 }

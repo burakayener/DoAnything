@@ -13,12 +13,13 @@ export type CdpSession = {
   tabId: number;
   watching: boolean;
   covering?: boolean; // coverage running: keep the session as long as a watch
-  cov?: { stop(): void; hits: Map<string, { name: string; scriptId: string; line: number; n: number }>; urls: Map<string, string> };
+  cov?: { stop(): void; scripts: unknown[]; hits: Map<string, { name: string; scriptId: string; line: number; n: number }>; urls: Map<string, string> };
   listeners: Set<(method: string, params: any) => void>; // temporary hooks for one-shot calls
   listen(fn: (method: string, params: any) => void): () => void; // returns the remover
   net: ReturnType<typeof createNetLog>;
   con: ReturnType<typeof createConsoleLog>;
   timer?: ReturnType<typeof setTimeout>;
+  queue?: Promise<unknown>; // withSession calls on this tab, one at a time
   send<T = any>(method: string, params?: object): Promise<T>;
 };
 
@@ -104,15 +105,20 @@ async function getSession(tabId: number): Promise<CdpSession> {
   return p;
 }
 
-// One-shot commands (inspect, actions) reuse an existing attach; idle timer restarts after fn.
+// One-shot commands (inspect, actions) reuse an existing attach; idle timer restarts after fn. They run one at a time per
+// tab: two at once would release each other's object group, undo each other's focus emulation or turn the Debugger off mid-call.
 export async function withSession<T>(tabId: number, fn: (s: CdpSession) => Promise<T>): Promise<T> {
   const s = await getSession(tabId);
-  await touch(s);
-  try {
-    return await fn(s);
-  } finally {
-    if (sessions.get(tabId) === s) await touch(s);
-  }
+  const run = (s.queue ?? Promise.resolve()).then(async () => {
+    await touch(s);
+    try {
+      return await fn(s);
+    } finally {
+      if (sessions.get(tabId) === s) await touch(s);
+    }
+  });
+  s.queue = run.catch(() => {});
+  return run;
 }
 
 async function watched(tabId: number): Promise<CdpSession> {

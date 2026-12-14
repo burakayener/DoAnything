@@ -757,7 +757,7 @@ GM_download({ url: '/redir', name: 'e2e-redir.json', onload: () => (document.bod
   });
 
   await check('27. SKILL.md main-world fetch/XHR recipe patches both paths; disable restores', async () => {
-    const skill = fs.readFileSync(path.join(repo, 'agent/SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(repo, 'skills/doanything/SKILL.md'), 'utf8');
     const m = /## Recipe[\s\S]*?```js\n([\s\S]*?)```/.exec(skill);
     if (!m) throw new Error('recipe not found');
     await put('e2e-patch', m[1]!.replace('https://example.com/*', 'http://127.0.0.1/*'));

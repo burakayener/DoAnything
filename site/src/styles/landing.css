@@ -1,0 +1,36 @@
+/* Hallmark · shape: Split Studio · genre: modern-minimal · theme: Console, the extension's own tokens (extension/assets/tokens.css, preserved) · job: sign up · draw: f2e79f
+ * hero: Counter · nav: masthead · footer: letter close · imagery: none, the product in type · signature: the agent's da session on youtube.com, typed once beside the install line
+ * axes: dark/grotesk-sans/chromatic-amber, paper by choice · posture: restrained · contrast: pass · fold: pass · v2.0.0
+ * finish-review: subagent · 8 findings · 6 resolved, 2 kept (button axis, browser head names the product) · gap: none · restyled from Terminal to the extension's system on request */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4 · weakest: P, a tool page has little to argue; the diff against Tampermonkey takes a side */
+/* Hallmark · dismissed 58 · the words counted past 80 are da commands and paths, in the hero session and the browser install steps */
+@import "tailwindcss";
+@import "./theme.css";
+
+@layer base {
+  html, body { overflow-x: clip; }
+  html { scroll-padding-top: var(--spacing-3xl); scrollbar-color: var(--color-rule-2) var(--color-paper); }
+  body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); font-size: var(--text-md); line-height: 1.6; caret-color: var(--color-accent); -webkit-font-smoothing: antialiased; }
+  ::selection { background: color-mix(in oklab, var(--color-accent) 25%, transparent); }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  h1, h2, h3 { margin: 0; font-weight: 500; letter-spacing: var(--tracking-display); line-height: 1.08; font-synthesis: none; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  a { text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+  pre, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums slashed-zero; }
+}
+
+@layer components {
+  /* The session types itself once, line by line; without script or with reduced motion every line is there. */
+  .js [data-typed] > * { opacity: 0; animation: line-on 1ms steps(1) forwards; animation-delay: calc(var(--i, 0) * 260ms + 300ms); }
+  @keyframes line-on { to { opacity: 1; } }
+  .caret { display: inline-block; width: 0.55em; height: 1.1em; vertical-align: -0.2em; background: var(--color-accent); animation: blink 1s steps(1) 5; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .js [data-typed] > * { opacity: 1; animation: none; }
+    .caret { animation: none; }
+  }
+  /* Before the tab script runs, only the first install panel shows (the tab bar is on via .js): the hero does not jump. */
+  .js [data-tabs]:not([data-ready]) [role="tabpanel"] ~ [role="tabpanel"] { display: none; }
+  .diff-add::before { content: "+ "; color: var(--color-accent); }
+  .diff-del::before { content: "- "; }
+}

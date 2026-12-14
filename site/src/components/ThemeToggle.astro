@@ -1,0 +1,41 @@
+---
+// The extension's theme button (extension/components/ui.tsx ThemeToggle): one sun and moon button.
+// Untouched it follows the system; a click stores the other colourway under Starlight's own key.
+const sun = "M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9";
+const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
+---
+
+<button type="button" data-theme-toggle aria-label="Switch theme" title="Switch theme"
+	class="inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent text-muted transition-colors duration-(--dur-short) hover:bg-paper-2 hover:text-ink active:bg-paper-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+	<svg class="size-4 in-data-[theme=dark]:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={moon} /></svg>
+	<svg class="size-4 in-data-[theme=light]:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={sun} /></svg>
+</button>
+
+<script>
+	// The logos inline, so a theme switch repaints the tab icon at once: a file href is fetched again (revalidated) on every switch.
+	// Same drawings as public/favicon.svg and favicon-light.svg (extension/lib/logo.test.ts).
+	import dark from "../../../extension/assets/logo.svg?raw";
+	import light from "../../../extension/assets/logo-light.svg?raw";
+	const icon = { dark: `data:image/svg+xml,${encodeURIComponent(dark)}`, light: `data:image/svg+xml,${encodeURIComponent(light)}` };
+	const key = "starlight-theme";
+	const system = matchMedia("(prefers-color-scheme: light)");
+	const root = document.documentElement;
+	const next = () => (root.dataset.theme === "light" ? "dark" : "light");
+	const label = () => document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]").forEach((b) => { b.ariaLabel = b.title = `Switch to ${next()} theme`; });
+	const apply = () => {
+		const t = localStorage.getItem(key);
+		root.dataset.theme = t === "light" || t === "dark" ? t : system.matches ? "light" : "dark";
+		// The tab's logo in this theme's colours (Starlight's link and the landing's are both the SVG one).
+		document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][type="image/svg+xml"]').forEach((l) => { l.href = root.dataset.theme === "light" ? icon.light : icon.dark; });
+		label();
+	};
+	document.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
+		localStorage.setItem(key, next());
+		apply();
+		dispatchEvent(new Event("da-theme")); // the DoAnything extension, when installed, takes the choice too
+	}));
+	system.addEventListener("change", apply);
+	// Another open tab changed the choice.
+	addEventListener("storage", (e) => e.key === key && apply());
+	apply();
+</script>

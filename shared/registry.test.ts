@@ -13,6 +13,13 @@ test('merger merges partials by id', () => {
   assert.equal(add({ scripts: [] })!.length, 0);
 });
 
+test('merger reset drops a half push', () => {
+  const add = createPushMerger();
+  add({ scripts: [{ id: 'stale', code: '1', enabled: true }], partial: true });
+  add.reset();
+  assert.deepEqual(add({ scripts: [{ id: 'b', code: '3', enabled: true }] })!.map((s) => s.id), ['b']);
+});
+
 test('buildState: enabled+valid only; errors reported', () => {
   const { regs, infos } = buildState([
     { id: 'ok', code: hdr('https://a.com/*', '// @world main\n'), enabled: true },
@@ -69,6 +76,23 @@ test('buildState: an ungated script also runs its @require in the body scope, wi
   const two = `// ==UserScript==\n// @match https://a.com/*\n// @require https://x/a.js\n// @require lib/b.js\n// ==/UserScript==\n`;
   assert.deepEqual(buildState([{ id: 't', code: two, enabled: true, requires: ['A', 'B'] }]).infos[0]!.files, [{ name: 'lib/b.js', code: 'B' }]);
   assert.equal(buildState([{ id: 'u', code, enabled: true, requires: ['A'] }]).infos[0]!.files, undefined);
+});
+
+test('buildState: a .css @require becomes a <style> with its text unchanged, before the body runs, gone on abort', () => {
+  const css = '.a::before { content: "\\f101 `x` ${y}"; }\n.b { color: red }';
+  const code = `// ==UserScript==\n// @match https://a.com/*\n// @require lib/s.css\n// ==/UserScript==\nglobalThis.out = added.length;`;
+  const { regs, infos } = buildState([{ id: 's', code, enabled: true, requires: [css] }]);
+  const added: { textContent: string; gone?: boolean }[] = [];
+  const document = { head: { append: (s: any) => added.push(s) }, createElement: () => ({ gone: false, remove() { this.gone = true; } }) };
+  const g: any = {};
+  new Function('globalThis', 'console', 'document', 'added', `return ${regs[0]!.js![0]!.code}`)(g, { error() {} }, document, added);
+  assert.equal(g.out, 1);
+  assert.equal(added[0]!.textContent, css);
+  g.__da.ac.s.abort(); // the script stops: its style goes too
+  assert.equal(added[0]!.gone, true);
+  assert.deepEqual(infos[0]!.files, [{ name: 'lib/s.css', code: css }]); // the manager shows the CSS itself
+  const map = JSON.parse(decodeURIComponent(regs[0]!.js![0]!.code.split('charset=utf-8,')[1]!));
+  assert.equal(map.sourcesContent[0].split('\n').length, 3); // one line per CSS line, and the closing line
 });
 
 test('buildState: @exclude regex alone keeps the registration, the gate excludes', () => {

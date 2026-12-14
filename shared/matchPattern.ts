@@ -7,6 +7,18 @@ export type Rules = {
 
 // Does a script run on this URL? Self-contained: wrapScript stringifies it into the page's wrapper.
 export function runsHere(r: Rules, url: string): boolean {
+  // Linear-time wildcard match (no RegExp backtracking): `*` any run, and `?` one char when q.
+  const wild = (p: string, s: string, q: boolean): boolean => {
+    let i = 0, j = 0, star = -1, mark = 0;
+    while (j < s.length) {
+      if (i < p.length && p[i] === '*') star = i++, mark = j;
+      else if (i < p.length && (p[i] === s[j] || (q && p[i] === '?'))) i++, j++;
+      else if (star >= 0) i = star + 1, j = ++mark;
+      else return false;
+    }
+    while (p[i] === '*') i++;
+    return i === p.length;
+  };
   const pat = (pattern: string): boolean => {
     if (pattern === '<all_urls>') return /^(https?|file|ftp|wss?):/i.test(url);
     const m = /^(\*|https?|file|ftp|wss?):\/\/([^/]*)(\/.*)$/.exec(pattern);
@@ -17,7 +29,11 @@ export function runsHere(r: Rules, url: string): boolean {
     } catch {
       return false;
     }
-    const [, scheme, host, path] = m as unknown as [string, string, string, string];
+    const [, scheme, hostPort, path] = m as unknown as [string, string, string, string];
+    // A pattern port (`bank.com:8443`, `:*`) must match; without one any port matches (Chrome). The default port counts when the URL omits it.
+    const pm = /^(.*):(\d+|\*)$/.exec(hostPort);
+    const host = pm ? pm[1]! : hostPort;
+    if (pm && pm[2] !== '*' && pm[2] !== (u.port || ({ 'http:': '80', 'https:': '443', 'ftp:': '21', 'ws:': '80', 'wss:': '443' } as Record<string, string>)[u.protocol])) return false;
     const s = u.protocol.slice(0, -1);
     if (scheme === '*' ? s !== 'http' && s !== 'https' : s !== scheme) return false;
     if (scheme !== 'file' && host !== '*') {
@@ -27,10 +43,10 @@ export function runsHere(r: Rules, url: string): boolean {
         if (h !== base && !h.endsWith('.' + base)) return false;
       } else if (h !== host) return false;
     }
-    return new RegExp('^' + path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$').test(u.pathname + u.search);
+    return wild(path, u.pathname + u.search, false);
   };
   // Chrome's include/exclude globs: `*` is any run of characters, `?` one, against the whole URL.
-  const glob = (g: string) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$').test(url);
+  const glob = (g: string) => wild(g, url, true);
   const re = (x: string) => {
     const i = x.lastIndexOf('/');
     try {

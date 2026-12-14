@@ -86,7 +86,7 @@ test('console: levels, Uncaught prefix, location', () => {
   c.handle('log.entryAdded', { type: 'javascript', level: 'error', text: 'Error: boom', stackTrace: { callFrames: frame } });
   c.handle('network.fetchError', {});
   c.handle('log.entryAdded', null);
-  assert.deepEqual(c.entries().map(formatConsoleEntry), ['log  hello  (http://a/:7)', 'warn  careful', 'error  Uncaught Error: boom  (http://a/:7)']);
+  assert.deepEqual(c.entries().map((e) => formatConsoleEntry(e)), ['log  hello  (http://a/:7)', 'warn  careful', 'error  Uncaught Error: boom  (http://a/:7)']);
 });
 
 test('console: RemoteValue args format like the Chrome preview', () => {

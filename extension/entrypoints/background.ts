@@ -1,16 +1,19 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { runsHere } from '../../shared/matchPattern.ts';
+import { tabMatches } from '../../shared/page.ts';
+import { readCapped } from '../lib/gmfetch.ts';
 import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
 import { handleInspect } from '../lib/inspect.ts';
-import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
+import { ICON_THEME_KEY, showIcon } from '../lib/icon.ts';
+import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, limitOpResult, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts';
 import type { Reg, Status } from '../../shared/registry.ts';
-import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
+import { abortSnippet, gateCode, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
 import { errMsg } from '../../shared/error.ts';
-import { NAV_TIMEOUT_MS } from '../../shared/page.ts';
+import { checkNavUrl, NAV_TIMEOUT_MS } from '../../shared/page.ts';
 import { readStatus, STATUS_KEY, writeUpdates } from '../lib/status.ts';
 import type { Updates } from '../lib/status.ts';
 
@@ -60,19 +63,24 @@ export default defineBackground(() => {
       return void onDown(errMsg(e));
     }
     port = p;
+    let answered = false; // connectNative does not fail when the host is missing: only its first message says it runs
     p.onMessage.addListener((m) => {
       backoff = 1000;
+      if (!answered) {
+        answered = true;
+        void patchStatus({ connected: true, lastError: null });
+      }
       onNative(m);
     });
     p.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message ?? 'host disconnected';
       if (port === p) onDown(reason);
     });
-    void patchStatus({ connected: true, lastError: null });
     void userScriptsAvailable().then((userScriptsAvailable) => patchStatus({ userScriptsAvailable }));
   }
   function onDown(reason: string): void {
     port = null;
+    merge.reset();
     for (const [id, p] of pending) {
       clearTimeout(p.timer);
       p.reject(new Error('host disconnected'));
@@ -84,14 +92,14 @@ export default defineBackground(() => {
     backoff = Math.min(backoff * 2, 30_000);
   }
 
-  function hostRequest(msg: Record<string, unknown>): Promise<unknown> {
+  function hostRequest(msg: Record<string, unknown>, ms = REQUEST_TIMEOUT_MS): Promise<unknown> {
     if (!port) return Promise.reject(new Error('host not connected'));
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => {
         pending.delete(id);
         reject(new Error('host request timed out'));
-      }, REQUEST_TIMEOUT_MS);
+      }, ms);
       pending.set(id, { resolve, reject, timer: t });
       try {
         port!.postMessage({ id, ...msg });
@@ -131,23 +139,29 @@ export default defineBackground(() => {
   // ---- scripts sync ----
   let live: Status['scripts'] | null = null; // this worker's view; after a restart, the stored status
   let syncQueue: Promise<unknown> = Promise.resolve();
-  const { tokenFor, listenUserScripts } = initGmBridge(async () => live ?? (await readStatus())?.scripts ?? []);
+  const { tokenFor, listenUserScripts } = initGmBridge(async () => live ?? (await readStatus())?.scripts ?? [], hostRequest);
 
   async function tabsFor(r: Reg): Promise<number[]> {
     try {
       const tabs = await chrome.tabs.query({ url: r.matches });
-      return tabs.filter((t) => t.id != null && t.url && runsHere(r, t.url)).map((t) => t.id!);
+      // Regexes are skipped here (a hostile one can hang the worker); the page's own gate still applies them.
+      const w = { ...r, includeRegexes: undefined, excludeRegexes: undefined };
+      return tabs.filter((t) => t.id != null && t.url && runsHere(w, t.url)).map((t) => t.id!);
     } catch {
       return [];
     }
   }
   async function runIn(tabs: number[], r: Reg, js: Reg['js'] = r.js, allFrames = r.allFrames): Promise<void> {
+    if (!chrome.userScripts?.execute) return;
+    // Script code is gated per frame (execute reaches frames its rules never matched); an abort snippet only stops the script.
+    const i = live?.find((s) => s.id === r.id);
+    const gated = js === r.js ? js.map((j) => ({ code: gateCode(j.code, i ?? r) })) : js;
     await Promise.all(
-      tabs.map((tabId) =>
-        chrome.userScripts
-          .execute({ target: { tabId, allFrames }, js: js as [Reg['js'][0]], world: r.world, ...(r.worldId ? { worldId: r.worldId } : {}), injectImmediately: true })
-          .catch(() => {}), // chrome:// pages, discarded tabs...
-      ),
+      tabs.map(async (tabId) => {
+        try {
+          await chrome.userScripts.execute({ target: { tabId, allFrames }, js: gated as [Reg['js'][0]], world: r.world, ...(r.worldId ? { worldId: r.worldId } : {}), injectImmediately: true });
+        } catch {} // chrome:// pages, discarded tabs, API missing...
+      }),
     );
   }
   const abortJs = (r: Reg) => [{ code: abortSnippet(r.id) }];
@@ -174,7 +188,10 @@ export default defineBackground(() => {
     for (const r of regs) if (r.worldId) await attempt(r.id, () => chrome.userScripts.configureWorld({ worldId: r.worldId, messaging: true }));
     for (const r of add) if (await attempt(r.id, () => chrome.userScripts.register([r]))) await runIn(await tabsFor(r), r);
     for (const { old, next } of update) {
-      if (!(await attempt(next.id, () => chrome.userScripts.update([next])))) continue;
+      if (!(await attempt(next.id, () => chrome.userScripts.update([next])))) {
+        await chrome.userScripts.unregister({ ids: [next.id] }).catch(() => {}); // fail closed: not the old, maybe broader registration
+        continue;
+      }
       const nowTabs = new Set(await tabsFor(next));
       const oldTabs = await tabsFor(old);
       const moved = old.world !== next.world || old.worldId !== next.worldId;
@@ -189,7 +206,9 @@ export default defineBackground(() => {
     }
     for (const r of current) if (r.worldId && !regs.some((x) => x.worldId === r.worldId)) await chrome.userScripts.resetWorldConfiguration(r.worldId).catch(() => {});
     // A deleted script's stored values go with it; a disabled one keeps them.
-    const gone = (await chrome.storage.local.getKeys()).filter((k) => k.startsWith('gm:') && !files.some((f) => 'gm:' + f.id === k));
+    // Only for a complete, non-empty push (merge() returns the list only on the final non-partial message): an empty list
+    // is what a host that failed to load its scripts sends, and must not wipe every script's values.
+    const gone = !files.length ? [] : (await chrome.storage.local.getKeys()).filter((k) => k.startsWith('gm:') && !files.some((f) => 'gm:' + f.id === k));
     if (gone.length) await chrome.storage.local.remove(gone);
     const scripts = infos.map((i) => (failed.has(i.id) ? { ...i, error: failed.get(i.id) } : i));
     await patchStatus({ userScriptsAvailable: true, scripts });
@@ -204,9 +223,10 @@ export default defineBackground(() => {
         throw new Error(`no tab with id ${tab}`);
       }
     }
-    const t = (await chrome.tabs.query({})).find((x) => x.url?.includes(tab));
-    if (!t) throw new Error(`no open tab URL contains "${tab}"`);
-    return t;
+    const m = (await chrome.tabs.query({})).filter((x) => tabMatches(x.url, tab));
+    if (!m.length) throw new Error(`no open tab matches "${tab}"`);
+    if (m.length > 1) throw new Error(`"${tab}" matches ${m.length} tabs, use an id: ${m.map((x) => `${x.id} ${x.url}`).join(', ')}`);
+    return m[0]!;
   }
 
   // Gecko: the host's BiDi driver finds a tab by the nonce this leaves in the page's main world.
@@ -226,6 +246,7 @@ export default defineBackground(() => {
       return (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active, windowId: t.windowId }));
     }
     if (req.op === 'open') {
+      checkNavUrl(req.url);
       const created = await chrome.tabs.create({ url: req.url, active: false });
       const id = created.id!;
       let onUpd: ((i: number, c: { status?: string }) => void) | undefined;
@@ -250,7 +271,7 @@ export default defineBackground(() => {
     if (req.op === 'status')
       return { browser: import.meta.env.FIREFOX ? 'firefox' : 'chrome', version: chrome.runtime.getManifest().version, userScriptsAvailable: await userScriptsAvailable() };
     const tab = await resolveTab(req.tab);
-    if (!import.meta.env.FIREFOX && (CDP_OPS as readonly string[]).includes(req.op)) return handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (CDP_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleCdp(req as Parameters<typeof handleCdp>[0], tab.id!));
     if (req.op === 'close') {
       await chrome.tabs.remove(tab.id!);
       return null;
@@ -264,8 +285,8 @@ export default defineBackground(() => {
       if (first.error) throw new Error(first.error);
       return capResult(first.result);
     }
-    if (!import.meta.env.FIREFOX && (INSPECT_OPS as readonly string[]).includes(req.op)) return handleInspect(req as Parameters<typeof handleInspect>[0], tab);
-    if (!import.meta.env.FIREFOX && (ACTION_OPS as readonly string[]).includes(req.op)) return handleActions(req as Parameters<typeof handleActions>[0], tab.id!);
+    if (!import.meta.env.FIREFOX && (INSPECT_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleInspect(req as Parameters<typeof handleInspect>[0], tab));
+    if (!import.meta.env.FIREFOX && (ACTION_OPS as readonly string[]).includes(req.op)) return limitOpResult(await handleActions(req as Parameters<typeof handleActions>[0], tab.id!));
     throw new Error(`op not implemented yet: ${req.op}`);
   }
 
@@ -323,7 +344,7 @@ export default defineBackground(() => {
     const url = c.url ?? (c.status === 'loading' ? tab.url : undefined);
     if (!url || !/^https:\/\/[^?#]+\.user\.js([?#]|$)/i.test(url) || offered.has(tabId)) return;
     offered.add(tabId);
-    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId });
+    void chrome.tabs.create({ url: chrome.runtime.getURL('/manager.html#/install?url=' + encodeURIComponent(url)), index: tab.index + 1, openerTabId: tabId, active: false });
   });
 
   // Once a day: note newer versions in storage ("updates"). Never applied here: a person reviews each one on the install page.
@@ -338,7 +359,7 @@ export default defineBackground(() => {
       if (!check?.startsWith('https://') || !code.startsWith('https://')) continue;
       try {
         const r = await fetch(check, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
-        const v = r.ok ? headerVersion((await r.text()).slice(0, 200_000)) : '';
+        const v = r.ok && r.url.startsWith('https://') ? headerVersion(await readCapped(r, 200_000)) : '';
         if (v && isNewer(v, p.meta.version)) updates[s.id] = { version: v, url: code };
       } catch {} // offline, moved: try again tomorrow
     }
@@ -346,6 +367,12 @@ export default defineBackground(() => {
   }
   chrome.alarms.onAlarm.addListener((a) => a.name === 'updates' && void checkUpdates());
   void chrome.alarms.get('updates').then((a) => void (a ?? chrome.alarms.create('updates', { delayInMinutes: 1, periodInMinutes: 24 * 60 })));
+
+  // setIcon does not outlive the browser session: set it again from the saved theme on every start.
+  void chrome.storage.local.get(ICON_THEME_KEY).then((r) => showIcon(r[ICON_THEME_KEY])).catch((e) => log('icon', e));
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === 'local' && c[ICON_THEME_KEY]) showIcon(c[ICON_THEME_KEY].newValue).catch((e) => log('icon', e));
+  });
 
   if (!import.meta.env.FIREFOX) initCdp();
   chrome.runtime.onStartup.addListener(connect);

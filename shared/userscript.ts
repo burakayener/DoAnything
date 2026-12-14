@@ -40,8 +40,12 @@ export const LOCAL_GRANTS = ['none', 'unsafeWindow', 'info', 'log', 'addStyle', 
 // Grants answered by the extension: the script gets its own world and a token, so the page and other scripts cannot use them.
 export const EXT_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener', 'openInTab', 'notification', 'registerMenuCommand', 'unregisterMenuCommand', 'xmlhttpRequest', 'xmlHttpRequest', 'download'];
 export const needsExtension = (m: Pick<Meta, 'grants'>) => m.grants.some((g) => EXT_GRANTS.includes(g));
+// Outside the page, unsafeWindow is the script's own window: the page's variables are out of its reach (docs/DECISIONS.md).
+export const UNSAFE_WINDOW_NOTE = "unsafeWindow cannot see the page's own variables here (the script also uses extension features); parts that rely on them will not work";
+export const blindUnsafeWindow = (m: Pick<Meta, 'grants' | 'world'>) => m.world === 'USER_SCRIPT' && m.grants.includes('unsafeWindow');
 const grantName = (g: string) => g.replace(/^GM[._]/, '');
 
+export const MAX_ASSETS = 50;
 // `@require lib/<path>`: a file of the user's own in ~/.doanything/lib, read fresh on every change (host/assets.ts).
 export const isLocalRequire = (u: string) => /^lib(\/[\w.-]+)+$/.test(u) && !u.split('/').some((p) => p === '.' || p === '..');
 
@@ -112,6 +116,7 @@ export function parseHeader(code: string): ParseResult {
     const g = meta.grants.find((x) => EXT_GRANTS.includes(x));
     return { ok: false, error: `GM_${g} needs the user world: a script in the page cannot reach the extension safely (remove @world main)` };
   }
+  if (meta.requires.length + meta.resources.length > MAX_ASSETS) return { ok: false, error: `a script can have at most ${MAX_ASSETS} @require and @resource entries in all` };
   for (const u of meta.requires) {
     if (!/^https:\/\//.test(u) && !isLocalRequire(u)) return { ok: false, error: `@require needs an https URL or a lib/ path: ${u}` };
   }
@@ -120,6 +125,36 @@ export function parseHeader(code: string): ParseResult {
   }
   return { ok: true, meta };
 }
+
+// Why `next` can do more than `old`: new sites, grants, connects, loaded URLs, the page world, or a dropped @exclude, frames, run-at, match mode. [] = no wider.
+export function widens(old: Meta, next: Meta): string[] {
+  const added = (k: string, a: string[], b: string[]) => b.filter((x) => !a.includes(x)).map((x) => `new @${k} ${x}`);
+  const dropped = (k: string, a: string[], b: string[]) => a.filter((x) => !b.includes(x)).map((x) => `removed @${k} ${x}`);
+  return [
+    ...added('match', old.matches, next.matches),
+    ...added('include', [...old.includeGlobs, ...old.includeRegexes], [...next.includeGlobs, ...next.includeRegexes]),
+    ...dropped('exclude-match', old.excludeMatches, next.excludeMatches),
+    ...dropped('exclude', [...old.excludeGlobs, ...old.excludeRegexes], [...next.excludeGlobs, ...next.excludeRegexes]),
+    ...added('grant', old.grants, next.grants),
+    ...added('connect', old.connects, next.connects),
+    ...added('require', old.requires, next.requires),
+    ...added('resource', old.resources.map((r) => r.url), next.resources.map((r) => r.url)),
+    ...(next.world !== old.world ? [`@world ${next.world === 'MAIN' ? 'main' : 'user'}`] : []),
+    ...(next.allFrames && !old.allFrames ? ['now runs in frames'] : []),
+    ...(next.runAt !== old.runAt ? [`@run-at ${old.runAt} → ${next.runAt}`] : []),
+    ...(next.anyOf !== old.anyOf ? ['match rule changed (@include/@match combination)'] : []),
+  ];
+}
+// widens() on source code; a header that does not parse on either side counts as wider (cannot be compared).
+export function widensCode(oldCode: string, nextCode: string): string[] {
+  const a = parseHeader(oldCode), b = parseHeader(nextCode);
+  return a.ok && b.ok ? widens(a.meta, b.meta) : ['header does not parse'];
+}
+
+// Every URL a script pulls in at run time (@require, @resource), in header order.
+export const loadedUrls = (m: Meta): string[] => [...m.requires, ...m.resources.map((r) => r.url)];
+// What `now` lists that `was` did not.
+export const added = (was: string[], now: string[]): string[] => now.filter((x) => !was.includes(x));
 
 export function isValidId(id: string): boolean {
   return id.length <= 64 && /^[a-z0-9][a-z0-9-]*$/.test(id);
@@ -144,6 +179,14 @@ ${body}
 ${body}
   }).call(globalThis, signal, ${gm.names.map((n) => `s.${n}`).join(', ')}); })().catch(fail); })();`;
 }
+
+// For `userScripts.execute` (install/update): the same per-frame gate as a gated registration, since execute reaches frames the
+// script's @match never covered. One line, so the code's own lines (and its source map) keep their numbers.
+// Only the Rules fields are embedded: callers pass a whole ScriptInfo, whose code and versions must not reach the page.
+export const gateCode = (code: string, w: Rules) => {
+  const where: Rules = { matches: w.matches, excludeMatches: w.excludeMatches, includeGlobs: w.includeGlobs, excludeGlobs: w.excludeGlobs, includeRegexes: w.includeRegexes, excludeRegexes: w.excludeRegexes, anyOf: w.anyOf };
+  return `if ((${runsHere})(${JSON.stringify(where)}, location.href)) {${code}\n}`;
+};
 
 export function abortSnippet(id: string): string {
   return `globalThis.__da?.ac[${JSON.stringify(id)}]?.abort()`;

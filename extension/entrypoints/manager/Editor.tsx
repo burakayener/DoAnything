@@ -65,6 +65,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
   }, [files]);
   const anyDirty = dirty || !!files?.some((f) => libDirty(f.name));
   useEffect(() => onDirty(anyDirty), [anyDirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]); // gone (the script was deleted on disk): nothing is left to discard
 
   const disk = script?.code;
   // Disk changed (agent edit, or our own save): adopt it unless the draft has other local edits.
@@ -97,7 +98,7 @@ export function Editor({ script, scripts, initialSite, connected, onDirty, onSav
     const err = await send({ op: 'write', scriptId: id, code });
     setBusy(false);
     setError(err);
-    if (!err) onSaved(id);
+    if (!err && isNew) onSaved(id); // an existing script stays on its route; leave() would clear the dirty flag of unsaved lib/ tabs
   };
   const saveRef = useRef(save);
   saveRef.current = save;

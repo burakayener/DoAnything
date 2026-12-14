@@ -4,6 +4,7 @@ import path from 'node:path';
 import { APPS, installed, type App, type Found } from './apps.ts';
 import { readConfig, writeConfig } from './config.ts';
 import { connectBidi, openSession } from './bidi.ts';
+import { checkListener, lsofListeners } from './listener.ts';
 import { errMsg } from '../shared/error.ts';
 
 export interface Opts { app?: string; restart?: boolean; install?: string; port?: number; bin?: string; profile?: string }
@@ -13,6 +14,7 @@ export interface Deps {
   pids: (bin: string) => number[]; // processes whose executable is bin
   busy: (port: number) => Promise<boolean>; // something listens on the port
   remote: (port: number) => Promise<boolean>; // a sessionless session.status is answered
+  listeners: (port: number) => string; // raw `lsof -F` of the listeners on the port; throws when lsof cannot run
   spawn: (bin: string, args: string[]) => number | undefined;
   install: (port: number, app: string, xpi: string) => Promise<string>;
   run: (cmd: string, args: string[]) => void;
@@ -63,6 +65,7 @@ export const defaultDeps = (): Deps => ({
       try { await b.send('session.status', {}, 2000); return true; } finally { b.close(); }
     } catch { return false; }
   },
+  listeners: lsofListeners,
   spawn(bin, args) {
     const c = nodeSpawn(bin, args, { detached: true, stdio: 'ignore' });
     c.on('error', () => {});
@@ -103,11 +106,15 @@ export async function start(opts: Opts, d: Deps = defaultDeps()): Promise<void> 
   const first = opts.port ?? cfg[a.app]?.port ?? a.port;
   // A --profile browser is a separate instance (-no-remote), so the user's running one is not ours to look at.
   const running = () => (opts.profile ? [] : d.pids(a.bin));
+  // An answering port is only ours if the listener is the browser (spawned pid or its binary) and loopback-only.
+  const verify = (port: number, spawned?: number) => {
+    const e = checkListener(d.listeners(port), port, a.name, a.bin, [...(spawned ? [spawned] : []), ...running()]);
+    if (e) throw new Error(e);
+  };
 
   const platform = d.platform ?? process.platform;
   if (running().length) {
-    if (await d.remote(first)) d.log(`already running with remote control on port ${first}`);
-    else if (!opts.restart) throw new Error(`${a.name} is running without remote control: run "da start --restart" (tabs come back)`);
+    if (await d.remote(first)) { verify(first); d.log(`already running with remote control on port ${first}`); } else if (!opts.restart) throw new Error(`${a.name} is running without remote control: run "da start --restart" (tabs come back)`);
     else {
       d.log(`Quit ${a.name} (${platform === 'darwin' ? 'Cmd+Q' : 'Ctrl+Shift+Q'}); your tabs come back through Zen's session restore. Waiting…`);
       const limit = d.isTTY ? Infinity : 120_000;
@@ -119,12 +126,13 @@ export async function start(opts: Opts, d: Deps = defaultDeps()): Promise<void> 
   }
 
   let port = first;
-  if (!(await d.remote(first))) {
+  if (await d.remote(first)) { if (!running().length) verify(first); } else {
     while (await d.busy(port)) if (++port > first + 10) throw new Error(`no free port in ${first}..${first + 10}`);
-    d.spawn(a.bin, [...(opts.profile ? ['-no-remote', '-profile', opts.profile] : []), '--remote-debugging-port', String(port)]);
+    const pid = d.spawn(a.bin, [...(opts.profile ? ['-no-remote', '-profile', opts.profile] : []), '--remote-debugging-port', String(port)]);
     let up = false;
     for (let t = 0; t < 10_000 && !(up = await d.remote(port)); t += 250) await d.sleep(250);
     if (!up) throw new Error(`${a.name} did not open remote control on port ${port} within 10 s`);
+    verify(port, pid);
     d.log(`started ${a.name} with remote control on port ${port}`);
   }
   writeConfig({ ...readConfig(), [a.app]: { bin: a.bin, profileRoot: a.profileRoot, port } });

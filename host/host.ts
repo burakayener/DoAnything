@@ -3,7 +3,8 @@ import net from 'node:net';
 import { createFrameDecoder, encodeFrame } from '../shared/framing.ts';
 import { DEVTOOLS_OPS, EXTENSION_OPS } from '../shared/protocol.ts';
 import type { LocateResult, Push, ScriptFile } from '../shared/protocol.ts';
-import { MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
+import { gmAbort, gmChunk, gmFetch } from './gmfetch.ts';
+import { fitMessage, MAX_NATIVE_MESSAGE, withAssets } from './assets.ts';
 import * as store from './store.ts';
 import { lockedSync, syncConfigured } from './sync.ts';
 import { errMsg } from '../shared/error.ts';
@@ -33,7 +34,7 @@ driver.catch((e) => log('driver failed', e));
 let lastPushed = '';
 function push(): void {
   // Files are fetched only for scripts that are on: installing one turned off downloads nothing.
-  const scripts = store.list().map((s) => (s.enabled ? withAssets(s, safePush) : s));
+  const scripts = store.list().map((s) => fitMessage(s.enabled ? withAssets(s, safePush) : s));
   const key = JSON.stringify(scripts);
   if (key === lastPushed) return;
   lastPushed = key;
@@ -102,7 +103,9 @@ const libWatcher = fs.watch(store.libDir(), { recursive: true }, () => {
 libWatcher.on('error', (e) => log('lib watch error', e));
 
 // ---- requests from the extension ----
-function handleHostRequest(m: { id: number; op: string; name?: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number }): void {
+function handleHostRequest(m: { id: number; op: string; name?: string; scriptId?: string; code?: string; enabled?: boolean; startOff?: boolean; version?: number; key?: string; n?: number; req?: Parameters<typeof gmFetch>[1] }): void {
+  if (m.op === 'gmfetch')
+    return void gmFetch(String(m.key), m.req!).then((result) => send({ id: m.id, ok: true, result }), (e) => send({ id: m.id, ok: false, error: errMsg(e) }));
   try {
     let result: unknown = null;
     // Sent again as batched pushes: one reply holding every script and its files could pass the 1 MB message cap.
@@ -114,6 +117,8 @@ function handleHostRequest(m: { id: number; op: string; name?: string; scriptId?
     else if (m.op === 'remove') store.remove(String(m.scriptId));
     else if (m.op === 'useVersion') store.useVersion(String(m.scriptId), Number(m.version));
     else if (m.op === 'writeLib') store.writeLib(String(m.name), String(m.code));
+    else if (m.op === 'gmchunk') result = gmChunk(String(m.key), Number(m.n));
+    else if (m.op === 'gmabort') gmAbort(String(m.key));
     else throw new Error(`unknown op: ${m.op}`);
     send({ id: m.id, ok: true, result });
   } catch (e) {
@@ -260,6 +265,9 @@ process.stdin.on('data', (c: Buffer) => {
     shutdown();
   }
 });
+// Framing errors are caught above and shut down; anything else escaping (a bad HTTP reply, a stray rejection) is logged and survived.
+process.on('uncaughtException', (e) => log('uncaught', e));
+process.on('unhandledRejection', (e) => log('unhandled rejection', e));
 process.stdin.on('end', shutdown);
 process.stdin.on('error', shutdown);
 process.on('SIGTERM', shutdown);

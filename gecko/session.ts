@@ -3,7 +3,8 @@ import type { LocateResult } from '../shared/protocol.ts';
 import { createBidiConsole } from './console.ts';
 import { createBidiNetLog } from './netlog.ts';
 import { APPS, type App } from './apps.ts';
-import { portFor } from './config.ts';
+import { portFor, readConfig } from './config.ts';
+import { checkListener, lsofListeners } from './listener.ts';
 import { openSession, type Bidi, type BidiEvent } from './bidi.ts';
 import { errMsg } from '../shared/error.ts';
 
@@ -215,4 +216,10 @@ export function createGecko(open: () => Promise<Opened>) {
 }
 export type Gecko = ReturnType<typeof createGecko>;
 
-export const geckoFor = (app: App): Gecko => createGecko(() => openSession(`ws://127.0.0.1:${portFor(app)}/session`, APPS[app].name));
+export const geckoFor = (app: App): Gecko => createGecko(async () => {
+  const cfg = readConfig(), port = portFor(app, cfg), bin = cfg[app]?.bin;
+  // Only the port recorded by `da start` is checked against its recorded binary; a hand-set port has none to compare.
+  const e = bin && checkListener(lsofListeners(port), port, APPS[app].name, bin, []);
+  if (e) throw new Error(e);
+  return openSession(`ws://127.0.0.1:${port}/session`, APPS[app].name);
+});

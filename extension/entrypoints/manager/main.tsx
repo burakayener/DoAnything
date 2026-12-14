@@ -3,11 +3,14 @@ import { createRoot } from 'react-dom/client';
 import '~/assets/tailwind.css';
 import { send, useStatus, useUpdates } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, ReviewChip, Sites, ThemeToggle, Toggle } from '~/components/ui';
-import { isEverySite, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
+import { isEverySite, isValidPattern, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
+import { SITE_URL } from '../../../shared/constants.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
 import { Install } from './Install';
+
+const DOCS = `${SITE_URL}/docs/`;
 
 // Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>, #/install?url=<userscript URL>.
 function parse(hash: string) {
@@ -55,6 +58,7 @@ function App() {
   const toggle = async (s: ScriptInfo, enabled: boolean) => setActionError(await send({ op: 'setEnabled', scriptId: s.id, enabled }));
   const listView = route.view === 'scripts' || route.view === 'sites';
   const script = route.view === 'script' ? (scripts.find((s) => s.id === route.id) ?? null) : null;
+  if (script && justSaved.current === script.id) justSaved.current = null; // the push arrived: a later delete shows "gone"
 
   return (
     <div className="flex min-h-screen flex-col text-ink">
@@ -133,6 +137,14 @@ function App() {
             />
           ))}
       </div>
+
+      <footer>
+        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-end px-4 text-sm sm:px-6">
+          <a href={DOCS} target="_blank" rel="noreferrer" className="link text-muted">
+            Docs
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }
@@ -230,7 +242,8 @@ function ScriptList({ scripts, connected, toggle, q }: { scripts: ScriptInfo[]; 
 // Every site a script names, with every script that runs there, so two scripts fighting over one page show up side by side.
 function SiteList({ scripts, connected, toggle, skip }: { scripts: ScriptInfo[]; connected: boolean; toggle: (s: ScriptInfo, v: boolean) => void; skip: (s: ScriptInfo, site: string) => void }) {
   const bySite = new Map<string, string>();
-  for (const s of scripts) for (const m of s.matches) if (!bySite.has(siteLabel(m))) bySite.set(siteLabel(m), m);
+  // shownSites: an @include-only script's matches are a stand-in *://*/*; its globs are where it runs (regexes name no site)
+  for (const s of scripts) for (const m of shownSites(s).matches.filter(isValidPattern)) if (!bySite.has(siteLabel(m))) bySite.set(siteLabel(m), m);
   const rows = [...bySite]
     .sort(([a, pa], [b, pb]) => +isEverySite(pb) - +isEverySite(pa) || a.localeCompare(b))
     .map(([label, p]) => ({ label, p, list: scripts.filter((s) => (isEverySite(p) ? shownSites(s).matches.some(isEverySite) : runsOn(shownSites(s), p))) }));
@@ -274,7 +287,7 @@ function SiteList({ scripts, connected, toggle, skip }: { scripts: ScriptInfo[];
                             <a href={scriptHref(s)} className={`link min-w-0 flex-1 truncate ${s.enabled ? '' : 'text-muted'}`}>
                               {s.name}
                             </a>
-                            {!isEverySite(p) && (s.matches.length > 1 || s.matches.some(isEverySite)) && (
+                            {!isEverySite(p) && (shownSites(s).matches.length > 1 || shownSites(s).matches.some(isEverySite)) && (
                               <Button quiet disabled={!connected} onClick={() => skip(s, p)} aria-label={`Skip ${label} for ${s.name}`}>
                                 Skip here
                               </Button>

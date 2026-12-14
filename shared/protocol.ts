@@ -6,6 +6,15 @@ export function capResult(value: unknown, cap = EVAL_RESULT_CAP): unknown {
   if (s.length <= cap) return value;
   return `${s.slice(0, cap)}...[truncated: result was ${s.length} chars, cap ${cap}]`;
 }
+// A devtools op result (HAR, PNG data URL, text) is never cut mid-way: that would hand `da` a broken file. Over the cap it is an error.
+// 32 MB: half of MAX_FRAME (64 MB), so JSON escaping cannot push a frame over; ~10x a large HAR or full-page PNG.
+export const OP_RESULT_MAX = 32 * 1024 * 1024;
+export function limitOpResult(value: unknown, max = OP_RESULT_MAX): unknown {
+  const s = JSON.stringify(value);
+  const n = s === undefined ? 0 : new TextEncoder().encode(s).length; // bytes, not UTF-16 units: the frame cap is in bytes
+  if (n > max) throw new Error(`result too large: ${Math.round(n / 1048576)} MB, the limit is ${Math.round(max / 1048576)} MB (nothing was truncated; narrow the request)`);
+  return value;
+}
 export const REQUEST_TIMEOUT_MS = 10_000;
 // How long a debugger/session stays attached when idle: after a one-shot command, and while watching (net, console).
 export const ONE_SHOT_MS = 2 * 60_000;
@@ -27,10 +36,10 @@ export type ExtensionRequest =
   | { id: number; op: 'close'; tab: Tab }
   | { id: number; op: 'watch'; tab: Tab; reload?: boolean }
   | { id: number; op: 'unwatch'; tab: Tab }
-  | { id: number; op: 'net'; tab: Tab; all?: boolean; grep?: string; json?: boolean }
+  | { id: number; op: 'net'; tab: Tab; all?: boolean; grep?: string; json?: boolean; raw?: boolean }
   | { id: number; op: 'req'; tab: Tab; n: number; raw?: boolean }
   | { id: number; op: 'har'; tab: Tab; raw?: boolean }
-  | { id: number; op: 'console'; tab: Tab; clear?: boolean }
+  | { id: number; op: 'console'; tab: Tab; clear?: boolean; raw?: boolean }
   | { id: number; op: 'inspect'; tab: Tab }
   | { id: number; op: 'listeners'; tab: Tab; selector: string; ancestors?: boolean }
   | { id: number; op: 'ax'; tab: Tab; selector?: string }
@@ -59,8 +68,17 @@ export const EXTENSION_OPS = [
   'tabs', 'eval', 'open', 'close', ...DEVTOOLS_OPS, 'status',
 ] as const satisfies readonly ExtensionRequest['op'][];
 
+// GM_xmlhttpRequest allowed only by `@connect *`: the host fetches it. `gmfetch` answers with the head and the number
+// of chunks; the body (base64, GM_CHUNK raw bytes each, under Chrome's 1 MB host->extension cap) is pulled with `gmchunk`.
+export type GmFetchReq = { method: string; url: string; headers: [string, string][]; body?: { text?: string; b64?: string }; timeout: number };
+export type GmFetchResult = { status: number; statusText: string; finalUrl: string; headers: string; mime: string; chunks: number };
+export const GM_CHUNK = 589_824; // a multiple of 3, so chunks' base64 strings concatenate
+
 // extension -> host
 export type HostRequest =
+  | { id: number; op: 'gmfetch'; key: string; req: GmFetchReq }
+  | { id: number; op: 'gmchunk'; key: string; n: number }
+  | { id: number; op: 'gmabort'; key: string }
   | { id: number; op: 'resend' }
   | { id: number; op: 'write'; scriptId: string; code: string; startOff?: boolean }
   | { id: number; op: 'setEnabled'; scriptId: string; enabled: boolean }

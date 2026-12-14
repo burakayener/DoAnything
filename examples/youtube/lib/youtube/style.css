@@ -1,13 +1,8 @@
-// The look: one <style> element with every rule, drawn with YouTube's own colour variables so it follows its light and dark
-// themes. In order: the button and its progress ring, the colour tokens, the dialog, the quality picker (a customizable
-// <select>: appearance: base-select), the buttons, the part picker (film strip, blue frame, two range handles), the times,
-// the footer, the progress bar, the toast. NS, ICON and CLOSE are the SVG data of the button's icon and the close button.
-const NS = 'http://www.w3.org/2000/svg';
-const ICON = 'M12 2a1 1 0 00-1 1v11.586l-4.293-4.293a1 1 0 10-1.414 1.414L12 18.414l6.707-6.707a1 1 0 10-1.414-1.414L13 14.586V3a1 1 0 00-1-1Zm7 18H5a1 1 0 000 2h14a1 1 0 000-2Z';
-const CLOSE = 'm12.71 12 8.15 8.15-.71.71L12 12.71l-8.15 8.15-.71-.71L11.29 12 3.15 3.85l.71-.71L12 11.29l8.15-8.15.71.71L12.71 12z';
-
-const css = document.createElement('style');
-css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (locked: the host page's tokens, light and dark) · states: 8 · contrast: pass · v2.0.0 */
+/* The look of the Download button and its dialog, drawn with YouTube's own colour variables so it follows its light and dark
+   themes. In order: the button and its progress ring, the colour tokens, the dialog, the quality picker (a customizable
+   <select>: appearance: base-select), the buttons, the part picker (film strip, blue frame, two range handles), the times,
+   the footer, the progress bar, the toast. DoAnything adds it to the page as a <style> and takes it off when the script stops. */
+/* Hallmark · component: dialog · theme: YouTube's own (locked: the host page's tokens, light and dark) · states: 8 · contrast: pass · v2.0.0 */
 /* waive 48 on .da-ring: the ring is kept as the owner asked, untouched */
 /* waive 7b on .shot span: YouTube's own time badge is pure white on a dark scrim */
 /* critique: one idea, the part picker drawn like YouTube's clip selection; everything else stays quiet YouTube chrome */
@@ -15,6 +10,7 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dl .da-ring { position: absolute; inset: -2px; width: 44px; height: 44px; pointer-events: none; transform: rotate(-90deg); display: none; }
 .da-dl.busy .da-ring { display: block; }
 .da-dl.short { margin: 0; }
+.da-dl.live { display: none; } /* a live stream: nothing to download */
 .da-dl.short .da-ring { inset: -2px auto auto calc(50% - 26px); width: 52px; height: 52px; } /* Shorts buttons are 48px */
 .da-ring circle { fill: none; stroke: var(--yt-spec-call-to-action, #3ea6ff); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray .3s; }
 /* YouTube defines --yt-sys-color-baseline-* on html and swaps them with html[dark]; the fallbacks are its dark values */
@@ -44,7 +40,6 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
 .da-dlg h2 { flex: 1; margin: 0; font: 500 20px/28px var(--da-font); text-wrap: balance; }
 .da-dlg .sub { color: var(--da-fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.da-dlg .lbl { margin: 24px 0 12px; font-size: 16px; line-height: 22px; font-weight: 500; }
 .da-dlg .quality { display: flex; flex-wrap: wrap; gap: 8px; }
 .da-dlg .pick, .da-dlg .pick::picker(select) { appearance: base-select; }
 .da-dlg .pick { box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 32px; min-width: 112px; padding: 0 8px 0 12px; border: 0; border-radius: 8px;
@@ -78,8 +73,9 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .sub + .range { margin-top: 24px; } /* no preview frame */
 .da-dlg .range .track { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--da-chip); }
 .da-dlg .shot { position: relative; margin: 24px auto 12px; border-radius: 8px; background-color: var(--da-chip); background-repeat: no-repeat; }
-.da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s; }
+.da-dlg .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity .15s, filter .15s; }
 .da-dlg .shot video.on { opacity: 1; }
+.da-dlg .shot video.old { filter: brightness(.6); } /* the last frame, while the one for the handle loads */
 .da-dlg .shot span { position: absolute; right: 8px; bottom: 8px; padding: 1px 4px; border-radius: 4px; background: var(--da-dim); color: var(--da-on-dim);
   font-size: 12px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .da-dlg .film { display: flex; height: 100%; }
@@ -110,5 +106,4 @@ css.textContent = `/* Hallmark · component: dialog · theme: YouTube's own (loc
 .da-dlg .bar i { display: block; height: 100%; background: var(--da-cta); transform: scaleX(0); transform-origin: left; transition: transform .3s; }
 @media (prefers-reduced-motion: reduce) { .da-dlg *, .da-dlg *::-webkit-slider-thumb { transition: none; } }
 .da-toast { position: fixed; z-index: 2300; left: 24px; bottom: 24px; padding: 12px 16px; border-radius: 8px; max-width: 480px;
-  background: var(--da-inv-bg); color: var(--da-inv-fg); font: 400 14px/20px var(--da-font); }`;
-document.documentElement.append(css);
+  background: var(--da-inv-bg); color: var(--da-inv-fg); font: 400 14px/20px var(--da-font); }

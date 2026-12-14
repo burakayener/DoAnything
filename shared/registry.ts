@@ -25,14 +25,22 @@ export type Status = { connected: boolean; lastError: string | null; userScripts
 // Collects `scripts` messages; returns the full list when the final (non-partial) one arrives.
 export function createPushMerger() {
   let acc = new Map<string, ScriptFile>();
-  return (push: { scripts: ScriptFile[]; partial?: boolean }): ScriptFile[] | null => {
+  const add = (push: { scripts: ScriptFile[]; partial?: boolean }): ScriptFile[] | null => {
     for (const s of push.scripts) acc.set(s.id, s);
     if (push.partial) return null;
     const all = [...acc.values()];
     acc = new Map();
     return all;
   };
+  // Drops an unfinished push (host gone mid-push) so its entries cannot merge into the next one.
+  return Object.assign(add, { reset: () => void (acc = new Map()) });
 }
+
+// `@require *.css`: a stylesheet, added to the page as a <style> where the script runs (like a manifest's `css` list) and
+// taken off when the script stops. A template literal keeps its lines, so the source map still lines up.
+const asStyle = (css: string) =>
+  `{ const style = document.createElement('style'); style.textContent = \`${css.replace(/\\|`|\$\{/g, (c) => '\\' + c)}\`;
+(document.head ?? document.documentElement).append(style); signal.addEventListener('abort', () => style.remove()); }`;
 
 // `token(id)`: the secret a granted script proves itself with (background.ts). Only scripts with @grant get the GM runtime.
 export function buildState(files: ScriptFile[], token: (id: string) => string = () => ''): { regs: Reg[]; infos: ScriptInfo[] } {
@@ -42,7 +50,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
     const p = parseHeader(f.code);
     if (!p.ok || f.error) {
       const m = p.ok ? p.meta : null;
-      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: p.ok ? f.error : p.error, versions: f.versions });
+      infos.push({ id: f.id, name: m?.name || f.id, enabled: f.enabled, code: f.code, matches: m?.matches ?? [], excludeMatches: m?.excludeMatches ?? [], error: f.error ?? (p.ok ? undefined : p.error), versions: f.versions }); // f.error: the host's (a script too large has no code)
       continue;
     }
     const m = p.meta;
@@ -55,6 +63,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
             token: ext ? token(f.id) : '',
             grants: m.grants,
             resources: f.resources ?? {},
+            page: m.world === 'MAIN',
             info: {
               scriptHandler: 'DoAnything',
               script: { name: m.name, namespace: m.namespace, version: m.version, description: m.description, matches: m.matches, includes: [...m.includeGlobs, ...m.includeRegexes], excludes: [...m.excludeGlobs, ...m.excludeRegexes], grant: m.grants, resources: m.resources },
@@ -70,6 +79,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
     if (f.enabled) {
       // Regexes and @match-or-@include cannot be narrowed by Chrome: the wrapper decides (anyOf also registers broadly).
       const gated = m.anyOf || m.excludeRegexes.length > 0;
+      const reqs = (f.requires ?? []).map((c, i) => (/\.css$/.test(m.requires[i] ?? '') ? asStyle(c) : c));
       const where = gated ? { matches: m.matches, excludeMatches: m.excludeMatches, includeGlobs: m.includeGlobs, excludeGlobs: m.excludeGlobs, includeRegexes: m.includeRegexes, excludeRegexes: m.excludeRegexes, anyOf: m.anyOf } : undefined;
       regs.push({
         id: f.id,
@@ -84,7 +94,7 @@ export function buildState(files: ScriptFile[], token: (id: string) => string = 
         ...(ext ? { worldId: f.id } : {}),
         // @require code sits in the wrapper, in the body's scope like Tampermonkey: it sees `signal` and GM_*, adds no
         // globals to the page, and never runs where the gate says no.
-        js: [{ code: withSourceMap(f.id, wrapScript(f.id, [...(f.requires ?? []), f.code].join('\n;\n'), gm, where), [...m.requires.map((name, i) => ({ name, code: f.requires?.[i] ?? '' })), { name: `${f.id}.user.js`, code: f.code }]) }],
+        js: [{ code: withSourceMap(f.id, wrapScript(f.id, [...reqs, f.code].join('\n;\n'), gm, where), [...m.requires.map((name, i) => ({ name, code: reqs[i] ?? '' })), { name: `${f.id}.user.js`, code: f.code }]) }],
       });
     }
   }

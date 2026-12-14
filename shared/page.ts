@@ -23,6 +23,7 @@ export function frameUrls(t: any): string[] {
 export const keyList = (name: string, k: string[] | null) => `${name}: ${k === null ? '(blocked)' : `${k.length}${k.length ? ` ${k.slice(0, 100).join(', ')}${k.length > 100 ? ', …' : ''}` : ''}`}`;
 
 export type Script = { id: string; url: string; length?: number; endLine: number; sourceMapURL?: string };
+export const MAX_SOURCE = 16 * 1024 * 1024;
 export const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated` : s);
 export const sourceLine = (sc: Script) => `${sc.id}  ${sc.url || '(inline)'}  ${sc.length ?? (sc.url ? '?' : `${sc.endLine + 1} lines`)}${sc.sourceMapURL ? `  map ${sc.sourceMapURL}` : ''}`;
 
@@ -54,11 +55,14 @@ export function pickScript<T extends Script>(all: T[], query: string): T {
 
 // `da source` output for a script's text: --grep matches, or the --lines a:b window (default 1:200).
 export function readSource(src: string, grep?: string, range?: string): string {
-  if (grep) return cap(grepSource(src, new RegExp(grep)));
+  const cut = src.length > MAX_SOURCE;
+  if (cut) src = src.slice(0, MAX_SOURCE); // a page-made script can be huge: bound before split/regex
+  const note = cut ? `\n... source truncated at ${MAX_SOURCE / 1048576} MB` : '';
+  if (grep) return cap(grepSource(src, new RegExp(grep))) + note;
   const m = range ? /^(\d+):(\d+)$/.exec(range) : null;
   if (range && !m) throw new Error('--lines must look like a:b');
   const [a, b] = m ? [Number(m[1]), Number(m[2])] : [1, 200];
-  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n'));
+  return cap(src.split('\n').slice(Math.max(0, a - 1), b).map((l, i) => `${a + i}: ${l}`).join('\n')) + note;
 }
 
 type PageInfo = { url: string; title: string; local: string[] | null; session: string[] | null; res: Record<string, number>; sw: string[]; mcp: string[] | null };
@@ -118,4 +122,18 @@ export function waitExpression(selector: string, ms: number): string {
       timer = setTimeout(() => done(false), ${ms});
     } catch (e) { reject(e); }
   })`;
+}
+
+// A tab string is a host, optionally with a path prefix (no scheme, query or fragment). The host must be the tab's
+// host or a parent domain of it, so `bank.com` never matches `evil.example/?x=bank.com` or `bank.com.evil.example`.
+export function tabMatches(url: string | undefined, query: string): boolean {
+  let u: URL;
+  try { u = new URL(url ?? ''); } catch { return false; }
+  const q = query.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').toLowerCase();
+  const i = q.indexOf('/');
+  const qh = i < 0 ? q : q.slice(0, i);
+  const m = /^(.*?)(?::(\d+))?$/.exec(qh)!;
+  const h = u.hostname.toLowerCase(), qn = m[1], path = u.pathname.toLowerCase(), pre = i < 0 ? '/' : q.slice(i);
+  if (!qn || !(h === qn || h.endsWith('.' + qn)) || (m[2] && m[2] !== (u.port || (u.protocol === 'https:' ? '443' : u.protocol === 'http:' ? '80' : '')))) return false;
+  return path.startsWith(pre) && (pre.endsWith('/') || path.length === pre.length || path[pre.length] === '/');
 }

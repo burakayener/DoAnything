@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { resolvedTheme, setTheme } from './theme.ts';
 import { send } from './api.ts';
@@ -65,12 +65,18 @@ export function Connection({ connected }: { connected: boolean }) {
 }
 
 // One icon button: shows where a click takes you. Until it is pressed the page follows the system.
+// Follows <html data-theme>, which theme.ts also changes on a system switch or a choice made in another page.
+const onThemeChange = (f: () => void) => {
+  const mo = new MutationObserver(f);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => mo.disconnect();
+};
 export function ThemeToggle() {
-  const [theme, set] = useState(resolvedTheme);
+  const theme = useSyncExternalStore(onThemeChange, resolvedTheme);
   const next = theme === 'light' ? 'dark' : 'light';
   const label = `Switch to ${next} theme`;
   return (
-    <button type="button" aria-label={label} title={label} onClick={() => (setTheme(next), set(next))} className="btn btn--quiet btn--icon">
+    <button type="button" aria-label={label} title={label} onClick={() => setTheme(next)} className="btn btn--quiet btn--icon">
       <Icon d={next === 'dark' ? ICON.moon : ICON.sun} />
     </button>
   );

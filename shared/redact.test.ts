@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { redactHeaders } from './redact.ts';
+import { redactHeaders, redactUrl } from './redact.ts';
 
 test('redacts exact names case-insensitively and by substring', () => {
   const r = redactHeaders({
@@ -17,4 +17,41 @@ test('redacts exact names case-insensitively and by substring', () => {
 test('raw disables redaction; undefined ok', () => {
   assert.equal(redactHeaders({ Authorization: 'x' }, true).Authorization, 'x');
   assert.deepEqual(redactHeaders(undefined), {});
+});
+
+test('sensitive header names added', () => {
+  const r = redactHeaders({ 'Api-Key': 'a', ApiKey: 'b', 'X-Goog-Api-Key': 'c', 'Sec-WebSocket-Protocol': 'd', 'X-Signature': 'e', 'Keep-Alive': 'timeout=5', 'Access-Control-Allow-Credentials': 'true', 'Key-Id': 'pub' });
+  for (const k of ['Api-Key', 'ApiKey', 'X-Goog-Api-Key', 'Sec-WebSocket-Protocol', 'X-Signature']) assert.match(r[k]!, /^<redacted/, k);
+  assert.deepEqual([r['Keep-Alive'], r['Access-Control-Allow-Credentials'], r['Key-Id']], ['timeout=5', 'true', 'pub']);
+});
+
+test('redactUrl masks sensitive params only, never throws', () => {
+  assert.equal(redactUrl('https://a.com/cb?code=abcdefghijkl&x=1&Access_Token=zz#id_token=q'), 'https://a.com/cb?code=<redacted 12 chars>&x=1&Access_Token=<redacted 2 chars>#id_token=<redacted 1 chars>');
+  assert.equal(redactUrl('/rel?author=me&sig=ab'), '/rel?author=<redacted 2 chars>&sig=<redacted 2 chars>');
+  assert.equal(redactUrl('https://a.com/x?token=t', true), 'https://a.com/x?token=t');
+  for (const u of ['', 'not a url', '?%E0=1', 'http://[::1', 'a=b=c&token=']) redactUrl(u);
+  assert.equal(redactUrl('?%74oken=abc'), '?%74oken=<redacted 3 chars>');
+});
+
+test('redactUrl: nested URL values, userinfo, new names', () => {
+  for (const u of ['https://a/?redirect=https://y/?token=abc', 'https://a/?next=https://y/%3Ftoken%3Dabc']) assert.doesNotMatch(redactUrl(u), /abc/, u);
+  assert.equal(redactUrl('https://a/?next=https://y/ok&x=1'), 'https://a/?next=https://y/ok&x=1');
+  assert.equal(redactUrl('https://user:pw@h.com/p?a=1'), 'https://<redacted>@h.com/p?a=1');
+  assert.equal(redactUrl('https://user:pw@h.com/', true), 'https://user:pw@h.com/');
+  for (const n of ['pass', 'pin', 'ticket', 'access']) assert.match(redactUrl(`/x?${n}=v`), /redacted/, n);
+  assert.equal(redactUrl('/x?passenger=1&pinned=2'), '/x?passenger=1&pinned=2');
+});
+
+test('redactHeaders: url-valued headers go through redactUrl, raw skips', () => {
+  const h = { Location: 'https://a/cb?code=zzz', Referer: 'https://u:p@a/?token=t', 'Content-Location': '/x?sig=1', Refresh: '0; url=/y?key=k' };
+  for (const v of Object.values(redactHeaders(h))) assert.match(v, /redacted/);
+  assert.equal(redactHeaders(h, true).Location, h.Location);
+});
+
+test('redactUrl: *_key/*-key, totp, refresh; keyword/monkey/keys/hotkey stay; last @ in userinfo', () => {
+  for (const n of ['access_key', 'private_key', 'client-key', 'totp', 'refresh']) assert.match(redactUrl(`/p?${n}=abc`), /<redacted 3 chars>/, n);
+  for (const n of ['keyword', 'monkey', 'keys', 'hotkey']) assert.equal(redactUrl(`/p?${n}=abc`), `/p?${n}=abc`, n);
+  assert.equal(redactUrl('https://u:p@ss@h/'), 'https://<redacted>@h/');
+  assert.equal(redactUrl('//user:pw@host/p'), '//<redacted>@host/p');
+  assert.equal(redactUrl('https://h/a@b'), 'https://h/a@b');
 });

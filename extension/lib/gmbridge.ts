@@ -1,13 +1,14 @@
-import { connectAllows } from '../../shared/gm.ts';
+import { connectVia } from '../../shared/gm.ts';
 import { errMsg } from '../../shared/error.ts';
+import type { GmFetchReq, GmFetchResult } from '../../shared/protocol.ts';
 import type { Status } from '../../shared/registry.ts';
 import { isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
-import { fetchBlobUrl } from './gmfetch.ts';
+import { blobUrlFromB64, dispositionFromHeaders, fetchBlobUrl, launchableName } from './gmfetch.ts';
 
 // GM_* API for granted scripts: tokens, values, xhr, download, notifications. Must run synchronously at worker start.
 // `getScripts` is the current script list a call is checked against.
-export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
+export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostRequest: (msg: Record<string, unknown>, ms?: number) => Promise<unknown>) {
   // ---- GM tokens: a script proves which script it is with HMAC(secret, id), baked into its own world's code ----
   let secret: Promise<CryptoKey> | undefined;
   const key = () =>
@@ -38,22 +39,38 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
   };
   const pageHost = (sender: chrome.runtime.MessageSender) => {
     try {
-      return new URL(sender.url ?? sender.tab?.url ?? '').hostname;
+      return new URL(sender.url ?? sender.tab?.url ?? '').host;
     } catch {
       return '';
     }
   };
   const reach = (meta: Meta, url: URL, sender: chrome.runtime.MessageSender) => {
-    if (!connectAllows(meta.connects, url.hostname, pageHost(sender))) throw new Error(`@connect does not allow ${url.hostname}; add // @connect ${url.hostname}`);
+    const via = connectVia(meta.connects, url.host, pageHost(sender));
+    if (!via) throw new Error(`@connect does not allow ${url.host}; add // @connect ${url.hostname}`);
+    return via;
   };
+  // A request allowed only by `*` is made by the native host (it checks the address it connects to; no cookies).
+  // The body comes back in pieces under the native message cap; the pieces' base64 strings just concatenate.
+  async function viaHost(req: GmFetchReq, ac: AbortController) {
+    const key = crypto.randomUUID();
+    const stop = new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => (void hostRequest({ op: 'gmabort', key }).catch(() => {}), no(ac.signal.reason)), { once: true }));
+    const ask = (msg: Record<string, unknown>, ms?: number) => Promise.race([hostRequest({ key, ...msg }, ms), stop]);
+    const r = (await ask({ op: 'gmfetch', req }, 130_000)) as GmFetchResult;
+    let b64 = '';
+    for (let n = 0; n < r.chunks; n++) b64 += (await ask({ op: 'gmchunk', n })) as string;
+    return { status: r.status, statusText: r.statusText, finalUrl: r.finalUrl, headers: r.headers, mime: r.mime, b64 };
+  }
   let valueChain: Promise<unknown> = Promise.resolve();
-  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) =>
-    (valueChain = valueChain.then(async () => {
+  const editValues = (id: string, fn: (v: Record<string, unknown>) => void) => {
+    const job = valueChain.then(async () => {
       const k = 'gm:' + id;
-      const v = ((await chrome.storage.local.get(k))[k] ?? {}) as Record<string, unknown>;
+      const v = Object.assign(Object.create(null), (await chrome.storage.local.get(k))[k]) as Record<string, unknown>; // null prototype so '__proto__' is a plain key
       fn(v);
       await chrome.storage.local.set({ [k]: v });
-    }));
+    });
+    valueChain = job.catch(() => {}); // one failed write (storage full) must not fail every later one
+    return job;
+  };
   // Open value ports per script id; a port is stored only after the same id+token check as a GM call.
   const valuePorts = new Map<string, Set<chrome.runtime.Port>>();
   const VALUE_GRANTS = ['getValue', 'setValue', 'deleteValue', 'listValues', 'addValueChangeListener', 'removeValueChangeListener'];
@@ -97,16 +114,18 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
   // GM_download fetches in the offscreen document (see entrypoints/offscreen), which hands back a blob URL.
   // Gecko has no offscreen document: its event page has a DOM and fetches itself.
   let creating: Promise<void> | null = null;
-  async function offscreenFetch(href: string): Promise<{ url: string; name: string }> {
-    if (import.meta.env.FIREFOX) return fetchBlobUrl(href);
+  // `host` set: the bytes came from the native host (@connect * only), so the document just makes the blob.
+  async function offscreenFetch(href: string, host?: { b64: string; mime: string; headers: string }): Promise<{ url: string; name: string }> {
+    const name = host ? dispositionFromHeaders(host.headers) : '';
+    if (import.meta.env.FIREFOX) return host ? { url: blobUrlFromB64(host.b64), name } : fetchBlobUrl(href);
     // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
     if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
       await (creating ??= chrome.offscreen
         .createDocument({ url: '/offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS], justification: 'Save GM_download files fetched without following redirects' })
         .finally(() => (creating = null)));
-    const r = await chrome.runtime.sendMessage({ op: 'offscreen:fetch', url: href });
+    const r = await chrome.runtime.sendMessage(host ? { op: 'offscreen:blob', b64: host.b64 } : { op: 'offscreen:fetch', url: href });
     if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
-    return r;
+    return host ? { url: r.url, name } : r;
   }
   const revokeBlob = (url: string) => (import.meta.env.FIREFOX ? URL.revokeObjectURL(url) : void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {}));
   // A blob is read while the download runs, which can wait on a Save As dialog: free it only once the download ends.
@@ -146,12 +165,22 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
       case 'download': {
         need('download');
         const url = httpUrl(m.url);
-        reach(meta, url, sender);
-        const blob = await offscreenFetch(url.href);
+        const via = reach(meta, url, sender);
+        let blob;
+        if (via === 'host') {
+          // No cookies, private addresses refused, redirects not followed, size capped: all in the host's gmfetch.
+          const r = await viaHost({ method: 'GET', url: url.href, headers: [], timeout: 0 }, new AbortController());
+          if (r.status < 200 || r.status > 299) throw new Error(`HTTP ${r.status}`);
+          blob = await offscreenFetch(url.href, r);
+        } else blob = await offscreenFetch(url.href);
         // A bare file name: the downloads API refuses paths that climb out of the folder anyway. A blob URL has no
         // name of its own: the script's, else the server's, else the URL's last path segment.
         const name = String(m.name || blob.name || safeDecode(url.pathname.split('/').pop() ?? ''));
         const filename = [...(name.split(/[\\/]/).pop()!.replace(/^\.+/, '').replace(/[<>:"|?*\x00-\x1f]/g, '_') || 'download')].slice(0, 150).join('');
+        if (launchableName(filename)) {
+          revokeBlob(blob.url);
+          throw new Error(`GM_download will not save ${filename}: executable and launchable file types are refused`);
+        }
         try {
           return void (await chrome.downloads.download({ url: blob.url, filename }));
         } catch (e) {
@@ -166,12 +195,14 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
         need('xmlhttpRequest', 'xmlHttpRequest');
         const q = m.req ?? {};
         const url = httpUrl(q.url);
-        reach(meta, url, sender);
+        const via = reach(meta, url, sender);
         const ac = new AbortController();
         const key = `${m.id}\0${String(m.rid)}`;
         inflight.set(key, ac);
         const timer = q.timeout > 0 ? setTimeout(() => ac.abort(new Error('timed out')), Math.min(q.timeout, 120_000)) : undefined;
         try {
+          if (via === 'host')
+            return await viaHost({ method: String(q.method || 'GET'), url: url.href, headers: Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)]), body: q.body, timeout: Number(q.timeout) || 0 }, ac);
           const body = q.body?.b64 != null ? Uint8Array.from(atob(q.body.b64), (c) => c.charCodeAt(0)) : q.body?.text;
           const headers = Object.entries((q.headers ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)] as [string, string]);
           // A redirect would carry the request, cookies and all, to a host never checked (a worker cannot read where it
@@ -179,8 +210,19 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
           const r = await fetch(url, { method: String(q.method || 'GET'), headers, body, credentials: q.anonymous ? 'omit' : 'include', signal: ac.signal, redirect: 'error' }).catch((e) => {
             throw ac.signal.aborted ? e : new Error(`request failed (redirects are not followed): ${errMsg(e)}`);
           });
-          const buf = new Uint8Array(await r.arrayBuffer());
-          if (buf.length > MAX_BODY) throw new Error(`response is over ${MAX_BODY} bytes`);
+          // read in pieces and stop past MAX_BODY, so a huge answer never sits whole in the worker's memory
+          const parts: Uint8Array<ArrayBuffer>[] = [];
+          let n = 0;
+          for (const rd = r.body?.getReader(); rd; ) {
+            const { done, value } = await rd.read();
+            if (done) break;
+            if ((n += value.length) > MAX_BODY) {
+              void rd.cancel().catch(() => {});
+              throw new Error(`response is over ${MAX_BODY} bytes`);
+            }
+            parts.push(value);
+          }
+          const buf = new Uint8Array(await new Blob(parts).arrayBuffer());
           return { status: r.status, statusText: r.statusText, finalUrl: r.url, headers: [...r.headers].map(([k, v]) => `${k}: ${v}`).join('\r\n'), mime: r.headers.get('content-type') ?? '', b64: b64(buf) };
         } catch (e) {
           throw ac.signal.aborted ? ac.signal.reason : e;

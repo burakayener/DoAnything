@@ -88,16 +88,17 @@ async function* umpStream(body) { // ump() over a response as it arrives; leavin
   console.assert(got.join(' ') === '1:7,8 3:9', 'youtube-sabr: umpStream');
 })();
 // b64u: base64url to bytes; rnd: a random id like the player's cpn (client playback nonce); key: bytes as a string, for Map keys
+// (sleep is in ui.js)
 const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[x & 63]).join('');
 const key = (u) => String.fromCharCode(...u);
-const sleep = (ms, sig) => new Promise((ok, no) => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); no(sig.reason); }, { once: true }); });
 
 // Capture: the player's own SABR requests (hover previews on other pages send them too), keyed by the video's ustreamer config
 // (body field 5), which the player response carries as well. Bounded, newest last.
 // window.fetch is replaced by hook(): every request goes through unchanged, but from a SABR POST (its URL has sabr=1) it copies
 // the URL (without the per-request cpn, cver, rn and alr) and the PO token in the body. `mine` marks our own requests, skipped.
 const caps = new Map(), mine = new WeakSet(), nativeFetch = window.fetch;
+const bare = (url) => { ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k)); return url; }; // the per-request parameters, which sabr() sets
 const hook = function (input, init) { // fetch(Request) or fetch(url, { method, body })
   try {
     const rq = input instanceof Request, href = rq ? input.url : String(input);
@@ -105,13 +106,12 @@ const hook = function (input, init) { // fetch(Request) or fetch(url, { method, 
     const src = /^post$/i.test(init?.method || (rq ? input.method : '')) && href.includes('sabr=1') && !mine.has(input)
       && (init && 'body' in init ? init.body : rq ? input.clone() : null);
     if (src && !(src instanceof ReadableStream)) {
-      const url = new URL(href, location.href), t = Date.now();
-      ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k));
+      const url = bare(new URL(href, location.href));
       (src instanceof Request ? src : new Response(src)).arrayBuffer().then((buf) => {
         const m = pb(new Uint8Array(buf)), k = m[5] && key(m[5][0]);
         if (!k) return;
         caps.delete(k);
-        caps.set(k, { url: url.href, po: m[19] && pb(m[19][0])[2]?.[0], t });
+        caps.set(k, { url: url.href, po: m[19] && pb(m[19][0])[2]?.[0] });
         if (caps.size > 8) caps.delete(caps.keys().next().value);
       }).catch(() => {});
     }
@@ -158,52 +158,31 @@ async function load(short, id) {
 // they are). Fetched segments stay buffered, so going back is instant. During a fetch only the newest wanted time is kept,
 // so a drag never queues requests up.
 function preview(vp, pr, f, len, d) {
-  const ctl = new AbortController(), sig = AbortSignal.any([signal, ctl.signal]), ms = new MediaSource(), have = new Map();
-  const once = (x, type) => new Promise((ok, no) => { x.addEventListener(type, ok, { once: true }); x.addEventListener('error', no, { once: true }); });
-  vp.muted = true;
-  vp.src = URL.createObjectURL(ms);
-  d.addEventListener('close', () => { ctl.abort(); URL.revokeObjectURL(vp.src); });
-  let sb, want = null, busy = false, dead = false;
-  const opened = once(ms, 'sourceopen');
+  const ms = new MediaSource(), opened = once(ms, 'sourceopen'), have = new Map(); // have: segments already appended
+  let sb;
   const at = (t) => [...have.values()].find((s) => s.startMs <= t && t < s.startMs + s.durMs);
   const miss = (t) => t < len * 1000 - 1000 && !at(t);
-  // want: the newest time asked for; busy: a fetch is running (it picks `want` up when done); have: segments already appended
-  return async (t) => {
-    want = t;
-    if (busy || dead) return;
-    busy = true;
-    try {
-      await opened;
-      while (want !== null) {
-        const x = want;
-        want = null;
-        if (miss(x * 1000) || miss(x * 1000 + 500)) { // a seek only lands with a little data after the target
-          const got = (await sabr({ pr, fmts: [f], from: x, to: x + 0.5, sig })).get(f.itag);
-          if (!sb) {
-            ms.duration = len;
-            sb = ms.addSourceBuffer(f.mimeType);
-            sb.appendBuffer(got.init);
-            await once(sb, 'updateend');
-          }
-          for (const s of got.segs) {
-            if (have.has(s.n)) continue;
-            sb.appendBuffer(s.data);
-            await once(sb, 'updateend');
-            have.set(s.n, { startMs: s.startMs, durMs: s.durMs }); // the bytes live in the SourceBuffer now
-          }
-        }
-        if (want !== null) continue; // a newer time came in meanwhile
-        const s = at(x * 1000), last = !s || s.startMs + s.durMs >= len * 1000 - 1000;
-        vp.currentTime = s ? Math.min(Math.max(x, s.startMs / 1000 + 0.1), last ? (s.startMs + s.durMs) / 1000 - 0.5 : Infinity) : x; // its first frame may start a hair late
-        await Promise.race([once(vp, 'seeked'), new Promise((ok) => setTimeout(ok, 3000))]);
-        if (want === null) vp.classList.add('on');
+  return previewer(vp, d, ms, async (x, sig) => {
+    await opened;
+    const y = Math.max(0, Math.min(x, len - 1.5)); // the last second (lengthSeconds is rounded up) is looked up in the segment before it
+    if (miss(y * 1000) || miss(y * 1000 + 500)) { // a seek only lands with a little data after the target
+      const got = (await sabr({ pr, fmts: [f], from: y, to: y + 0.5, sig })).get(f.itag);
+      if (!sb) {
+        ms.duration = len;
+        sb = ms.addSourceBuffer(f.mimeType);
+        sb.appendBuffer(got.init);
+        await once(sb, 'updateend');
       }
-    } catch (e) {
-      if (!sig.aborted) { dead = true; console.debug('[youtube-sabr] preview off:', e); } // the storyboard frame stays
-    } finally {
-      busy = false;
+      for (const s of got.segs) {
+        if (have.has(s.n)) continue;
+        sb.appendBuffer(s.data);
+        await once(sb, 'updateend');
+        have.set(s.n, { startMs: s.startMs, durMs: s.durMs }); // the bytes live in the SourceBuffer now
+      }
     }
-  };
+    const s = at(y * 1000), last = !s || s.startMs + s.durMs >= len * 1000 - 1000;
+    return s ? Math.min(Math.max(x, s.startMs / 1000 + 0.1), last ? (s.startMs + s.durMs) / 1000 - 0.5 : Infinity) : x; // its first frame may start a hair late
+  });
 }
 
 // One request (VideoPlaybackAbrRequest): 1 the player's state, 3 the ranges already held, 5 the ustreamer config,
@@ -231,17 +210,17 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
   const fromMs = Math.round(from * 1000), toMs = Math.round(to * 1000), cpn = rnd(16);
   const out = new Map(fmts.map((f) => [f.itag, { init: null, segs: [] }]));
   const ctx = new Map(), active = new Set(); // SABR_CONTEXT_UPDATE values, and which of them the server wants echoed
-  const end = (f) => { const s = out.get(f.itag).segs.at(-1); return s ? s.startMs + s.durMs : 0; };
+  // end: where a format's segments stop running on without a hole. The play head goes there, so a segment the server skipped
+  // is asked for again, and a part counts as done only once it is whole.
+  const end = (f) => { const r = spans(out.get(f.itag).segs)[0]?.at(-1); return r ? r.startMs + r.durMs : 0; };
   let url = new URL(cap.url), cookie = null, rn = 1, head = fromMs, seek = null, stall = 0, bytes = 0, fail = 0;
   // Each round: report the held ranges (buffered) and the play head (head), read the answer, keep the new segments, and stop
   // once every format reaches `to`. fresh: segments this round brought; stall: rounds in a row that brought none.
   for (;;) {
-    const buffered = fmts.flatMap((f) => {
-      const s = out.get(f.itag).segs;
-      if (!s.length) return [];
-      const st = s[0].startMs, du = end(f) - st;
-      return [cat(F.b(1, fmtId(f)), F.v(2, st), F.v(3, du), F.v(4, s[0].n), F.v(5, s.at(-1).n), F.b(6, cat(F.v(1, st), F.v(2, du), F.v(3, 1000))))];
-    });
+    const buffered = fmts.flatMap((f) => spans(out.get(f.itag).segs).map((s) => { // one held range per run without a hole
+      const st = s[0].startMs, du = s.at(-1).startMs + s.at(-1).durMs - st;
+      return cat(F.b(1, fmtId(f)), F.v(2, st), F.v(3, du), F.v(4, s[0].n), F.v(5, s.at(-1).n), F.b(6, cat(F.v(1, st), F.v(2, du), F.v(3, 1000))));
+    }));
     const sent = [], unsent = [];
     for (const [t, x] of ctx) (active.has(t) ? sent : unsent).push(x);
     const u = new URL(url);
@@ -269,11 +248,11 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
           const h = hd.get(uv(p, 0)?.[0]), o = h && out.get(h.itag);
           if (!o) continue;
           const data = cat(...h.chunks);
-          bytes += data.length;
-          if (h.init) { if (!o.init) fresh++; o.init = data; } else if (!o.segs.some((s) => s.n === h.n)) { o.segs.push({ n: h.n, startMs: h.startMs, durMs: h.durMs, data }); o.segs.sort((a, b) => a.n - b.n); fresh++; }
+          // bytes: what the file keeps, for the progress; the server's run on past `to` and repeats are not counted
+          if (h.init) { if (!o.init) { fresh++; bytes += data.length; } o.init = data; } else if (!o.segs.some((s) => s.n === h.n)) { o.segs.push({ n: h.n, startMs: h.startMs, durMs: h.durMs, data }); o.segs.sort((a, b) => a.n - b.n); fresh++; if (h.startMs < toMs) bytes += data.length; }
           if (fmts.every((f) => out.get(f.itag).init && end(f) >= toMs)) break; // the rest of the answer is not needed
         } else if (t === 35) { const m = pb(p); if (m[7]) cookie = m[7][0]; backoff = m[4]?.[0] || 0; } // NEXT_REQUEST_POLICY
-        else if (t === 43) { const m = pb(p); if (m[1]) { url = new URL(new TextDecoder().decode(m[1][0])); ['cpn', 'cver', 'rn', 'alr'].forEach((k) => url.searchParams.delete(k)); redirected = true; } } // SABR_REDIRECT
+        else if (t === 43) { const m = pb(p); if (m[1]) { url = bare(new URL(new TextDecoder().decode(m[1][0]))); redirected = true; } } // SABR_REDIRECT
         else if (t === 44) { const m = pb(p); throw new Error(`YouTube refused the download (${m[1] ? new TextDecoder().decode(m[1][0]) : 'error'} ${m[2]?.[0] ?? ''})`); }
         else if (t === 46) throw new Error('YouTube asked for a fresh player response, reload the page and try again');
         else if (t === 45) { const m = pb(p); if (m[3]?.[0] === 10) { seek = Math.floor(((m[1]?.[0] || 0) * 1000) / (m[2]?.[0] || 1000)); sought = true; } } // SABR_SEEK to head
@@ -306,42 +285,30 @@ async function sabr({ pr, fmts, from, to, sig, tick }) {
   }
 }
 
+// Segments sorted by number -> runs of consecutive numbers: [[1, 2], [4]] for 1, 2, 4
+const spans = (segs) => segs.reduce((r, x) => (r.at(-1)?.at(-1).n + 1 === x.n ? r.at(-1).push(x) : r.push([x]), r), []);
+console.assert(spans([{ n: 1 }, { n: 2 }, { n: 4 }]).map((r) => r.length).join() === '2,1', 'youtube-sabr: spans');
 // One format's segments from several windows, in order and each once (a window's last answer runs on into the next window).
 const joined = (os) => [...new Map(os.flatMap((o) => o.segs).map((s) => [s.n, s])).values()].sort((a, b) => a.n - b.n);
 console.assert(joined([{ segs: [{ n: 1 }, { n: 2 }] }, { segs: [{ n: 3 }, { n: 2 }] }]).map((s) => s.n).join() === '1,2,3', 'youtube-sabr: joined');
 
-async function run(title, pr, fmts, from, to, filename, size) {
-  const ctl = new AbortController(), sig = ctl.signal;
-  const stop = () => ctl.abort();
-  signal.addEventListener('abort', stop);
-  job = { ctl, pct: 0, title, got: 0, total: size };
-  paint();
-  try {
-    // SABR is one round trip after another, so a long part goes as up to 4 sessions side by side, one per window of at least 60 s.
-    // Windows meet with at most one segment fetched twice: each stops reading as soon as it has reached its end.
-    const n = Math.min(4, Math.ceil((to - from) / 60)), w = (to - from) / n, fr = Array(n).fill(0), by = Array(n).fill(0);
-    const got = await Promise.all(fr.map((_, k) => sabr({ pr, fmts, from: from + k * w, to: k === n - 1 ? to : from + (k + 1) * w, sig,
-      tick: (frac, bytes) => {
-        fr[k] = frac;
-        by[k] = bytes;
-        job.pct = Math.floor((fr.reduce((s, x) => s + x) / n) * 100);
-        job.got = by.reduce((s, x) => s + x);
-        job.total = Math.max(size, job.got);
-        paint();
-      } })));
-    const files = fmts.map((f) => { const os = got.map((g) => g.get(f.itag)); return cat(os[0].init, ...joined(os).map((s) => s.data)); });
-    const blob = new Blob(mux(files, from, to), { type: files.length > 1 ? 'video/mp4' : 'audio/mp4' });
-    const a = el('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  } catch (e) {
-    if (e.name !== 'AbortError') { console.error('[youtube-sabr]', e); toast(`Download failed: ${e.message}`); }
-  } finally {
-    ctl.abort(); // a failed window stops the others
-    signal.removeEventListener('abort', stop);
-    job = null;
-    paint();
-  }
+async function run(pr, fmts, from, to, sig) {
+  const j = job, size = j.total; // this download's: once it ends, `job` may be the next one's; size: the estimate
+  // SABR is one round trip after another, so a long part goes as up to 4 sessions side by side, one per window of at least 60 s.
+  // Windows meet with at most one segment fetched twice: each stops reading as soon as it has reached its end.
+  const n = Math.min(4, Math.ceil((to - from) / 60)), w = (to - from) / n, fr = Array(n).fill(0), by = Array(n).fill(0);
+  const got = await Promise.all(fr.map((_, k) => sabr({ pr, fmts, from: from + k * w, to: k === n - 1 ? to : from + (k + 1) * w, sig,
+    tick: (frac, bytes) => {
+      fr[k] = frac;
+      by[k] = bytes;
+      // One set of numbers for the note and the ring. total: the size expected, the estimate at first and more and more what
+      // the bytes so far say (got / the share of the part done), got itself at the end; the percent is got of total and
+      // never goes back. f: the share of the part done.
+      const f = fr.reduce((s, x) => s + x) / n;
+      j.got = by.reduce((s, x) => s + x);
+      j.total = j.got + (1 - f) * (j.got + (1 - f) * size);
+      j.pct = Math.max(j.pct, Math.floor((j.got / j.total) * 100));
+      paint();
+    } })));
+  return fmts.map((f) => { const os = got.map((g) => g.get(f.itag)); return [os[0].init, ...joined(os).map((s) => s.data)]; });
 }
