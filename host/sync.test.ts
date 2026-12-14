@@ -193,6 +193,7 @@ test('syncOnce: GET /scripts over the byte or row cap is refused', async () => {
   assert.match((await syncOnce(huge)).errors.join(), /over 52428800 bytes/);
   const rows = Array.from({ length: 5001 }, (_, i) => ({ ...R('x', 1), id: `s${i}` }));
   assert.match((await syncOnce((async () => Response.json({ scripts: rows })) as typeof fetch)).errors.join(), /more than 5000 rows/);
+  for (const bad of [{ scripts: {} }, {}, null]) assert.match((await syncOnce((async () => Response.json(bad)) as typeof fetch)).errors.join(), /malformed response/);
 });
 
 const withHeader = (extra: string, n = 'x') => `// ==UserScript==\n// @name ${n}\n// @match https://a.com/*\n${extra}// ==/UserScript==\nconsole.log(1)\n`;
@@ -222,7 +223,7 @@ test('pull gate: same-scope edit keeps enabled, widening edit lands off with rea
   const r = await syncOnce(s.fetchFn);
   assert.deepEqual(r.errors, []);
   assert.equal(store.read('a').enabled, false);
-  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['new @grant xmlhttpRequest', 'new @connect *'] }]);
+  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['new @grant xmlhttpRequest', 'new @connect *', 'now runs in frames'] }]);
 });
 
 test('pull gate: forged @review is stripped from pulled code', async () => {
@@ -253,7 +254,7 @@ test('pull gate: a gated script stays off on later pulls until the user enables 
   s.db.set('a', { ...R('v3', 3), id: 'a', code: withHeader('// @grant GM_setValue\n') }); // widening
   await syncOnce(s.fetchFn);
   assert.equal(store.read('a').enabled, false);
-  assert.deepEqual(gatedList()[0]!.reasons, ['new script', 'new @grant setValue']);
+  assert.deepEqual(gatedList()[0]!.reasons, ['new script', 'new @grant setValue', 'now runs in frames']);
   s.db.set('a', { ...R('v4', 4), id: 'a', code: withHeader('// @grant GM_setValue\n', 'y') });
   await syncOnce(s.fetchFn);
   assert.equal(store.read('a').enabled, false);
@@ -279,4 +280,19 @@ test('pull gate: a new script pulled disabled stays gated when the remote later 
   s.db.set('a', { ...R('v2', 4, true), id: 'a' });
   await syncOnce(s.fetchFn);
   assert.equal(store.read('a').enabled, true);
+});
+
+test('pull gate: a pulled code edit of a locally-off script lands off and gated', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 1), id: 'a' }]);
+  await syncOnce(s.fetchFn); // new: off, gated
+  store.setEnabled('a', true);
+  await syncOnce(s.fetchFn); // pushes enabled
+  store.setEnabled('a', false);
+  await syncOnce(s.fetchFn); // pushes the user's off
+  const rev = s.db.get('a')!.rev;
+  s.db.set('a', { ...R('v2', rev + 1, true), id: 'a' }); // same-scope code edit, remote on
+  await syncOnce(s.fetchFn);
+  assert.deepEqual([store.read('a').code, store.read('a').enabled], [code('v2'), false]);
+  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['edited while off'] }]);
 });

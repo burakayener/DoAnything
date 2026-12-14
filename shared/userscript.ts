@@ -121,7 +121,7 @@ export function parseHeader(code: string): ParseResult {
   return { ok: true, meta };
 }
 
-// Why `next` can do more than `old`: new sites, grants, connects, loaded URLs, the page world, or a dropped @exclude. [] = no wider.
+// Why `next` can do more than `old`: new sites, grants, connects, loaded URLs, the page world, or a dropped @exclude, frames, run-at, match mode. [] = no wider.
 export function widens(old: Meta, next: Meta): string[] {
   const added = (k: string, a: string[], b: string[]) => b.filter((x) => !a.includes(x)).map((x) => `new @${k} ${x}`);
   const dropped = (k: string, a: string[], b: string[]) => a.filter((x) => !b.includes(x)).map((x) => `removed @${k} ${x}`);
@@ -134,7 +134,10 @@ export function widens(old: Meta, next: Meta): string[] {
     ...added('connect', old.connects, next.connects),
     ...added('require', old.requires, next.requires),
     ...added('resource', old.resources.map((r) => r.url), next.resources.map((r) => r.url)),
-    ...(next.world === 'MAIN' && old.world !== 'MAIN' ? ['@world main'] : []),
+    ...(next.world !== old.world ? [`@world ${next.world === 'MAIN' ? 'main' : 'user'}`] : []),
+    ...(next.allFrames && !old.allFrames ? ['now runs in frames'] : []),
+    ...(next.runAt !== old.runAt ? [`@run-at ${old.runAt} → ${next.runAt}`] : []),
+    ...(next.anyOf !== old.anyOf ? ['match rule changed (@include/@match combination)'] : []),
   ];
 }
 // widens() on source code; a header that does not parse on either side counts as wider (cannot be compared).

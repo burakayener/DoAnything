@@ -214,14 +214,22 @@ test('widens: each way a header gets more powerful, and no change', () => {
   assert.deepEqual(w(base), []);
   assert.deepEqual(w('// @match https://a.com/*'.replace('a.com', 'a.com') + '\n// @exclude-match https://a.com/no/*\n// @name y'), []);
   assert.deepEqual(w(`${base}\n// @match *://*/*`), ['new @match *://*/*']);
-  assert.deepEqual(w(`${base}\n// @include /b/`), ['new @include /b/']);
+  assert.deepEqual(w(`${base}\n// @include /b/`), ['new @include /b/', 'match rule changed (@include/@match combination)']); // the regex also flips anyOf
   assert.deepEqual(w('// @match https://a.com/*'), ['removed @exclude-match https://a.com/no/*']);
-  assert.deepEqual(w(`${base}\n// @grant GM_xmlhttpRequest`), ['new @grant xmlhttpRequest']);
-  assert.deepEqual(w(`${base}\n// @grant GM_getValue\n// @connect *`), ['new @grant getValue', 'new @connect *']);
+  assert.deepEqual(w(`${base}\n// @grant GM_xmlhttpRequest`), ['new @grant xmlhttpRequest', 'now runs in frames']); // a grant defaults allFrames on
+  assert.deepEqual(w(`${base}\n// @grant GM_getValue\n// @connect *`), ['new @grant getValue', 'new @connect *', 'now runs in frames']);
   assert.deepEqual(w(`${base}\n// @require https://x.com/l.js`), ['new @require https://x.com/l.js']);
   assert.deepEqual(w(`${base}\n// @resource r https://x.com/r.css`), ['new @resource https://x.com/r.css']);
   assert.deepEqual(w(`${base}\n// @world main`), ['@world main']);
   assert.deepEqual(widens(m(`${base}\n// @world main`), m(`${base}\n// @world main`)), []);
+  assert.deepEqual(widens(m(`${base}\n// @world main`), m(base)), ['@world user']);
+  assert.deepEqual(w(`${base}\n// @all-frames true`), ['now runs in frames']);
+  assert.deepEqual(widens(m(`${base}\n// @all-frames true`), m(base)), []); // narrowing is fine
+  assert.deepEqual(w(`${base}\n// @run-at document-start`), ['@run-at document_idle → document_start']);
+  assert.deepEqual(widens(m(`${base}\n// @run-at document-start`), m(base)), ['@run-at document_start → document_idle']);
+  assert.deepEqual(widens(m(`${base}\n// @include /b/`), m(`${base}\n// @include /b/`)), []);
+  assert.deepEqual(widens(m('// @include https://a.com/*'), m('// @include https://a.com/*\n// @match https://a.com/*')), ['new @match https://a.com/*', 'match rule changed (@include/@match combination)']);
+  assert.deepEqual(widens(m(`${base}\n// @include /b/`), m(`${base}\n// @include /b/\n// @match https://a.com/*`)), []);
   assert.deepEqual(widens(m(`${base}\n// @grant GM_getValue`), m(base)), []); // narrowing is fine
 });
 

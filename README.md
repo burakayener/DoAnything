@@ -87,7 +87,7 @@ da sync setup <url>      # paste the token (from sync.json on the first computer
 
 `da sync` syncs once and `da sync status` shows the last result. Once configured, the host also syncs on start, shortly after a local change, and every 60 seconds while Chrome is running.
 
-A script pulled from the server that is new on this computer, or whose edit widens its reach (new `@match`/`@include`, a removed `@exclude`, new `@grant`/`@connect`/`@require`/`@resource`, `@world main`), arrives turned off and is listed by `da sync` and `da sync status` with the reason; review it, then `da enable <id>`. Edits within the same scope keep their enabled state. `@review` lines in pulled code are dropped, and a server version older than one already synced is refused.
+A script pulled from the server that is new on this computer, or whose edit widens its reach (new `@match`/`@include`, a removed `@exclude`, new `@grant`/`@connect`/`@require`/`@resource`, a `@world` change, running in frames, a `@run-at` change), or that you had turned off and the server edited, arrives turned off and is listed by `da sync` and `da sync status` with the reason; review it, then `da enable <id>`. Edits within the same scope keep their enabled state. `@review` lines in pulled code are dropped, and a server version older than one already synced is refused.
 
 If a script was edited on two computers before they synced, the other computer's version wins at `<id>` and your edit is kept as a disabled `<id>-conflict` script. Compare them, keep one, delete the other.
 

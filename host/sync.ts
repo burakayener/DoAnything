@@ -94,8 +94,9 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
   try {
     const res = await call('/scripts');
     if (!res.ok) throw new Error(`GET /scripts: HTTP ${res.status}`);
-    const rows = ((await readCapped(res, MAX_LIST_BYTES)) as { scripts: Remote[] }).scripts;
-    if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw new Error(`GET /scripts: more than ${MAX_ROWS} rows`);
+    const rows = ((await readCapped(res, MAX_LIST_BYTES)) as { scripts: Remote[] } | null)?.scripts;
+    if (!Array.isArray(rows)) throw new Error('GET /scripts: malformed response (scripts is not an array)');
+    if (rows.length > MAX_ROWS) throw new Error(`GET /scripts: more than ${MAX_ROWS} rows`);
     const remote = new Map<string, Remote>(rows.map((r) => [r.id, r]));
     const local = new Map<string, Local>(list().map((s) => [s.id, { code: s.code, enabled: s.enabled }]));
     // Ids that a conflict copy must not reuse: anything local, remote (tombstones too) or already made this run.
@@ -112,11 +113,12 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
       if (r && !r.deleted) {
         const code = writeHeader(r.code, { review: '' }); // the author cannot mark their own script safe
         const prev = base[id]?.gated && l && !l.enabled ? base[id]!.gated! : []; // still waiting for the user: a later pull must not turn it on
-        const why = [...new Set([...prev, ...(l ? widensCode(l.code, code) : ['new script'])])];
+        const editedOff = !prev.length && !!l && !l.enabled && code !== l.code; // an edit must not turn on what the user switched off
+        const why = [...new Set([...prev, ...(l ? widensCode(l.code, code) : ['new script']), ...(editedOff ? ['edited while off'] : [])])];
         const enabled = !!r.enabled && !why.length;
         write(id, code, !enabled); // never on for a moment
         setEnabled(id, enabled);
-        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(!enabled && (r.enabled || prev.length || !l) ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
+        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(!enabled && (r.enabled || prev.length || !l || editedOff) ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
       } else {
         remove(id);
         record(id, r);
