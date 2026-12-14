@@ -1,0 +1,24 @@
+---
+// Preloads the two Latin font files so a page's first paint already has them: no swap flicker between pages.
+import Default from "@astrojs/starlight/components/Head.astro";
+import FontPreload from "./FontPreload.astro";
+---
+
+<Default><slot /></Default>
+<FontPreload />
+
+<script>
+	// Starlight marks a heading current only once it reaches the strip under the header, which the last
+	// sections of a page often never can. At the bottom of the page, mark the last heading instead.
+	type Toc = HTMLElement & { current: HTMLAnchorElement };
+	let timer: ReturnType<typeof setTimeout>;
+	const markLast = () => {
+		if (innerHeight + scrollY < document.documentElement.scrollHeight - 2) return;
+		for (const toc of document.querySelectorAll<Toc>("starlight-toc, mobile-starlight-toc")) {
+			const last = [...toc.querySelectorAll<HTMLAnchorElement>("a")].at(-1);
+			if (last) toc.current = last;
+		}
+	};
+	// After a short pause, so Starlight's own observer has already run for this scroll.
+	addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(markLast, 80); }, { passive: true });
+</script>

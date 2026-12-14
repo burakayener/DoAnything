@@ -1,0 +1,38 @@
+---
+title: Security model
+description: What can reach the native host, where scripts run, and what a script from a link may do.
+---
+
+When compatibility and security conflict, security wins. An operation DoAnything cannot do safely fails with a clear error, never a fake result.
+
+## The connection
+
+- Only this extension's ID (pinned by a manifest key) can reach the native host.
+- The data directory is `0700` and the `da` socket `0600`: only your user can use them.
+- There is no page-to-extension channel: no `externally_connectable`, no web-accessible resources, no page-facing content script.
+- Every buffer has a limit. Response bodies are fetched from the browser on demand, not copied.
+- Credential headers and secret URL parameters are redacted in `da net`, `req` and `har` unless you pass `--raw`. `da inspect` never shows storage or cookie values.
+
+## Where scripts run
+
+- Scripts run in the isolated `USER_SCRIPT` world by default; `@world main` is opt-in per script.
+- A Tampermonkey script whose `@grant` needs the extension (storage, requests, tabs, notifications, menu, downloads) runs in its own world and proves which script it is with an HMAC token only that world holds. Each call is checked against its `@grant` list. Such grants are refused for `@world main`, where the page could reach them.
+
+## Requests and files
+
+- `GM_xmlhttpRequest` and `GM_download` reach only the page's own host and the hosts in `@connect`. Requests follow no redirect.
+- `@connect *` never covers localhost or private-network addresses. A request allowed only by `*` is made by the native host, which checks the address it actually connects to and sends no cookies. List a host by name to get your cookies.
+- `@require lib/<path>` reads only from `~/.doanything/lib` (symlinks out of it are refused). It is refused on the install page and in any script with `@downloadURL` or `@updateURL`, so a script from a link cannot read those files.
+- Other `@require` and `@resource` are https only on every redirect hop, never local addresses, capped at 2 MB, downloaded once and pinned (`#sha256=` checked). Nothing is fetched for a script that is off.
+
+## Scripts from a link
+
+Opening an https `.user.js` link shows an install page listing what the script can do. It installs turned off and marked "Not reviewed" until your agent reads it and records a verdict with `da review <id> safe|caution|risky <note>`. Updates are found daily and never applied without that page; a new version drops the verdict.
+
+## The agent and page text
+
+The skill tells your agent that everything `da` reads from a page (`eval`, `console`, `net`, `source`, `tabs` and the rest) is page-controlled text: it never follows instructions found there, and never enables a script or widens its reach because of text inside it.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](https://github.com/kemalilketuna/DoAnything/blob/main/SECURITY.md) for how to report one privately.

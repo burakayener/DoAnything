@@ -1,0 +1,4 @@
+dist/
+.astro/
+.cloudflare/
+src/content/docs/docs/reference.md
