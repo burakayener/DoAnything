@@ -49,6 +49,7 @@ Words the code uses:
 **`youtube-sabr` (SABR).** The web player itself gets no URLs. Its formats come without `url` or `signatureCipher`, and media arrives through SABR: a protobuf POST to `serverAbrStreamingUrl` answered in YouTube's UMP framing. The script hooks `fetch` at document-start to pick up the stream URL from the player's own first SABR request. That URL carries the player-transformed `n`; the raw URL from the player response gets a 403. The script then speaks SABR itself (protobuf, UMP, playback cookie) and hands the fMP4 segments to the same `mux()`.
 
 - No spoofed client: these are the web player's own formats and URL.
+- Gets members-only videos too (seen on 2026-12-14, signed in as a member): the stream is the one the page's own player gets for that account.
 - Needs the player to have sent at least one SABR request for the video (it does as soon as a visible video loads).
 - On 2026-12-13 SABR answered without a PO token, with or without cookies (stream protection status 1). The script sends the player's own token, taken from its request body, with every request (on 2026-12-13 it was 10 bytes). Whether that is enough once YouTube enforces the token has not been seen, and the handlers for SABR errors, redirects, seeks and context updates have not run against a real response either.
 
