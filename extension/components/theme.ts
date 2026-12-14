@@ -1,5 +1,7 @@
 // Theme choice, shared by the popup and the manager (same extension origin, so one localStorage).
 // Applied synchronously at module load so the first paint is already in the right colours.
+import { ICON_THEME_KEY } from '../lib/icon.ts';
+
 export type Theme = 'auto' | 'light' | 'dark';
 const KEY = 'da-theme';
 const system = matchMedia('(prefers-color-scheme: light)');
@@ -10,7 +12,9 @@ export const getTheme = (): Theme => {
 };
 const apply = () => {
   const t = getTheme();
-  document.documentElement.dataset.theme = t === 'auto' ? (system.matches ? 'light' : 'dark') : t;
+  const resolved = t === 'auto' ? (system.matches ? 'light' : 'dark') : t;
+  document.documentElement.dataset.theme = resolved;
+  void chrome.storage.local.set({ [ICON_THEME_KEY]: resolved });
 };
 export const resolvedTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 export function setTheme(t: Theme) {

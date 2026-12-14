@@ -6,6 +6,7 @@ import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
 import { handleInspect } from '../lib/inspect.ts';
+import { ICON_THEME_KEY, showIcon } from '../lib/icon.ts';
 import { ACTION_OPS, capResult, CDP_OPS, EXTENSION_OPS, INSPECT_OPS, limitOpResult, REQUEST_TIMEOUT_MS } from '../../shared/protocol.ts';
 import type { ExtensionRequest, LocateRequest, LocateResult, ScriptFile } from '../../shared/protocol.ts';
 import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts';
@@ -366,6 +367,12 @@ export default defineBackground(() => {
   }
   chrome.alarms.onAlarm.addListener((a) => a.name === 'updates' && void checkUpdates());
   void chrome.alarms.get('updates').then((a) => void (a ?? chrome.alarms.create('updates', { delayInMinutes: 1, periodInMinutes: 24 * 60 })));
+
+  // setIcon does not outlive the browser session: set it again from the saved theme on every start.
+  void chrome.storage.local.get(ICON_THEME_KEY).then((r) => showIcon(r[ICON_THEME_KEY])).catch((e) => log('icon', e));
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === 'local' && c[ICON_THEME_KEY]) showIcon(c[ICON_THEME_KEY].newValue).catch((e) => log('icon', e));
+  });
 
   if (!import.meta.env.FIREFOX) initCdp();
   chrome.runtime.onStartup.addListener(connect);
