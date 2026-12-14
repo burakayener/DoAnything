@@ -99,7 +99,7 @@ const sectionHead = "text-section max-w-[16ch]";
 					<div class="mt-2xl grid grid-cols-1 gap-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-col">
 						<div id="install">
 							<div class="overflow-hidden rounded-card border border-rule bg-paper-2" data-tabs>
-								<div class="flex overflow-x-auto border-b border-rule" role="tablist" aria-label="Install with" hidden>
+								<div class="hidden overflow-x-auto border-b border-rule in-[.js]:flex" role="tablist" aria-label="Install with">
 									{installs.map((v, i) => (
 										<button type="button" role="tab" id={`tab-${v.id}`} aria-controls={`panel-${v.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}
 											class="min-h-11 shrink-0 cursor-pointer whitespace-nowrap border-b-2 border-transparent bg-transparent px-md text-sm text-muted transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-ink active:bg-paper-3 aria-selected:border-accent aria-selected:text-ink">{v.tab}</button>
@@ -256,8 +256,8 @@ const sectionHead = "text-section max-w-[16ch]";
 					});
 					if (focus) tab.focus();
 				};
-				list.hidden = false;
 				show(tabs[0]);
+				root.dataset.ready = "";
 				tabs.forEach((t, i) => {
 					t.addEventListener("click", () => show(t));
 					t.addEventListener("keydown", (e) => {

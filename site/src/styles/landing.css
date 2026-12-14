@@ -29,6 +29,8 @@
     .js [data-typed] > * { opacity: 1; animation: none; }
     .caret { animation: none; }
   }
+  /* Before the tab script runs, only the first install panel shows (the tab bar is on via .js): the hero does not jump. */
+  .js [data-tabs]:not([data-ready]) [role="tabpanel"] ~ [role="tabpanel"] { display: none; }
   .diff-add::before { content: "+ "; color: var(--color-accent); }
   .diff-del::before { content: "- "; }
 }
