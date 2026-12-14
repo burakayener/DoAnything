@@ -21,6 +21,16 @@ export function dispositionName(h: string | null): string {
   }
 }
 
+// The content-disposition name out of a raw "Name: value\r\n" header block (what the host's gmfetch returns).
+export const dispositionFromHeaders = (h: string) => dispositionName(/^content-disposition:[ \t]*(.*)$/im.exec(h)?.[1] ?? null);
+
+// Bytes the native host fetched (@connect * downloads), as a blob URL the downloads API can take.
+export function blobUrlFromB64(b64: string, mime: string): string {
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: mime }));
+  setTimeout(() => URL.revokeObjectURL(url), ORPHAN_MS);
+  return url;
+}
+
 export async function fetchBlobUrl(href: string): Promise<{ url: string; name: string }> {
   const r = await fetch(href, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(FETCH_MS) }).catch((e) => {
     throw new Error(e?.name === 'TimeoutError' ? `took over ${FETCH_MS / 60_000} minutes` : `request failed (redirects are not followed): ${errMsg(e)}`);

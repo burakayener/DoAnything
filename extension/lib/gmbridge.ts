@@ -4,7 +4,7 @@ import type { GmFetchReq, GmFetchResult } from '../../shared/protocol.ts';
 import type { Status } from '../../shared/registry.ts';
 import { isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
-import { fetchBlobUrl, launchableName } from './gmfetch.ts';
+import { blobUrlFromB64, dispositionFromHeaders, fetchBlobUrl, launchableName } from './gmfetch.ts';
 
 // GM_* API for granted scripts: tokens, values, xhr, download, notifications. Must run synchronously at worker start.
 // `getScripts` is the current script list a call is checked against.
@@ -114,16 +114,18 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostR
   // GM_download fetches in the offscreen document (see entrypoints/offscreen), which hands back a blob URL.
   // Gecko has no offscreen document: its event page has a DOM and fetches itself.
   let creating: Promise<void> | null = null;
-  async function offscreenFetch(href: string): Promise<{ url: string; name: string }> {
-    if (import.meta.env.FIREFOX) return fetchBlobUrl(href);
+  // `host` set: the bytes came from the native host (@connect * only), so the document just makes the blob.
+  async function offscreenFetch(href: string, host?: { b64: string; mime: string; headers: string }): Promise<{ url: string; name: string }> {
+    const name = host ? dispositionFromHeaders(host.headers) : '';
+    if (import.meta.env.FIREFOX) return host ? { url: blobUrlFromB64(host.b64, host.mime), name } : fetchBlobUrl(href);
     // Looked up each time: Chrome may have closed the document, and a restarted worker has no memory of it.
     if (!(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })).length)
       await (creating ??= chrome.offscreen
         .createDocument({ url: '/offscreen.html', reasons: [chrome.offscreen.Reason.BLOBS], justification: 'Save GM_download files fetched without following redirects' })
         .finally(() => (creating = null)));
-    const r = await chrome.runtime.sendMessage({ op: 'offscreen:fetch', url: href });
+    const r = await chrome.runtime.sendMessage(host ? { op: 'offscreen:blob', b64: host.b64, mime: host.mime } : { op: 'offscreen:fetch', url: href });
     if (!r || r.error) throw new Error(r?.error ?? 'the offscreen document did not answer');
-    return r;
+    return host ? { url: r.url, name } : r;
   }
   const revokeBlob = (url: string) => (import.meta.env.FIREFOX ? URL.revokeObjectURL(url) : void chrome.runtime.sendMessage({ op: 'offscreen:revoke', url }).catch(() => {}));
   // A blob is read while the download runs, which can wait on a Save As dialog: free it only once the download ends.
@@ -163,8 +165,14 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>, hostR
       case 'download': {
         need('download');
         const url = httpUrl(m.url);
-        reach(meta, url, sender);
-        const blob = await offscreenFetch(url.href);
+        const via = reach(meta, url, sender);
+        let blob;
+        if (via === 'host') {
+          // No cookies, private addresses refused, redirects not followed, size capped: all in the host's gmfetch.
+          const r = await viaHost({ method: 'GET', url: url.href, headers: [], timeout: 0 }, new AbortController());
+          if (r.status < 200 || r.status > 299) throw new Error(`HTTP ${r.status}`);
+          blob = await offscreenFetch(url.href, r);
+        } else blob = await offscreenFetch(url.href);
         // A bare file name: the downloads API refuses paths that climb out of the folder anyway. A blob URL has no
         // name of its own: the script's, else the server's, else the URL's last path segment.
         const name = String(m.name || blob.name || safeDecode(url.pathname.split('/').pop() ?? ''));

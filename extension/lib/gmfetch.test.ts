@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dispositionName, launchableName, readCapped } from './gmfetch.ts';
+import { dispositionFromHeaders, dispositionName, launchableName, readCapped } from './gmfetch.ts';
 
 test('dispositionName', () => {
   assert.equal(dispositionName(null), '');
@@ -17,4 +17,9 @@ test('launchableName', () => {
 test('readCapped', async () => {
   assert.equal(await readCapped(new Response('abcdef'), 4), 'abcd');
   assert.equal(await readCapped(new Response('ab'), 4), 'ab');
+});
+
+test('dispositionFromHeaders reads the name out of a raw header block', () => {
+  assert.equal(dispositionFromHeaders('content-type: a/b\r\nContent-Disposition: attachment; filename="x y.zip"\r\nx: 1'), 'x y.zip');
+  assert.equal(dispositionFromHeaders('content-type: a/b'), '');
 });
