@@ -80,7 +80,7 @@ signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.proto
 
 ## Privacy and output
 
-- Credential headers and secret URL params (token, code, key, signature...) are redacted by default; bodies are not. Use `--raw` only when the value itself is needed; never paste tokens or cookies into scripts or chat.
+- Credential headers, secret URL params (token, code, key, signature...), URL userinfo, URLs nested in param values, redirect/referer headers and initiator frame URLs are redacted by default (`da net --grep` matches the redacted URL); bodies and console text are not. Use `--raw` only when the value itself is needed; never paste tokens or cookies into scripts or chat.
 - Prefer `da net --grep` and `da source --grep` over dumping whole bodies or bundles.
 
 ## Script format
