@@ -10,7 +10,7 @@ test('dispositionName', () => {
 });
 
 test('launchableName', () => {
-  for (const n of ['a.sh', 'A.COMMAND', 'x.exe.', 'setup.pkg', 'a.js']) assert.ok(launchableName(n), n);
+  for (const n of ['a.sh', 'A.COMMAND', 'x.exe.', 'setup.pkg', 'a.js', 'a.mobileconfig', 'a.SVG', 'a.settingcontent-ms', 'a.html.', 'a.dll']) assert.ok(launchableName(n), n);
   for (const n of ['a.zip', 'a.pdf', 'shell', 'a.json']) assert.ok(!launchableName(n), n);
 });
 
