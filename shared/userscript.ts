@@ -121,6 +121,11 @@ export function parseHeader(code: string): ParseResult {
   return { ok: true, meta };
 }
 
+// Every URL a script pulls in at run time (@require, @resource), in header order.
+export const loadedUrls = (m: Meta): string[] => [...m.requires, ...m.resources.map((r) => r.url)];
+// What `now` lists that `was` did not.
+export const added = (was: string[], now: string[]): string[] => now.filter((x) => !was.includes(x));
+
 export function isValidId(id: string): boolean {
   return id.length <= 64 && /^[a-z0-9][a-z0-9-]*$/.test(id);
 }

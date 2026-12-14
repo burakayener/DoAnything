@@ -3,7 +3,7 @@ import { send } from '~/components/api';
 import { Button, ErrorBadge, Icon, ICON, Sites } from '~/components/ui';
 import { shownSites } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
-import { EXT_GRANTS, isLocalRequire, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
+import { added, EXT_GRANTS, isLocalRequire, loadedUrls, LOCAL_GRANTS, parseHeader, slugify, writeHeader } from '../../../shared/userscript.ts';
 import type { Meta } from '../../../shared/userscript.ts';
 import { readUpdates, writeUpdates } from '../../lib/status.ts';
 import { errMsg } from '../../../shared/error.ts';
@@ -66,6 +66,11 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
   });
   const oldMeta = old && parseHeader(old.code);
   const before = oldMeta?.ok ? new Set(abilities(oldMeta.meta).map((a) => a.text)) : null;
+  const prev = oldMeta?.ok ? oldMeta.meta : null;
+  const siteList = (m: Meta) => [...shownSites(m).matches, ...m.excludeMatches.map((x) => `except ${x}`)];
+  const newSites = prev ? added(siteList(prev), siteList(meta)) : [];
+  const urls = loadedUrls(meta);
+  const newUrls = prev ? added(loadedUrls(prev), urls) : [];
   const id = old?.id ?? unique(slugify(meta.name) || 'script', scripts);
   const install = async (startOff = false) => {
     setBusy(true);
@@ -99,6 +104,12 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
         <div className="flex flex-col gap-1.5 px-4 py-3">
           <h2 className="text-sm text-muted">Runs on</h2>
           <Sites matches={shownSites(meta).matches} excludes={meta.excludeMatches} max={6} />
+          {newSites.length > 0 && (
+            <p className="flex items-start gap-2 text-sm text-ink-2">
+              <span className="chip chip--amber shrink-0">New</span>
+              <span className="measured min-w-0 break-all">{newSites.join(', ')}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-2 px-4 py-3">
           <h2 className="text-sm text-muted">It can</h2>
@@ -112,6 +123,19 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
             ))}
           </ul>
         </div>
+        {urls.length > 0 && (
+          <div className="flex flex-col gap-1.5 px-4 py-3">
+            <h2 className="text-sm text-muted">Files it loads</h2>
+            <ul className="flex flex-col gap-1">
+              {urls.map((u) => (
+                <li key={u} className="measured flex items-start gap-2 text-sm break-all text-ink-2">
+                  {u}
+                  {newUrls.includes(u) && <span className="chip chip--amber ml-auto shrink-0">New</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <details className="group">

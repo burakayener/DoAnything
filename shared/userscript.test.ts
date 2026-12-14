@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHeader, isValidId, wrapScript, abortSnippet } from './userscript.ts';
+import { parseHeader, isValidId, wrapScript, abortSnippet, added, loadedUrls } from './userscript.ts';
 
 const hdr = (...lines: string[]) => ['// ==UserScript==', ...lines, '// ==/UserScript==', 'body();'].join('\n');
 
@@ -197,4 +197,12 @@ test('the wrapper gate runs the script only where Tampermonkey would', () => {
   assert.ok(at('https://b.com/x/1'), 'regex include');
   assert.ok(!at('https://b.com/y'), 'neither');
   assert.ok(!at('https://a.com/secret'), 'exclude wins');
+});
+
+test('added / loadedUrls', () => {
+  assert.deepEqual(added(['a'], ['a', 'b']), ['b']);
+  assert.deepEqual(added(['a'], ['a']), []);
+  const m = parseHeader(hdr('// @name X', '// @match https://a.com/*', '// @require https://c.io/x.js', '// @resource css https://c.io/y.css'));
+  assert.ok(m.ok);
+  assert.deepEqual(loadedUrls(m.meta), ['https://c.io/x.js', 'https://c.io/y.css']);
 });
