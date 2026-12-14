@@ -14,6 +14,7 @@ test('logo.svg and the favicon use the dark theme logo tokens', () => {
   assert.equal(read('../../site/public/favicon.svg'), read('../assets/logo.svg'));
 });
 
-test('logo-light.svg uses the light theme logo tokens', () => {
+test('logo-light.svg and the light favicon use the light theme logo tokens', () => {
   assert.deepEqual(svg(read('../assets/logo-light.svg')), logo(light));
+  assert.equal(read('../../site/public/favicon-light.svg'), read('../assets/logo-light.svg'));
 });

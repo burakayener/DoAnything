@@ -20,6 +20,8 @@ const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
 	const apply = () => {
 		const t = localStorage.getItem(key);
 		root.dataset.theme = t === "light" || t === "dark" ? t : system.matches ? "light" : "dark";
+		// The tab's logo in this theme's colours (Starlight's link and the landing's are both the SVG one).
+		document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][type="image/svg+xml"]').forEach((l) => { l.href = root.dataset.theme === "light" ? "/favicon-light.svg" : "/favicon.svg"; });
 		label();
 	};
 	document.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
@@ -30,5 +32,5 @@ const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
 	system.addEventListener("change", apply);
 	// Another open tab changed the choice.
 	addEventListener("storage", (e) => e.key === key && apply());
-	label();
+	apply();
 </script>
