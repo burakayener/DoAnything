@@ -141,7 +141,9 @@ export default defineBackground(() => {
   async function tabsFor(r: Reg): Promise<number[]> {
     try {
       const tabs = await chrome.tabs.query({ url: r.matches });
-      return tabs.filter((t) => t.id != null && t.url && runsHere(r, t.url)).map((t) => t.id!);
+      // Regexes are skipped here (a hostile one can hang the worker); the page's own gate still applies them.
+      const w = { ...r, includeRegexes: undefined, excludeRegexes: undefined };
+      return tabs.filter((t) => t.id != null && t.url && runsHere(w, t.url)).map((t) => t.id!);
     } catch {
       return [];
     }

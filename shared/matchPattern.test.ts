@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchPattern as m } from './matchPattern.ts';
+import { runsHere, matchPattern as m } from './matchPattern.ts';
 
 test('all_urls', () => {
   assert.ok(m('<all_urls>', 'https://a.com/x'));
@@ -106,4 +106,13 @@ test('regex includes: anyOf runs on a match or an include, excludes win', async 
   assert.ok(runsOn(r, '*://foo.com/foo*'));
   assert.ok(!runsOn(r, '*://x.com/*'));
   assert.deepEqual(shownSites(r).matches, ['/foo/']);
+});
+
+test('a pathological @include glob or path pattern is answered fast', () => {
+  const url = 'https://a.com/' + 'a'.repeat(5000);
+  const t = Date.now();
+  assert.equal(runsHere({ matches: ['<all_urls>'], includeGlobs: ['*a*a*a*a*a*a*a*a*a*a*b'] }, url), false);
+  assert.equal(m('*://a.com/*a*a*a*a*a*a*a*a*a*a*b', url), false);
+  assert.equal(runsHere({ matches: ['<all_urls>'], includeGlobs: ['https://a.com/?aa*a'] }, url), true);
+  assert.ok(Date.now() - t < 500);
 });
