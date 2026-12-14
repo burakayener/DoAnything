@@ -264,3 +264,19 @@ test('pull gate: a gated script stays off on later pulls until the user enables 
   await syncOnce(s.fetchFn);
   assert.equal(store.read('a').enabled, true);
 });
+
+test('pull gate: a new script pulled disabled stays gated when the remote later enables it', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 1, false), id: 'a' }]);
+  await syncOnce(s.fetchFn);
+  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['new script'] }]);
+  s.db.set('a', { ...R('v1', 2, true), id: 'a' });
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, false);
+  assert.equal(gatedList().length, 1);
+  store.setEnabled('a', true);
+  await syncOnce(s.fetchFn);
+  s.db.set('a', { ...R('v2', 4, true), id: 'a' });
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, true);
+});

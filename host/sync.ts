@@ -116,7 +116,7 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
         const enabled = !!r.enabled && !why.length;
         write(id, code, !enabled); // never on for a moment
         setEnabled(id, enabled);
-        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(!enabled && (r.enabled || prev.length) ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
+        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(!enabled && (r.enabled || prev.length || !l) ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
       } else {
         remove(id);
         record(id, r);
