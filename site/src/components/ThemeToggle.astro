@@ -12,6 +12,11 @@ const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
 </button>
 
 <script>
+	// The logos inline, so a theme switch repaints the tab icon at once: a file href is fetched again (revalidated) on every switch.
+	// Same drawings as public/favicon.svg and favicon-light.svg (extension/lib/logo.test.ts).
+	import dark from "../../../extension/assets/logo.svg?raw";
+	import light from "../../../extension/assets/logo-light.svg?raw";
+	const icon = { dark: `data:image/svg+xml,${encodeURIComponent(dark)}`, light: `data:image/svg+xml,${encodeURIComponent(light)}` };
 	const key = "starlight-theme";
 	const system = matchMedia("(prefers-color-scheme: light)");
 	const root = document.documentElement;
@@ -21,7 +26,7 @@ const moon = "M13.5 9.6A5.6 5.6 0 0 1 6.4 2.5a5.6 5.6 0 1 0 7.1 7.1z";
 		const t = localStorage.getItem(key);
 		root.dataset.theme = t === "light" || t === "dark" ? t : system.matches ? "light" : "dark";
 		// The tab's logo in this theme's colours (Starlight's link and the landing's are both the SVG one).
-		document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][type="image/svg+xml"]').forEach((l) => { l.href = root.dataset.theme === "light" ? "/favicon-light.svg" : "/favicon.svg"; });
+		document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"][type="image/svg+xml"]').forEach((l) => { l.href = root.dataset.theme === "light" ? icon.light : icon.dark; });
 		label();
 	};
 	document.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
