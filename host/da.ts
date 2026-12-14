@@ -49,7 +49,7 @@ const HELP = `da - DoAnything CLI
   da sync setup <url>          configure the server (token read from stdin or prompted, never argv), then sync
   da sync status               last sync time/result/error and open <id>-conflict scripts
   da doctor [--home <dir>]     check every link (read-only): ✓/✗ per browser, with the fix command
-  --browser chrome|zen|firefox  (anywhere, or env DA_BROWSER) pick the browser when several are connected`;
+  --browser chrome|edge|brave|zen|firefox  (anywhere, or env DA_BROWSER) pick the browser when several are connected`;
 
 class Fail extends Error {}
 const fail = (m: string): never => {
@@ -144,7 +144,7 @@ function readToken(): Promise<string> {
           return resolve(t.trim());
         }
         if (ch === '\u0003') (process.stdin.setRawMode(false), process.exit(130));
-        t = ch === '\u007f' ? t.slice(0, -1) : t + ch;
+        t = ch === '\u007f' || ch === '\u0008' ? t.slice(0, -1) : t + ch;
       }
     };
     process.stdin.on('data', onData);
@@ -198,11 +198,12 @@ async function runDoctor(a: string[]): Promise<void> {
   const { installed, onPath } = await import('../gecko/apps.ts');
   const { readConfig } = await import('../gecko/config.ts');
   const { defaultProfile } = await import('../gecko/profile.ts');
+  const regRead = process.platform === 'win32' ? (await import('./winreg.ts')).winreg.read : undefined;
   const cfg = readConfig();
   const r = await doctor({
     home,
     platform: process.platform,
-    geckoApps: installed({ home, platform: process.platform, exists: fs.existsSync, onPath }),
+    geckoApps: installed({ home, platform: process.platform, exists: fs.existsSync, onPath, env: process.env }),
     ports: Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, v.port])),
     exists: fs.existsSync,
     read: (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; } },
@@ -214,6 +215,9 @@ async function runDoctor(a: string[]): Promise<void> {
     daOnPath: !!onPath('da'),
     repoVersion: JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'extension', 'package.json'), 'utf8')).version,
     syncConfigured: syncConfigured(),
+    regRead,
+    env: process.env,
+    homeOpt: hi > 0,
   });
   console.log(r.lines.join('\n'));
   console.log(r.ok ? 'all good' : 'some checks failed; run the FIX commands above');

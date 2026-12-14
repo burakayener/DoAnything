@@ -117,6 +117,18 @@ Chrome, last step (one time):
 After an update (rerun the install command) click the reload icon on the extension card.
 MSG
 
+# Brave takes the same unpacked extension (host/install.ts registers the host for it).
+BRAVE=""
+if [ -d "/Applications/Brave Browser.app" ] || command -v brave-browser >/dev/null 2>&1 || command -v brave >/dev/null 2>&1; then BRAVE=1; fi
+[ -z "$BRAVE" ] || cat <<MSG
+
+Brave, last step (one time):
+  1. Open brave://extensions and turn on "Developer mode" (top right).
+  2. Click "Load unpacked" and pick: $EXT
+  3. Open the extension's "Details" and turn on "Allow User Scripts".
+After an update (rerun the install command) click the reload icon on the extension card.
+MSG
+
 # Convenience only; skipped in tests (--home) or with NO_OPEN=1, and never fatal.
 if has zen && [ -z "$HOME_GIVEN" ] && [ -t 0 ] && [ -t 1 ]; then
   echo
