@@ -237,3 +237,8 @@ test('gateCode: the gate comes before the script and a foreign frame runs nothin
   assert.equal(run('https://a.com/x'), true);
   assert.equal(run('https://evil.com/x'), false);
 });
+
+test('gateCode embeds only the Rules fields', () => {
+  const out = gateCode('1;', { matches: ['https://a.com/*'], code: 'SECRET', versions: [{ code: 'SECRET' }] } as any);
+  assert.ok(!out.includes('SECRET'));
+});

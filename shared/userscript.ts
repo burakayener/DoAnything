@@ -174,7 +174,11 @@ ${body}
 
 // For `userScripts.execute` (install/update): the same per-frame gate as a gated registration, since execute reaches frames the
 // script's @match never covered. One line, so the code's own lines (and its source map) keep their numbers.
-export const gateCode = (code: string, where: Rules) => `if ((${runsHere})(${JSON.stringify(where)}, location.href)) {${code}\n}`;
+// Only the Rules fields are embedded: callers pass a whole ScriptInfo, whose code and versions must not reach the page.
+export const gateCode = (code: string, w: Rules) => {
+  const where: Rules = { matches: w.matches, excludeMatches: w.excludeMatches, includeGlobs: w.includeGlobs, excludeGlobs: w.excludeGlobs, includeRegexes: w.includeRegexes, excludeRegexes: w.excludeRegexes, anyOf: w.anyOf };
+  return `if ((${runsHere})(${JSON.stringify(where)}, location.href)) {${code}\n}`;
+};
 
 export function abortSnippet(id: string): string {
   return `globalThis.__da?.ac[${JSON.stringify(id)}]?.abort()`;
