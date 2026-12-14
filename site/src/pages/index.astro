@@ -3,6 +3,7 @@ import "../styles/landing.css";
 import FontPreload from "../components/FontPreload.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import logo from "../../../extension/assets/logo.svg?raw";
+import logoLight from "../../../extension/assets/logo-light.svg?raw";
 import script from "../../../examples/youtube/youtube-classic-font.user.js?raw";
 
 const repo = "https://github.com/kemalilketuna/DoAnything";
@@ -82,7 +83,7 @@ const sectionHead = "text-section max-w-[16ch]";
 		<header class="border-b border-rule">
 			<nav class={`${container} grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-md text-sm`} aria-label="Main">
 				<a href="/docs/" class="justify-self-start text-ink underline decoration-rule-2 hover:text-accent">Docs</a>
-				<a href="/" class="flex items-center gap-xs text-md font-medium tracking-[-0.01em] text-ink no-underline" aria-label="DoAnything home"><span class="size-[22px] shrink-0 [&>svg]:size-full" aria-hidden="true" set:html={logo} />DoAnything</a>
+				<a href="/" class="flex items-center gap-xs text-md font-medium tracking-[-0.01em] text-ink no-underline" aria-label="DoAnything home"><span class="size-[22px] shrink-0 in-data-[theme=light]:hidden [&>svg]:size-full" aria-hidden="true" set:html={logo} /><span class="size-[22px] shrink-0 in-data-[theme=dark]:hidden [&>svg]:size-full" aria-hidden="true" set:html={logoLight} />DoAnything</a>
 				<div class="flex items-center gap-sm justify-self-end"><a href={repo} class="text-ink underline decoration-rule-2 hover:text-accent">GitHub</a><ThemeToggle /></div>
 			</nav>
 		</header>
