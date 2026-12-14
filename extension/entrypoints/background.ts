@@ -1,6 +1,7 @@
 import { HOST_NAME } from '../../shared/constants.ts';
 import { runsHere } from '../../shared/matchPattern.ts';
 import { tabMatches } from '../../shared/page.ts';
+import { readCapped } from '../lib/gmfetch.ts';
 import { handleActions } from '../lib/actions.ts';
 import { handleCdp, initCdp } from '../lib/cdp.ts';
 import { initGmBridge } from '../lib/gmbridge.ts';
@@ -11,7 +12,7 @@ import { buildState, createPushMerger, diffRegs } from '../../shared/registry.ts
 import type { Reg, Status } from '../../shared/registry.ts';
 import { abortSnippet, headerVersion, isNewer, isValidId, parseHeader } from '../../shared/userscript.ts';
 import { errMsg } from '../../shared/error.ts';
-import { NAV_TIMEOUT_MS } from '../../shared/page.ts';
+import { checkNavUrl, NAV_TIMEOUT_MS } from '../../shared/page.ts';
 import { readStatus, STATUS_KEY, writeUpdates } from '../lib/status.ts';
 import type { Updates } from '../lib/status.ts';
 
@@ -234,6 +235,7 @@ export default defineBackground(() => {
       return (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active, windowId: t.windowId }));
     }
     if (req.op === 'open') {
+      checkNavUrl(req.url);
       const created = await chrome.tabs.create({ url: req.url, active: false });
       const id = created.id!;
       let onUpd: ((i: number, c: { status?: string }) => void) | undefined;
@@ -346,7 +348,7 @@ export default defineBackground(() => {
       if (!check?.startsWith('https://') || !code.startsWith('https://')) continue;
       try {
         const r = await fetch(check, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
-        const v = r.ok ? headerVersion((await r.text()).slice(0, 200_000)) : '';
+        const v = r.ok ? headerVersion(await readCapped(r, 200_000)) : '';
         if (v && isNewer(v, p.meta.version)) updates[s.id] = { version: v, url: code };
       } catch {} // offline, moved: try again tomorrow
     }

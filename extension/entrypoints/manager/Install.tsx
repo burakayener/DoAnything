@@ -44,6 +44,7 @@ export function Install({ url, scripts, connected, onInstalled }: Props) {
       // Code fetched over plain http could be changed on the way.
       if (u.protocol !== 'https:') throw new Error('Only https links can be installed.');
       const r = await fetch(u, { credentials: 'omit' });
+      if (!r.url.startsWith('https://')) throw new Error('The link redirected to a page that is not https.');
       if (!r.ok) throw new Error(`The link answered HTTP ${r.status}.`);
       const code = await r.text();
       if (code.length > MAX) throw new Error('The file is over 2 MB.');
