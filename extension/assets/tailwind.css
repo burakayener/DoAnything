@@ -5,6 +5,7 @@
 /* Hallmark · finish-review: subagent · fix · 8 findings · 7 resolved (Sites stacks on a phone, title rule on the column edge, legible disabled Save, full overlap list with its count, Skip here per site and switches labelled everywhere, code box sized to its content, quieter popup overlap note, one problem at a time while disconnected) · 1 partial (overlap note names the actions but does not link to one) */
 /* Hallmark · waive 39b · the popup's script row is one disclosure button holding the name and its sites, two lines tall · its toggle and actions are 36px controls */
 @import "tailwindcss";
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./base.css" layer(base);
 

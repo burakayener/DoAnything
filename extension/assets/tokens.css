@@ -1,8 +1,4 @@
-/* Console tokens, mapped to Tailwind utilities (bg-paper-2, text-muted, border-rule, bg-accent, font-mono). Graphite by default; the paper colourway under data-theme="light". */
-@font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
-@font-face { font-family: "Host Grotesk"; src: url("/fonts/host-grotesk-ext.woff2") format("woff2"); font-weight: 300 800; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
-@font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("/fonts/atkinson-mono.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212; }
-@font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("/fonts/atkinson-mono-ext.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C0; }
+/* Console tokens, mapped to Tailwind utilities (bg-paper-2, text-muted, border-rule, bg-accent, font-mono). Graphite by default; the paper colourway under data-theme="light". The site (site/) imports this file too, so it shares the palette. */
 
 @theme static {
   --color-*: initial;
