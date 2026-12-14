@@ -1,0 +1,9 @@
+---
+// Preloads the two Latin font files so a page's first paint already has them: no swap flicker between pages.
+import Default from "@astrojs/starlight/components/Head.astro";
+import FontPreload from "./FontPreload.astro";
+---
+
+<Default><slot /></Default>
+<FontPreload />
+
