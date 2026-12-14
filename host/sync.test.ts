@@ -241,3 +241,26 @@ test('pull gate: a remote rev lower than the synced rev is refused', async () =>
   assert.match(r.errors.join(), /a: remote rev 3 is older than synced rev 5/);
   assert.equal(store.read('a').code, code('v1'));
 });
+
+test('pull gate: a gated script stays off on later pulls until the user enables it', async () => {
+  configure();
+  const s = fakeServer([{ ...R('v1', 1), id: 'a' }]);
+  await syncOnce(s.fetchFn); // new: off, gated
+  s.db.set('a', { ...R('v2', 2), id: 'a' }); // same-scope edit, enabled
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, false);
+  assert.deepEqual(gatedList(), [{ id: 'a', reasons: ['new script'] }]);
+  s.db.set('a', { ...R('v3', 3), id: 'a', code: withHeader('// @grant GM_setValue\n') }); // widening
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, false);
+  assert.deepEqual(gatedList()[0]!.reasons, ['new script', 'new @grant setValue']);
+  s.db.set('a', { ...R('v4', 4), id: 'a', code: withHeader('// @grant GM_setValue\n', 'y') });
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, false);
+  store.setEnabled('a', true); // user approves
+  await syncOnce(s.fetchFn); // pushes the approval
+  assert.deepEqual(gatedList(), []);
+  s.db.set('a', { ...R('v5', 6), id: 'a', code: withHeader('// @grant GM_setValue\n', 'z') });
+  await syncOnce(s.fetchFn);
+  assert.equal(store.read('a').enabled, true);
+});

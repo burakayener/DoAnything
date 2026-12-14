@@ -111,11 +111,12 @@ export async function syncOnce(fetchFn: typeof fetch = globalThis.fetch): Promis
     const takeRemote = (id: string, r: Remote | null | undefined, l?: Local) => {
       if (r && !r.deleted) {
         const code = writeHeader(r.code, { review: '' }); // the author cannot mark their own script safe
-        const why = l ? widensCode(l.code, code) : ['new script'];
+        const prev = base[id]?.gated && l && !l.enabled ? base[id]!.gated! : []; // still waiting for the user: a later pull must not turn it on
+        const why = [...new Set([...prev, ...(l ? widensCode(l.code, code) : ['new script'])])];
         const enabled = !!r.enabled && !why.length;
         write(id, code, !enabled); // never on for a moment
         setEnabled(id, enabled);
-        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(r.enabled && !enabled ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
+        base[id] = { rev: r.rev, hash: hashOf({ code, enabled }), ...(!enabled && (r.enabled || prev.length) ? { gated: why } : {}) }; // base = what we wrote, so the next sync does not push it back
       } else {
         remove(id);
         record(id, r);
