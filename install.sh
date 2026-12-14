@@ -161,6 +161,17 @@ Brave, last step (one time):
 After an update (rerun the install command) click the reload icon on the extension card.
 MSG
 
+EDGE=""
+if [ -d "/Applications/Microsoft Edge.app" ] || command -v microsoft-edge >/dev/null 2>&1 || command -v microsoft-edge-stable >/dev/null 2>&1; then EDGE=1; fi
+[ -z "$EDGE" ] || cat <<MSG
+
+Edge, last step (one time):
+  1. Open edge://extensions and turn on "Developer mode" (left sidebar).
+  2. Click "Load unpacked" and pick: $EXT
+  3. Open the extension's "Details" and turn on "Allow User Scripts".
+After an update (rerun the install command) click the reload icon on the extension card.
+MSG
+
 # Convenience only; skipped in tests (--home) or with NO_OPEN=1, and never fatal.
 if has zen && [ -z "$HOME_GIVEN" ] && [ -t 0 ] && [ -t 1 ]; then
   echo
