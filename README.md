@@ -121,4 +121,4 @@ The token gives full read and write access to your scripts, and scripts run on e
 
 Run `pnpm install` once (this also installs the server package). Checks: `pnpm test`, `pnpm typecheck`, `pnpm test:server`, `pnpm typecheck:server`. `pnpm run e2e:sync` runs a two-home sync round trip against your deployed server (temp homes, your real scripts are untouched).
 
-Decisions taken so far and what comes next: [docs/DECISIONS.md](docs/DECISIONS.md).
+Decisions taken so far: [docs/DECISIONS.md](docs/DECISIONS.md). What comes next: [docs/ROADMAP.md](docs/ROADMAP.md).

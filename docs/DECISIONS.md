@@ -1,4 +1,4 @@
-# Decisions and roadmap
+# Decisions
 
 Only the decisions taken and why. The phase plans behind them are in git history (removed in the repo-structure cleanup).
 
@@ -41,8 +41,4 @@ Only the decisions taken and why. The phase plans behind them are in git history
 
 ## Roadmap
 
-| Status | Item |
-|---|---|
-| Next | First release: push the `v0.1.0` tag. This is the first CI run and the first AMO signing. |
-| Later, if needed | Firefox DevTools protocol (RDP) for the Gecko gaps (`listeners`, `ax`, `coverage`, full `sources`, initiator, WS frames). Decide with a 1-day spike per op. |
-| Only on request | The skipped Tampermonkey items (`@connect`, redirects, streaming/long downloads). |
+See [ROADMAP.md](ROADMAP.md).

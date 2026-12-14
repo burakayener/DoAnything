@@ -1,0 +1,107 @@
+# Roadmap
+
+What comes next, in order. Decisions already taken are in [DECISIONS.md](DECISIONS.md); when an item here is done, its lasting decisions move there and the item is ticked.
+
+## Phase 0: repo hygiene
+
+Small, and each one unblocks something later.
+
+- [ ] `LICENSE` (nobody can legally reuse or contribute without one; the plugin directory also requires it).
+- [ ] GitHub description, topics (`userscript`, `tampermonkey`, `browser-extension`, `claude-code`, `ai-agents`) and homepage (the site, once it exists).
+- [ ] PR CI: `.github/workflows/ci.yml` runs `pnpm test`, `pnpm typecheck`, `pnpm test:server`, `claude plugin validate .`. Today only `release.yml` runs, on tags.
+- [ ] `SECURITY.md` (how to report a vulnerability privately) and issue templates: bug, and "on site X I want Y" (a script request; feeds the examples and the market).
+
+## Phase 1: installed by agents
+
+Nobody installs by hand anymore; the user tells their agent "install DoAnything" and the agent does it.
+
+- [x] The repo is a Claude Code plugin and its own marketplace (`/plugin install doanything --marketplace kemalilketuna/DoAnything`).
+- [x] `install.sh` puts the skill in `~/.claude/skills` and `~/.agents/skills` (Claude Code, Codex, Cursor, OpenCode).
+- [x] `INSTALL.md`: setup written for an agent, ending in a passing `da doctor`. The skill points there when `da` is missing.
+- [ ] Try the one-line install end to end in Claude Code, Codex, Cursor and OpenCode; fix what each trips on.
+- [ ] `da doctor` checks that the skill is installed for each agent it finds.
+
+## Phase 2: show what it does
+
+- [ ] A 20–30 s demo at the top of the README: the prompt, the agent probing the page, the page changing.
+- [ ] README down to pitch, demo, the one-line install, a few examples and "Docs →". Setup details, browser differences, sync and security move to the site.
+- [ ] A comparison with Tampermonkey / Stylus: the agent writes the script, the security model, sync on your own server.
+- [ ] 5–8 examples in `examples/`, each with the prompt that made it, a before/after image and the script: hide cookie banners, a feed without recommendations, a dark mode, file sizes on GitHub, auto-click "continue".
+
+## Phase 3: site (Astro + Starlight)
+
+One Astro project in `site/`: the landing page, the docs and, from phase 4, the market UI. Deployed on Cloudflare like the rest.
+
+- [ ] Landing: pitch, demo, the install line.
+- [ ] Docs: getting started per browser, `da` reference (generated from `da help` at build time so it never drifts), security model, Tampermonkey compatibility, sync, troubleshooting by `da doctor` line.
+- [ ] Examples gallery generated from `examples/`; each "Install" button is the script's raw `.user.js` URL, which the extension's install page already handles.
+
+## Phase 4: the market
+
+A public place to share userscripts, rated by people and usable by agents through the skill.
+
+### Shape
+
+- **A new Worker + D1 in `market/`, separate from `server/`.** `server/` is a private per-user sync store; the market is one public, multi-user service with a different trust model, so they share no code path or database.
+- **Installing reuses what exists.** Every published version is served at an immutable URL (`/s/<slug>/<version>.user.js`) with `@downloadURL`/`@updateURL`, so the extension's install page, the "Not reviewed" mark, `da review` and the daily update check work unchanged. The extension gets no new install path.
+- **Reading is anonymous; writing needs a GitHub account** (publish, vote, report). OAuth on the site, the device flow for `da market login`. One account, one vote: this is what keeps votes honest.
+
+### Data
+
+- `scripts`: slug, author, title, description, hosts (from `@match`/`@include`), created.
+- `versions`: script, number, code, sha256, the parsed header (grants, `@connect`, `@world`, `@require`), created. Immutable.
+- `votes`: account, script, +1 or −1. One row per account and script; changing it overwrites.
+- `reports`: account, version, kind (`broken` or `malicious`), browser and extension version, note, created.
+
+### Votes
+
+- Up or down, once per account per script, changeable and removable.
+- Ranking uses the Wilson lower bound of the up share, not up − down, so 3 up / 0 down does not beat 300 up / 20 down.
+- A new version keeps the script's votes; whether it works is the job of the broken status below, per version.
+
+### Broken warnings
+
+A site redesign breaks scripts quietly. The market says so before the user finds out.
+
+- **Signals:** explicit `broken` reports from people or agents (`da market report <slug> broken "<what>"`), and, opt-in only, counts of `__da.errors` per market script version sent by the extension (counts and the version, never URLs or page content).
+- **Status per version:** `ok`, `reports of breakage` (reports from 3+ distinct accounts in 7 days, or an error-count jump), `broken` (the author confirms, or 10+ reports). A new version starts at `ok`.
+- **Where it shows:** the market page and the install page; the popup and `da ls` mark an installed script whose version has a warning; `da market check` lists installed market scripts with their status and available updates.
+- **The way out:** the author ships a fix, or anyone publishes a fork; the warning links to newer forks that work.
+
+### Agents
+
+The skill gets a market section:
+
+1. Before writing a new script for a site, `da market search <host>`. A well-rated script without a warning is offered first; writing a new one stays the default when nothing fits.
+2. `da market install <slug>` opens the same install page; the agent reads the code and records `da review <id> safe|caution|risky`, as for any script from a link.
+3. When an installed market script breaks, the agent fixes the local copy (browser first, as always), offers to `da market report` it, and offers to publish the fix as a new version or a fork. Publishing and reporting are outward-facing: only with the user's yes.
+
+`da market`: `login | search <host|text> | info <slug> | install <slug> | vote <slug> up|down|none | report <slug> broken|malicious <note> | publish <id> | check`.
+
+### Safety
+
+- At publish the Worker parses the header with `shared/userscript.ts` and refuses what an installed copy would refuse: `@require lib/...`, over 256 KiB, an invalid header. External `@require`/`@resource` must carry `#sha256=`.
+- The listing shows reach up front: hosts, grants, `@connect`, `@world main`, external requires. Scripts with wide reach get a visible mark.
+- Installs stay off and "Not reviewed" until the user's agent reviews them, as today. The market's votes never mark a script safe.
+- `malicious` reports from 3+ distinct accounts hide the script until a maintainer looks; maintainers are a GitHub account allowlist and can take a script or an account down.
+
+### Open questions
+
+- Domain and name of the market.
+- License of published scripts: require a permissive one (MIT) at publish?
+- Import from Greasy Fork, or only original publishing?
+- Error-count telemetry: worth its privacy cost, or explicit reports only?
+
+## Phase 5: distribution
+
+- [ ] Chrome Web Store listing (`userScripts` is allowed there; the native host and debugger permissions may lengthen review). Removes Developer mode and Load unpacked.
+- [ ] AMO listing (signing works already).
+- [ ] Announce once the demo, the site and some examples exist: Show HN, r/userscripts, r/ClaudeAI.
+
+## Later
+
+| When | Item |
+|---|---|
+| If needed | Firefox DevTools protocol (RDP) for the Gecko gaps (`listeners`, `ax`, `coverage`, full `sources`, initiator, WS frames). Decide with a 1-day spike per op. |
+| Only on request | The skipped Tampermonkey items (`@connect` prompt, redirects, streaming/long downloads). |
+| Only on request | Windows. |
