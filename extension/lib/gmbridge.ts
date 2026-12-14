@@ -3,7 +3,7 @@ import { errMsg } from '../../shared/error.ts';
 import type { Status } from '../../shared/registry.ts';
 import { isValidId, parseHeader } from '../../shared/userscript.ts';
 import type { Meta } from '../../shared/userscript.ts';
-import { fetchBlobUrl } from './gmfetch.ts';
+import { fetchBlobUrl, launchableName } from './gmfetch.ts';
 
 // GM_* API for granted scripts: tokens, values, xhr, download, notifications. Must run synchronously at worker start.
 // `getScripts` is the current script list a call is checked against.
@@ -38,13 +38,13 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
   };
   const pageHost = (sender: chrome.runtime.MessageSender) => {
     try {
-      return new URL(sender.url ?? sender.tab?.url ?? '').hostname;
+      return new URL(sender.url ?? sender.tab?.url ?? '').host;
     } catch {
       return '';
     }
   };
   const reach = (meta: Meta, url: URL, sender: chrome.runtime.MessageSender) => {
-    if (!connectAllows(meta.connects, url.hostname, pageHost(sender))) throw new Error(`@connect does not allow ${url.hostname}; add // @connect ${url.hostname}`);
+    if (!connectAllows(meta.connects, url.host, pageHost(sender))) throw new Error(`@connect does not allow ${url.host}; add // @connect ${url.hostname}`);
   };
   let valueChain: Promise<unknown> = Promise.resolve();
   const editValues = (id: string, fn: (v: Record<string, unknown>) => void) => {
@@ -155,6 +155,10 @@ export function initGmBridge(getScripts: () => Promise<Status['scripts']>) {
         // name of its own: the script's, else the server's, else the URL's last path segment.
         const name = String(m.name || blob.name || safeDecode(url.pathname.split('/').pop() ?? ''));
         const filename = [...(name.split(/[\\/]/).pop()!.replace(/^\.+/, '').replace(/[<>:"|?*\x00-\x1f]/g, '_') || 'download')].slice(0, 150).join('');
+        if (launchableName(filename)) {
+          revokeBlob(blob.url);
+          throw new Error(`GM_download will not save ${filename}: executable and launchable file types are refused`);
+        }
         try {
           return void (await chrome.downloads.download({ url: blob.url, filename }));
         } catch (e) {

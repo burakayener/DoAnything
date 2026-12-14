@@ -227,7 +227,10 @@ export function isLocalHost(hostname: string): boolean {
 // Intranet names (single-label, .lan, .home.arpa, ...) count as local here only; assets.ts feeds isLocalHost resolved IPs.
 const intranetName = (h: string) => /^[^.:]+$/.test(h) || /\.(lan|home\.arpa|corp|intranet|home|localdomain)$/.test(h);
 export function connectAllows(connects: string[], host: string, pageHost: string): boolean {
+  // host and pageHost are URL `.host` (with port): own-site is exact; @connect names match the hostname on any port.
   host = host.toLowerCase();
-  if (host === pageHost.toLowerCase()) return true;
-  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c === 'self' ? host === pageHost.toLowerCase() : host === c || host.endsWith('.' + c)));
+  const own = host === pageHost.toLowerCase();
+  if (own) return true;
+  host = host.replace(/:\d+$/, '');
+  return connects.some((c) => (c === '*' ? !isLocalHost(host) && !intranetName(host.replace(/\.+$/, '')) : c === 'self' ? own : host === c || host.endsWith('.' + c)));
 }

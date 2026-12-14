@@ -30,3 +30,21 @@ export async function fetchBlobUrl(href: string): Promise<{ url: string; name: s
   setTimeout(() => URL.revokeObjectURL(url), ORPHAN_MS);
   return { url, name: dispositionName(r.headers.get('content-disposition')) };
 }
+
+// First `cap` bytes of a response as text; the rest is never read.
+export async function readCapped(r: Response, cap: number): Promise<string> {
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (const rd = r.body?.getReader(); rd && n < cap; ) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    parts.push(value);
+    n += value.length;
+    if (n >= cap) void rd.cancel().catch(() => {});
+  }
+  return new TextDecoder().decode(await new Blob(parts as BlobPart[]).slice(0, cap).arrayBuffer());
+}
+
+// Files a double click (or the OS) would run or install: GM_download refuses them.
+const LAUNCHABLE = /\.(command|sh|bash|zsh|bat|cmd|exe|com|msi|app|pkg|dmg|scr|ps1|vbs|vbe|wsf|js|jse|jar|terminal|tool|workflow|desktop|deb|rpm|appimage|lnk|reg|hta|url|webloc|inetloc|scpt|action|py|pl|rb)$/i;
+export const launchableName = (name: string) => LAUNCHABLE.test(name.trim().replace(/[. ]+$/, ''));

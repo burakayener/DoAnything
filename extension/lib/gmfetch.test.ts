@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dispositionName } from './gmfetch.ts';
+import { dispositionName, launchableName, readCapped } from './gmfetch.ts';
 
 test('dispositionName', () => {
   assert.equal(dispositionName(null), '');
   assert.equal(dispositionName('attachment; filename="a b.zip"'), 'a b.zip');
   assert.equal(dispositionName("attachment; filename*=UTF-8''a%20b.zip"), 'a b.zip');
   assert.equal(dispositionName("attachment; filename*=UTF-8''%E0%A4%A"), '');
+});
+
+test('launchableName', () => {
+  for (const n of ['a.sh', 'A.COMMAND', 'x.exe.', 'setup.pkg', 'a.js']) assert.ok(launchableName(n), n);
+  for (const n of ['a.zip', 'a.pdf', 'shell', 'a.json']) assert.ok(!launchableName(n), n);
+});
+
+test('readCapped', async () => {
+  assert.equal(await readCapped(new Response('abcdef'), 4), 'abcd');
+  assert.equal(await readCapped(new Response('ab'), 4), 'ab');
 });

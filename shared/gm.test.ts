@@ -75,6 +75,15 @@ test('a download error keeps the script unregistered and shows the error', () =>
   assert.equal(infos[0]!.name, 'G');
 });
 
+test('connectAllows ports', () => {
+  assert.ok(connectAllows([], 'localhost:3000', 'localhost:3000'));
+  assert.ok(!connectAllows([], 'localhost:22', 'localhost:3000'));
+  assert.ok(!connectAllows(['self'], 'localhost:22', 'localhost:3000'));
+  assert.ok(connectAllows(['localhost'], 'localhost:22', 'localhost:3000'));
+  assert.ok(connectAllows(['b.com'], 'api.b.com:8443', 'a.com'));
+  assert.ok(!connectAllows(['*'], 'localhost:22', 'a.com'));
+});
+
 test('connectAllows', () => {
   assert.ok(connectAllows([], 'a.com', 'a.com'));
   assert.ok(!connectAllows([], 'b.com', 'a.com'));
