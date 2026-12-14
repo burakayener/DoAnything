@@ -35,10 +35,10 @@ export type ExtensionRequest =
   | { id: number; op: 'close'; tab: Tab }
   | { id: number; op: 'watch'; tab: Tab; reload?: boolean }
   | { id: number; op: 'unwatch'; tab: Tab }
-  | { id: number; op: 'net'; tab: Tab; all?: boolean; grep?: string; json?: boolean }
+  | { id: number; op: 'net'; tab: Tab; all?: boolean; grep?: string; json?: boolean; raw?: boolean }
   | { id: number; op: 'req'; tab: Tab; n: number; raw?: boolean }
   | { id: number; op: 'har'; tab: Tab; raw?: boolean }
-  | { id: number; op: 'console'; tab: Tab; clear?: boolean }
+  | { id: number; op: 'console'; tab: Tab; clear?: boolean; raw?: boolean }
   | { id: number; op: 'inspect'; tab: Tab }
   | { id: number; op: 'listeners'; tab: Tab; selector: string; ancestors?: boolean }
   | { id: number; op: 'ax'; tab: Tab; selector?: string }

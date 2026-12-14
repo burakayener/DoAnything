@@ -18,12 +18,12 @@ const HELP = `da - DoAnything CLI
   da close <tab>               close a tab (never a window)
   da watch <tab> [--reload]    start capturing network + console (attaches the debugger; always unwatch after)
   da unwatch <tab>             stop capturing, detach, drop the log
-  da net <tab> [--all] [--grep <re>] [--json]
+  da net <tab> [--all] [--grep <re>] [--json] [--raw]
                                requests: n METHOD status type ms size url <- initiator (API traffic unless --all)
-  da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (secrets redacted)
+  da req <tab> <n> [--raw]     one request in full: headers, bodies, timing, initiator, WS frames (credential headers and secret URL params redacted)
   da har <tab> <out.har> [--raw]  export the log as HAR 1.2
   da net-diff <a.json> <b.json>  compare two "da net --json" captures: + added, - removed, ~ changed (no host needed)
-  da console <tab> [--clear]   console output and uncaught errors since watch
+  da console <tab> [--clear] [--raw] console output and uncaught errors since watch
   da inspect <tab>             page summary: frames, scripts, storage keys, cookie names, service workers, resources
   da listeners <tab> <selector> [--ancestors]  event listeners of an element (and ancestors, window)
   da ax <tab> [selector]       accessibility tree (compact)
@@ -269,7 +269,7 @@ async function main(a: string[]): Promise<void> {
       const t = tab(arg(pos, 0, u));
       if (cmd === 'watch' || cmd === 'unwatch') await call({ op: cmd, tab: t, ...(f['--reload'] ? { reload: true } : {}) });
       else if (cmd === 'net' || cmd === 'console') {
-        const r = (await call({ op: cmd, tab: t, all: f['--all'], grep: f['--grep'], json: f['--json'], clear: f['--clear'] })) as string;
+        const r = (await call({ op: cmd, tab: t, all: f['--all'], grep: f['--grep'], json: f['--json'], clear: f['--clear'], raw: f['--raw'] })) as string;
         if (r) console.log(r);
       } else if (cmd === 'req') {
         const n = Number(arg(pos, 1, 'req <tab> <n>'));

@@ -17,6 +17,6 @@ export function readLog(
   req: Extract<ExtensionRequest, { op: 'net' | 'console' }>,
   log: { net: NetLog; con: ReturnType<typeof createConsoleLog> },
 ): string {
-  if (req.op === 'console') return consoleText(log.con, req.clear);
+  if (req.op === 'console') return consoleText(log.con, req.clear, req.raw);
   return req.json ? netJson(log.net.entries(), req) : netLines(log.net.entries(), req);
 }

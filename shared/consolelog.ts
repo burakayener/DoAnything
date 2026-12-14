@@ -1,3 +1,4 @@
+import { redactUrl } from './redact.ts';
 import type { CallFrame } from './stack.ts';
 
 export const CONSOLE_MAX = 500;
@@ -53,7 +54,7 @@ export function toConsoleEntry(method: string, p: P): ConsoleEntry | null {
   return null;
 }
 
-export const formatConsoleEntry = (e: ConsoleEntry): string => `${e.level}  ${e.text}${e.url ? `  (${e.url}:${e.line})` : ''}`;
+export const formatConsoleEntry = (e: ConsoleEntry, raw = false): string => `${e.level}  ${e.text}${e.url ? `  (${redactUrl(e.url, raw)}:${e.line})` : ''}`;
 
 // `parse` maps a browser event to an entry (CDP by default; Firefox passes its BiDi mapping).
 export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, params: P) => ConsoleEntry | null = toConsoleEntry) {
@@ -72,8 +73,8 @@ export function createConsoleLog(max = CONSOLE_MAX, parse: (method: string, para
 }
 
 // `da console` text; `clear` empties the log after reading.
-export function consoleText(con: ReturnType<typeof createConsoleLog>, clear?: boolean): string {
-  const out = con.entries().map(formatConsoleEntry).join('\n');
+export function consoleText(con: ReturnType<typeof createConsoleLog>, clear?: boolean, raw?: boolean): string {
+  const out = con.entries().map((e) => formatConsoleEntry(e, raw)).join('\n');
   if (clear) con.clear();
   return out;
 }

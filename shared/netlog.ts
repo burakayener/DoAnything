@@ -1,5 +1,5 @@
 import { EVAL_RESULT_CAP } from './protocol.ts';
-import { redactHeaders } from './redact.ts';
+import { redactHeaders, redactUrl } from './redact.ts';
 import type { Headers } from './redact.ts';
 import { formatStack, topFrame } from './stack.ts';
 import type { Initiator } from './stack.ts';
@@ -158,10 +158,10 @@ export const durationMs = (e: NetEntry): number | undefined => (e.end !== undefi
 
 export type NetSummary = { n: number; method: string; url: string; status: number | string; type: string; ms?: number; size?: number; from?: string };
 
-export function summarize(e: NetEntry): NetSummary {
+export function summarize(e: NetEntry, raw = false): NetSummary {
   const from = topFrame(e.initiator);
   return {
-    n: e.n, method: e.method, url: e.url, status: e.status ?? (e.error ? 'ERR' : '...'), type: e.type ?? '-',
+    n: e.n, method: e.method, url: redactUrl(e.url, raw), status: e.status ?? (e.error ? 'ERR' : '...'), type: e.type ?? '-',
     ...(durationMs(e) !== undefined ? { ms: durationMs(e)! } : {}),
     ...(e.size !== undefined ? { size: e.size } : {}),
     ...(from ? { from } : {}),
@@ -177,8 +177,8 @@ export function select(entries: NetEntry[], opts: { all?: boolean; grep?: string
   return entries.filter((e) => (opts.all || isApi(e)) && (!re || re.test(`${e.method} ${e.url}`)));
 }
 
-export const netLines = (entries: NetEntry[], opts?: { all?: boolean; grep?: string }) => select(entries, opts).map((e) => formatLine(summarize(e))).join('\n');
-export const netJson = (entries: NetEntry[], opts?: { all?: boolean; grep?: string }) => JSON.stringify(select(entries, opts).map(summarize));
+export const netLines = (entries: NetEntry[], opts?: { all?: boolean; grep?: string; raw?: boolean }) => select(entries, opts).map((e) => formatLine(summarize(e, opts?.raw))).join('\n');
+export const netJson = (entries: NetEntry[], opts?: { all?: boolean; grep?: string; raw?: boolean }) => JSON.stringify(select(entries, opts).map((e) => summarize(e, opts?.raw)));
 
 const cap = (s: string) => (s.length > EVAL_RESULT_CAP ? `${s.slice(0, EVAL_RESULT_CAP)}\n… truncated ${s.length - EVAL_RESULT_CAP} chars` : s);
 const pretty = (s: string) => {
@@ -205,7 +205,7 @@ export function describeBody(r: BodyData | { err: string } | null, mimeType?: st
 // Text for `da req`. `body` is the already-decoded response body (caller handles base64).
 export function formatDetail(e: NetEntry, o: { raw?: boolean; body?: string; frames?: WsFrame[] } = {}): string {
   const hdrs = (h: Headers | undefined) => Object.entries(redactHeaders(h, o.raw)).map(([k, v]) => `  ${k}: ${v}`);
-  const out = [`${e.method} ${e.url}`, `n: ${e.n}  type: ${e.type ?? '-'}  status: ${e.status ?? e.error ?? '...'} ${e.statusText ?? ''}`.trimEnd()];
+  const out = [`${e.method} ${redactUrl(e.url, o.raw)}`, `n: ${e.n}  type: ${e.type ?? '-'}  status: ${e.status ?? e.error ?? '...'} ${e.statusText ?? ''}`.trimEnd()];
   const ms = durationMs(e);
   if (ms !== undefined) out.push(`time: ${ms} ms${e.size !== undefined ? `  size: ${e.size}` : ''}`);
   out.push('request headers:', ...hdrs(e.reqHeaders));

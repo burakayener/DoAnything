@@ -41,7 +41,7 @@ Tampermonkey scripts run too: open a script's https `.user.js` link (for example
 
 ```
 page:     da tabs | open <url> | close <tab> | eval <tab> <code|-> | shot <tab> <out.png> | inspect <tab> | ax <tab> [selector]
-network:  da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] | req <tab> <n> [--raw]
+network:  da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] [--raw] | req <tab> <n> [--raw]
           da har <tab> <out.har> | console <tab> | net-diff <a.json> <b.json>
 code:     da listeners <tab> <selector> | sources <tab> | source <tab> <id|url> [--grep re] | coverage start|stop <tab>
 actions:  da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]

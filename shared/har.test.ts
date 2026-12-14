@@ -44,3 +44,17 @@ test('valid HAR 1.2 shape with required fields', () => {
 test('raw keeps credentials', () => {
   assert.equal(buildHar(sample(), { raw: true }).log.entries[0]!.request.headers.find((h) => h.name === 'Authorization')!.value, 'Bearer s');
 });
+
+test('har redacts secret url params, query list and location; raw keeps them', () => {
+  const log = createNetLog();
+  log.handle('Network.requestWillBeSent', { requestId: '1', timestamp: 1, wallTime: 1, type: 'Fetch', request: { url: 'https://a.com/cb?code=abc&x=1', method: 'GET', headers: {} } });
+  log.handle('Network.responseReceived', { requestId: '1', timestamp: 1.1, type: 'Fetch', response: { status: 302, statusText: '', headers: { Location: 'https://b.com/?access_token=zz' }, mimeType: '' } });
+  const r = buildHar(log.entries()).log.entries[0]!;
+  assert.equal(r.request.url, 'https://a.com/cb?code=<redacted 3 chars>&x=1');
+  assert.deepEqual(r.request.queryString, [{ name: 'code', value: '<redacted 3 chars>' }, { name: 'x', value: '1' }]);
+  assert.equal(r.response.redirectURL, 'https://b.com/?access_token=<redacted 2 chars>');
+  assert.equal(r.response.headers.find((h) => h.name === 'Location')!.value, 'https://b.com/?access_token=<redacted 2 chars>');
+  const w = buildHar(log.entries(), { raw: true }).log.entries[0]!;
+  assert.equal(w.request.url, 'https://a.com/cb?code=abc&x=1');
+  assert.equal(w.response.redirectURL, 'https://b.com/?access_token=zz');
+});

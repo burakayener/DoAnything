@@ -93,3 +93,15 @@ test('websocket: entry, frames ring, payload truncation', () => {
   assert.ok(isApi(log.get(1)!));
   assert.match(formatDetail(log.get(1)!, { frames: fr }), /websocket frames:/);
 });
+
+test('net lines, json and req redact secret url params unless raw', () => {
+  const log = createNetLog();
+  log.handle('Network.requestWillBeSent', { requestId: '1', timestamp: 1, type: 'XHR', request: { url: 'https://a.com/api?token=abcd&id=1', method: 'GET', headers: {} }, initiator: { type: 'other' } });
+  const es = log.entries();
+  assert.match(netLines(es), /api\?token=<redacted 4 chars>&id=1/);
+  assert.match(netJson(es), /token=<redacted 4 chars>/);
+  assert.match(netLines(es, { raw: true }), /token=abcd/);
+  assert.match(netJson(es, { raw: true }), /token=abcd/);
+  assert.match(formatDetail(es[0]!), /^GET https:\/\/a\.com\/api\?token=<redacted 4 chars>/);
+  assert.match(formatDetail(es[0]!, { raw: true }), /^GET .*token=abcd/);
+});

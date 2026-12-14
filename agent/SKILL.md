@@ -27,7 +27,7 @@ DoAnything exists to put custom JS straight into the user's browser, so the runn
 ## Commands
 
 - page: `da tabs | open <url> | close <tab> | eval <tab> <js> | shot <tab> <out.png> | inspect <tab> | ax <tab> [selector]`
-- network: `da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] | req <tab> <n> [--raw] | har <tab> <out.har> | console <tab> [--clear] | net-diff <a.json> <b.json>`
+- network: `da watch <tab> [--reload] | unwatch <tab> | net <tab> [--all] [--grep re] [--json] [--raw] | req <tab> <n> [--raw] | har <tab> <out.har> [--raw] | console <tab> [--clear] [--raw] | net-diff <a.json> <b.json>`
 - code: `da listeners <tab> <selector> [--ancestors] | sources <tab> | source <tab> <id|url> [--grep re] [--lines a:b] | coverage start|stop <tab>`
 - actions (trusted input): `da click <tab> <selector> | type <tab> <selector> <text|-> | key <tab> <key> | nav <tab> <url> | wait <tab> <selector> [ms]`
 - scripts: `da ls | cat <id> | write <id> <file|-> | enable|disable|rm <id> | review <id> safe|caution|risky <note>`
@@ -80,7 +80,7 @@ signal.addEventListener('abort', () => { window.fetch = of; XMLHttpRequest.proto
 
 ## Privacy and output
 
-- Credential headers are redacted by default. Use `--raw` only when the value itself is needed; never paste tokens or cookies into scripts or chat.
+- Credential headers and secret URL params (token, code, key, signature...) are redacted by default; bodies are not. Use `--raw` only when the value itself is needed; never paste tokens or cookies into scripts or chat.
 - Prefer `da net --grep` and `da source --grep` over dumping whole bodies or bundles.
 
 ## Script format

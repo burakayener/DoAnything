@@ -46,3 +46,9 @@ test('a huge console entry is cut', () => {
   const t = con.entries()[0]!.text;
   assert.ok(t.length < CONSOLE_TEXT_MAX + 30 && t.endsWith(`… (${CONSOLE_TEXT_MAX + 5} chars)`));
 });
+
+test('console entry url redacts secret params unless raw', () => {
+  const e = { level: 'log', text: 'x', url: 'https://a.com/a.js?token=abc', line: 1 };
+  assert.equal(formatConsoleEntry(e), 'log  x  (https://a.com/a.js?token=<redacted 3 chars>:1)');
+  assert.equal(formatConsoleEntry(e, true), 'log  x  (https://a.com/a.js?token=abc:1)');
+});
