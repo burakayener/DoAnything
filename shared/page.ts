@@ -130,6 +130,8 @@ export function tabMatches(url: string | undefined, query: string): boolean {
   const q = query.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').toLowerCase();
   const i = q.indexOf('/');
   const qh = i < 0 ? q : q.slice(0, i);
-  const h = u.host.toLowerCase();
-  return !!qh && (h === qh || h.endsWith('.' + qh)) && u.pathname.toLowerCase().startsWith(i < 0 ? '/' : q.slice(i));
+  const m = /^(.*?)(?::(\d+))?$/.exec(qh)!;
+  const h = u.hostname.toLowerCase(), qn = m[1], path = u.pathname.toLowerCase(), pre = i < 0 ? '/' : q.slice(i);
+  if (!qn || !(h === qn || h.endsWith('.' + qn)) || (m[2] && m[2] !== u.port)) return false;
+  return path.startsWith(pre) && (pre.endsWith('/') || path.length === pre.length || path[pre.length] === '/');
 }
