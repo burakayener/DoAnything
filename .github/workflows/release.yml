@@ -48,7 +48,7 @@ jobs:
           (cd extension/.output/chrome-mv3 && zip -qr "$GITHUB_WORKSPACE/out/doanything-$VERSION-chrome.zip" .)
           mv dist/*.xpi "out/doanything-$VERSION.xpi"
           # CI-built source (not GitHub's on-the-fly archive, whose bytes are not stable) for install.sh to verify.
-          git archive --prefix="DoAnything-$VERSION/" -o "out/doanything-$VERSION-src.tar.gz" "$GITHUB_REF_NAME"
+          git archive --prefix="DoAnything-$VERSION/" -o "out/doanything-$VERSION-src.tar.gz" "refs/tags/$GITHUB_REF_NAME"
           (cd out && sha256sum -- * > ../SHA256SUMS) && mv SHA256SUMS out/
 
       - name: Attest build provenance
