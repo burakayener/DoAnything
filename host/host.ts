@@ -247,6 +247,9 @@ process.stdin.on('data', (c: Buffer) => {
     shutdown();
   }
 });
+// Framing errors are caught above and shut down; anything else escaping (a bad HTTP reply, a stray rejection) is logged and survived.
+process.on('uncaughtException', (e) => log('uncaught', e));
+process.on('unhandledRejection', (e) => log('unhandled rejection', e));
 process.stdin.on('end', shutdown);
 process.stdin.on('error', shutdown);
 process.on('SIGTERM', shutdown);

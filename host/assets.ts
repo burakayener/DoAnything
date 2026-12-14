@@ -57,10 +57,14 @@ export const pinnedFetch = ((href: string, init: { signal?: AbortSignal; method?
   new Promise<Response>((resolve, reject) => {
     const headers = { 'accept-encoding': 'identity', 'user-agent': 'DoAnything', ...Object.fromEntries((init.headers ?? []).map(([k, v]) => [k.toLowerCase(), v])) };
     (href.startsWith('http:') ? http : https)
-      .request(href, { method: init.method, lookup: pinnedLookup, signal: init.signal, headers }, (res) => {
+      // A fresh plain agent: an env proxy agent would connect to the proxy and skip pinnedLookup's address check.
+      .request(href, { method: init.method, lookup: pinnedLookup, signal: init.signal, headers, agent: href.startsWith('http:') ? new http.Agent() : new https.Agent() }, (res) => {
+       // Anything thrown here (bad status, bad header value) would otherwise be uncaught and end the host.
+       try {
         const headers = new Headers();
         for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
         const status = res.statusCode ?? 502;
+        if (status < 200 || status > 599) throw new Error(`invalid HTTP status ${status}`);
         const statusText = res.statusMessage ?? '';
         if (status === 204 || status === 205 || status === 304) return void (res.resume(), resolve(new Response(null, { status, statusText, headers })));
         const enc = (headers.get('content-encoding') ?? 'identity').trim().toLowerCase();
@@ -68,6 +72,10 @@ export const pinnedFetch = ((href: string, init: { signal?: AbortSignal; method?
         let body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
         if (enc !== 'identity') body = body.pipeThrough(new DecompressionStream(enc) as unknown as TransformStream<Uint8Array, Uint8Array>);
         resolve(new Response(body, { status, statusText, headers }));
+       } catch (e) {
+        res.destroy();
+        reject(e);
+       }
       })
       .on('error', reject)
       .end(init.body);

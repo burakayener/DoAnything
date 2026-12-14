@@ -136,6 +136,29 @@ test('pinnedFetch: no compression asked for, a gzip reply is decoded anyway, oth
   }
 });
 
+test('pinnedFetch: an invalid status or header value rejects instead of throwing out of the response callback', async () => {
+  const { pinnedFetch } = await import('./assets.ts');
+  const http = await import('node:http');
+  const { PassThrough } = await import('node:stream');
+  const real = http.default.request;
+  const reply = (statusCode: number, rawHeaders: string[]) =>
+    ((_: string, __: unknown, cb: (r: unknown) => void) => {
+      queueMicrotask(() => cb(Object.assign(new PassThrough(), { statusCode, rawHeaders })));
+      const req = { on: () => req, end: () => {} };
+      return req;
+    }) as never;
+  try {
+    for (const code of [999, 100, 199, 600]) {
+      http.default.request = reply(code, []);
+      await assert.rejects(pinnedFetch('http://x/a', {}), /invalid HTTP status/);
+    }
+    http.default.request = reply(200, ['x-bad', 'a\u0100']);
+    await assert.rejects(pinnedFetch('http://x/a', {}), TypeError);
+  } finally {
+    http.default.request = real;
+  }
+});
+
 test('a script too large for one native message goes without its code', () => {
   const small = script();
   assert.equal(fitMessage(small), small);
