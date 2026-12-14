@@ -79,6 +79,7 @@ export default defineBackground(() => {
   }
   function onDown(reason: string): void {
     port = null;
+    merge.reset();
     for (const [id, p] of pending) {
       clearTimeout(p.timer);
       p.reject(new Error('host disconnected'));
