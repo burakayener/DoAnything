@@ -71,6 +71,23 @@ test('buildState: an ungated script also runs its @require in the body scope, wi
   assert.equal(buildState([{ id: 'u', code, enabled: true, requires: ['A'] }]).infos[0]!.files, undefined);
 });
 
+test('buildState: a .css @require becomes a <style> with its text unchanged, before the body runs, gone on abort', () => {
+  const css = '.a::before { content: "\\f101 `x` ${y}"; }\n.b { color: red }';
+  const code = `// ==UserScript==\n// @match https://a.com/*\n// @require lib/s.css\n// ==/UserScript==\nglobalThis.out = added.length;`;
+  const { regs, infos } = buildState([{ id: 's', code, enabled: true, requires: [css] }]);
+  const added: { textContent: string; gone?: boolean }[] = [];
+  const document = { head: { append: (s: any) => added.push(s) }, createElement: () => ({ gone: false, remove() { this.gone = true; } }) };
+  const g: any = {};
+  new Function('globalThis', 'console', 'document', 'added', `return ${regs[0]!.js![0]!.code}`)(g, { error() {} }, document, added);
+  assert.equal(g.out, 1);
+  assert.equal(added[0]!.textContent, css);
+  g.__da.ac.s.abort(); // the script stops: its style goes too
+  assert.equal(added[0]!.gone, true);
+  assert.deepEqual(infos[0]!.files, [{ name: 'lib/s.css', code: css }]); // the manager shows the CSS itself
+  const map = JSON.parse(decodeURIComponent(regs[0]!.js![0]!.code.split('charset=utf-8,')[1]!));
+  assert.equal(map.sourcesContent[0].split('\n').length, 3); // one line per CSS line, and the closing line
+});
+
 test('buildState: @exclude regex alone keeps the registration, the gate excludes', () => {
   const code = `// ==UserScript==\n// @name N\n// @match https://a.com/*\n// @include https://a.com/z*\n// @exclude /private/\n// ==/UserScript==\nglobalThis.out = 1;`;
   const plain = buildState([{ id: 's', code: code.replace('// @include https://a.com/z*\n', ''), enabled: true, requires: ['var L = 1;'] }]).regs[0]!;
