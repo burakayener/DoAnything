@@ -9,6 +9,8 @@ import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
 import { Install } from './Install';
 
+const DOCS = 'https://doanything-site.kemalilketuna.workers.dev/docs/';
+
 // Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>, #/install?url=<userscript URL>.
 function parse(hash: string) {
   const [path = '', q = ''] = hash.replace(/^#\/?/, '').split('?');
@@ -134,6 +136,14 @@ function App() {
             />
           ))}
       </div>
+
+      <footer>
+        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-end px-4 text-sm sm:px-6">
+          <a href={DOCS} target="_blank" rel="noreferrer" className="link text-muted">
+            Docs
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }
