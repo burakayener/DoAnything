@@ -121,14 +121,42 @@ export function chromiumBrowserBins(
     brave: under([pf, pf86, local], 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
   };
 }
+// A secret in the private data dir: the host proves it holds it (proof) before da sends a request, so a socket or pipe
+// served by anyone else is refused. Linked into place, so a reader never sees a half-written key.
+const hostKeyPath = () => path.join(homeDir(), 'host.key');
+const KEY_BYTES = 32;
+export function hostKey(create = false): Buffer | undefined {
+  const read = () => {
+    try {
+      const k = Buffer.from(fs.readFileSync(hostKeyPath(), 'utf8').trim(), 'hex');
+      return k.length === KEY_BYTES ? k : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const k = read();
+  if (k || !create) return k;
+  const tmp = `${hostKeyPath()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, crypto.randomBytes(KEY_BYTES).toString('hex'), { mode: 0o600 });
+  try {
+    fs.linkSync(tmp, hostKeyPath());
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  const made = read();
+  if (!made) throw new Error(`${hostKeyPath()} is not a valid key; delete it and restart the host`);
+  return made;
+}
+export const proof = (key: Buffer, nonce: string) => crypto.createHmac('sha256', key).update(nonce).digest('hex');
 // Test-only override of how long a request may wait for the extension.
 export const requestTimeoutMs = () => Number(process.env.DOANYTHING_TIMEOUT_MS) || REQUEST_TIMEOUT_MS;
 export const sockPath = (b: Browser = 'chrome', platform: NodeJS.Platform = process.platform) => {
   if (platform === 'win32') {
-    // Pipes live in one machine-wide namespace, not in the 0700 data dir. The default pipe DACL lets only us write, and
-    // libuv's first-instance flag keeps the host from joining a squatter's pipe, but da itself cannot tell who serves it.
-    // shortcut: another local user who creates this name while no host runs gets da's requests; upgrade to a
-    // challenge-response with a secret from the data dir if Windows machines shared by several users matter.
+    // Pipes live in one machine-wide namespace, not in the private data dir. The default pipe DACL lets only us write,
+    // libuv's first-instance flag keeps the host from joining a squatter's pipe, and da checks the host's proof of
+    // hostKey before it sends anything, so another user who opens this name first gets nothing.
     const hash = crypto.createHash('sha256').update(path.win32.resolve(homeDir()).toLowerCase()).digest('hex').slice(0, 12);
     return `\\\\.\\pipe\\doanything-${hash}-${b}`;
   }

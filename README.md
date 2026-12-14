@@ -127,7 +127,7 @@ The token gives full read and write access to your scripts, and scripts run on e
 ## Security
 
 - Only this extension's ID (pinned by a manifest key) can reach the native host.
-- The data dir is 0700, the `da` socket 0600; only your user can use it. On Windows, `da` talks to the host over a named pipe (`\\.\pipe\doanything-...`) that only your user can write to, and `%USERPROFILE%\.doanything` keeps the user profile's private ACL. Pipe names are machine-wide, though: on a Windows machine shared with other users, another user could open the same name while no host runs and receive your `da` commands.
+- The data dir is 0700, the `da` socket 0600; only your user can use it. Before `da` sends a request, the host proves it holds a secret key from the data dir (`host.key`), so a socket or pipe served by anything else gets nothing. On Windows, `da` talks to the host over a named pipe (`\\.\pipe\doanything-...`) that only your user can write to; the data dir must be inside your user profile, whose ACL keeps it private (a `--home` or `DOANYTHING_HOME` elsewhere is refused).
 - No page-to-extension channel (no `externally_connectable`, no web-accessible resources, no page-facing content script).
 - Scripts run in the isolated USER_SCRIPT world by default; `@world main` is opt-in per script.
 - Tampermonkey scripts: a script whose `@grant` needs the extension (storage, requests, tabs, notifications, menu, downloads) runs in its own user-script world and proves which script it is with an HMAC token only that world holds; each call is checked against its `@grant` list. Such grants are refused for `@world main`, where the page could reach them.

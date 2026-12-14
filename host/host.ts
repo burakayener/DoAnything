@@ -16,6 +16,7 @@ const timeoutMs = store.requestTimeoutMs();
 const send = (msg: unknown) => process.stdout.write(encodeFrame(msg));
 
 store.ensureDirs();
+const KEY = store.hostKey(true)!;
 // Once: on Windows a gecko host without DOANYTHING_GECKO_APP finds its app by a (slow) parent-process walk.
 const APP = store.hostApp();
 const BROWSER = store.browserOf(APP);
@@ -186,6 +187,11 @@ const server = net.createServer((sock) => {
         req = JSON.parse(line);
       } catch {
         reply(sock, { id: null, ok: false, error: 'bad json' });
+        continue;
+      }
+      // da's handshake: prove we hold the key before it trusts this socket (store.hostKey).
+      if (typeof req.hello === 'string' && req.hello.length <= 64) {
+        reply(sock, { proof: store.proof(KEY, req.hello) });
         continue;
       }
       if (!(EXTENSION_OPS as readonly string[]).includes(String(req.op))) {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -135,11 +136,11 @@ function da(home: string, args: string[], env: Record<string, string> = {}) {
   });
 }
 
-function sockFor(home: string, name: store.Browser): string {
+function inHome<T>(home: string, f: () => T): T {
   const prev = process.env.DOANYTHING_HOME;
   process.env.DOANYTHING_HOME = home;
   try {
-    return store.sockPath(name);
+    return f();
   } finally {
     if (prev === undefined) delete process.env.DOANYTHING_HOME;
     else process.env.DOANYTHING_HOME = prev;
@@ -186,13 +187,37 @@ function startHost(home: string, env: Record<string, string>) {
   };
 }
 
-// A fake host that answers every request with its own name.
-function fake(home: string, name: store.Browser): Promise<net.Server> {
+const sockFor = (home: string, name: store.Browser) => inHome(home, () => store.sockPath(name));
+
+// A fake host that answers da's handshake with `key` (the home's host key by default) and every request with its name.
+function fake(home: string, name: store.Browser, key = inHome(home, () => store.hostKey(true)!), seen: string[] = []): Promise<net.Server> {
   const srv = net.createServer((s) =>
-    s.on('data', (d) => s.write(JSON.stringify({ id: JSON.parse(String(d)).id, ok: true, result: [{ id: 1, url: name, title: name }] }) + '\n')),
+    s.on('data', (d) => {
+      for (const line of String(d).split('\n').filter(Boolean)) {
+        const m = JSON.parse(line);
+        if (m.hello) s.write(JSON.stringify({ proof: store.proof(key, m.hello) }) + '\n');
+        else (seen.push(m.op), s.write(JSON.stringify({ id: m.id, ok: true, result: [{ id: 1, url: name, title: name }] }) + '\n'));
+      }
+    }),
   );
   return new Promise((r) => srv.listen(sockFor(home, name), () => r(srv)));
 }
+
+test('da sends nothing to a socket that cannot prove the host key', { timeout: TEST_MS }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'da-'));
+  inHome(home, () => store.hostKey(true));
+  const seen: string[] = [];
+  const impostor = await fake(home, 'chrome', crypto.randomBytes(32), seen);
+  try {
+    const r = await da(home, ['tabs']);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /is not answered by this DoAnything host/);
+    assert.deepEqual(seen, []);
+  } finally {
+    impostor.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test('da picks the browser that is connected', { timeout: TEST_MS }, async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'da-'));

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -76,20 +77,38 @@ async function pickBrowser(): Promise<store.Browser> {
 const timeoutMs = store.requestTimeoutMs() + 2000;
 
 async function call(req: Record<string, unknown>): Promise<unknown> {
-  const path = store.sockPath(await pickBrowser());
+  const b = await pickBrowser();
+  const path = store.sockPath(b);
+  const key = store.hostKey() ?? fail(notConnected(b));
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const want = Buffer.from(store.proof(key, nonce));
   return new Promise((resolve, reject) => {
     const sock = net.connect(path);
     let buf = '';
+    let trusted = false;
     const timer = setTimeout(() => (sock.destroy(), reject(new Fail('timeout waiting for the host'))), timeoutMs);
     const done = (f: () => void) => (clearTimeout(timer), sock.destroy(), f());
     sock.setEncoding('utf8');
-    sock.on('connect', () => sock.write(JSON.stringify({ id: 1, ...req }) + '\n'));
+    // Nothing of the request goes out until the other end proves it holds our host key.
+    sock.on('connect', () => sock.write(JSON.stringify({ hello: nonce }) + '\n'));
     sock.on('data', (d: string) => {
       buf += d;
-      const i = buf.indexOf('\n');
-      if (i < 0) return;
-      const r = JSON.parse(buf.slice(0, i));
-      done(() => (r.ok ? resolve(r.result) : reject(new Fail(String(r.error)))));
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (trusted) {
+          const r = JSON.parse(line);
+          return done(() => (r.ok ? resolve(r.result) : reject(new Fail(String(r.error)))));
+        }
+        let got: unknown;
+        try { got = JSON.parse(line).proof; } catch {}
+        const g = Buffer.from(typeof got === 'string' ? got : '');
+        if (g.length !== want.length || !crypto.timingSafeEqual(g, want))
+          return done(() => reject(new Fail(`${path} is not answered by this DoAnything host (an older host, or another program); reload the extension to restart it, then run "da doctor"`)));
+        trusted = true;
+        sock.write(JSON.stringify({ id: 1, ...req }) + '\n');
+      }
     });
     sock.on('error', (e: NodeJS.ErrnoException) =>
       done(() =>

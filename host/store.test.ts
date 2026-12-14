@@ -128,3 +128,16 @@ test('code over MAX_FILE is refused by write and newVersion', () => {
   assert.throws(() => store.newVersion('a-1', big), /over/);
   assert.equal(store.versions('a-1'), null);
 });
+
+test('hostKey: made once, 32 bytes, same on every read; a bad key file is no key', () => {
+  fs.mkdirSync(homeDir(), { recursive: true });
+  assert.equal(store.hostKey(), undefined);
+  const k = store.hostKey(true)!;
+  assert.equal(k.length, 32);
+  assert.deepEqual(store.hostKey(), k);
+  assert.deepEqual(store.hostKey(true), k);
+  assert.deepEqual(fs.readdirSync(homeDir()).filter((f) => f.startsWith('host.key')), ['host.key']);
+  fs.writeFileSync(path.join(homeDir(), 'host.key'), 'abcd');
+  assert.equal(store.hostKey(), undefined);
+  assert.notEqual(store.proof(k, 'n1'), store.proof(k, 'n2'));
+});
