@@ -5,11 +5,12 @@ import { send, useStatus, useUpdates } from '~/components/api';
 import { Brand, Button, Connection, ErrorBadge, Icon, ICON, Problems, ReviewChip, Sites, ThemeToggle, Toggle } from '~/components/ui';
 import { isEverySite, isValidPattern, runsOn, shownSites, siteLabel, toPattern } from '../../../shared/matchPattern.ts';
 import type { ScriptInfo } from '../../../shared/registry.ts';
+import { SITE_URL } from '../../../shared/constants.ts';
 import { readSites, writeHeader } from '../../../shared/userscript.ts';
 import { Editor } from './Editor';
 import { Install } from './Install';
 
-const DOCS = 'https://doanything-site.kemalilketuna.workers.dev/docs/';
+const DOCS = `${SITE_URL}/docs/`;
 
 // Routes live in the hash: #/ (scripts, ?q=), #/sites, #/s/<id>, #/new?site=<host>, #/install?url=<userscript URL>.
 function parse(hash: string) {
